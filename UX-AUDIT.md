@@ -104,3 +104,17 @@
    告警标签带计数徽标，告警中心点卡直达告警标签；系统信息改双列
    紧凑排版；设置页补改名。切换标签不丢终端会话与图表。桌面+
    移动端 headless 截图 detail-tabs-screenshot.png 全流程验证。
+
+## 2026-12-21 React + HeroUI 重构复验
+
+- 前端改为 React 19 + HeroUI v3 + Tailwind v4，定版视觉不变
+  （浅灰底、单色层次、真毛玻璃、无彩色渐变、近黑 accent）。
+- 重构中发现并修复：HeroUI `.alert` 类与卡片状态 pill 冲突导致
+  告警 pill 拉伸（改 `np-status/warnstate`）；sparkline 数据被旧
+  state 覆盖不累积；Switch/Checkbox 的 Control 须置于 Content 内，
+  且抽屉 `label{display:block}` 特异性压过 HeroUI content 布局
+  （加强选择器）；终端控制行 flex 换行防标签与按钮重叠。
+- headless Chrome 桌面 1600px + 移动 390px 全流程截图复验：
+  登录、总览、详情概览/终端/告警/设置、终端多开与 vi 底部状态行、
+  告警中心、分享卡、设置、添加服务器；移动端无横向溢出，
+  控制台无错误。脚本：`web/scripts/verify.mjs`。

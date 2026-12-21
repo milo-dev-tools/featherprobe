@@ -88,9 +88,15 @@ async function main() {
 
   // Panel + assets are served same-origin.
   const home = await fetch(`${BASE}/`);
-  ok(home.status === 200 && (await home.text()).includes("NodePulse"), "GET / serves panel HTML");
-  const xterm = await fetch(`${BASE}/vendor/xterm.js`);
-  ok(xterm.status === 200, "GET /vendor/xterm.js served locally (no CDN)");
+  const homeHtml = await home.text();
+  ok(home.status === 200 && homeHtml.includes("NodePulse"), "GET / serves panel HTML");
+  const assetPaths = [...homeHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
+  ok(assetPaths.length >= 2 && !/https?:\/\//.test(homeHtml.replace(/<!--[^]*?-->/g, "")),
+    "panel assets are same-origin hashed bundles (no CDN)");
+  for (const assetPath of assetPaths) {
+    const asset = await fetch(`${BASE}${assetPath}`);
+    ok(asset.status === 200, `GET ${assetPath} served locally`);
+  }
 
   // Auth: unauthenticated API rejected, wrong password rejected, login sets cookie.
   ok((await fetch(`${BASE}/api/servers`)).status === 401, "GET /api/servers without session -> 401");

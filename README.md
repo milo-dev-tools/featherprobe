@@ -12,9 +12,9 @@
   免费计划即可跑；指标降采样存 DO SQLite，保留 7 天。
 - **面板**：与定版原型一致——左侧导航、服务器总览、4 张统计卡、按分组
   展示的信息密集节点卡（健康分/彩条/sparkline），干净浅灰底+真毛玻璃，
-  深色玻璃终端（xterm.js），图表用 uPlot（约 50KB，本地 vendored 无 CDN）：
+  深色玻璃终端（xterm.js），图表用 uPlot（npm 依赖打包，无 CDN）：
   卡片 sparkline 与详情趋势图（CPU/内存左轴 %、网络右轴速率、tooltip），
-  纵轴留 padding 不贴顶不压平、高清屏 DPR 渲染、resize 自适应。与 Worker 同源部署，无构建步骤。卡片带真实
+  纵轴留 padding 不贴顶不压平、高清屏 DPR 渲染、resize 自适应。与 Worker 同源部署；前端源码在 `web/`（React 19 + HeroUI v3 + Tailwind CSS v4 + Vite + TypeScript），构建产物输出到 `server/public/`。卡片带真实
   地区/IP/运营商（服务端从 Cloudflare `request.cf` + `CF-Connecting-IP`
   获取，Agent 无法伪造；国家 chip 带国旗 emoji，详情与分享卡同步）与
   实测延迟（Agent 每 30 秒 ping/pong 测 RTT，
@@ -39,7 +39,8 @@
 ```
 nodepulse/
 ├── agent/          Rust Agent（src/main.rs，构建见 agent/README.md）
-├── server/         Cloudflare Worker + Durable Object + 面板（public/）
+├── web/            面板源码（React + HeroUI，构建输出到 server/public/）
+├── server/         Cloudflare Worker + Durable Object + 面板产物（public/）
 ├── install.sh      Agent 一键安装脚本（同步副本在 server/public/install.sh，
 │                   面板同源托管，添加服务器时生成带参数的命令）
 ├── tests/          全链路端到端测试（真 Agent + 本地服务端）
@@ -74,12 +75,11 @@ nodepulse/
 也尚未部署到任何账号。
 
 ```bash
-cd server
-npm install
+cd web && npm install && cd ../server && npm install
 npx wrangler login
 npx wrangler secret put ADMIN_PASSWORD   # 面板管理员口令，自己定
 npx wrangler secret put SESSION_SECRET   # 会话签名密钥，建议 32+ 位随机串
-npm run deploy                           # wrangler deploy
+npm run deploy   # 先自动构建 web/ 到 server/public/，再 wrangler deploy
 ```
 
 部署后拿到 `https://nodepulse.<你的子域>.workers.dev`（也可绑自己的域名）。
@@ -116,10 +116,14 @@ NODEPULSE_TOKEN=<token> ./nodepulse-agent
 ## 本地开发
 
 ```bash
-# 服务端 + 面板
-cd server && npm install
+# 面板构建（产物写入 server/public/，保留 install.sh 与 agent/ 二进制）
+cd web && npm install && npm run build
+
+# 服务端 + 面板产物
+cd ../server && npm install
 cp .dev.vars.example .dev.vars   # 填本地 ADMIN_PASSWORD / SESSION_SECRET
 npm run dev                      # http://127.0.0.1:8787
+# 前端热更新开发：另开终端 cd web && npm run dev（/api、/ws 代理到 8787）
 
 # Agent（另开终端；需要 Rust 工具链）
 cd agent && cargo build --release
@@ -206,3 +210,27 @@ server 过滤，标签带进行中计数徽标）、**设置**（改名、分组
 权限、分享卡、删除危险区）。默认打开概览；告警中心点卡直达告警
 标签。切换标签不销毁终端会话与图表实例（回概览重绘尺寸），Esc
 关闭与背景滚动锁定不变；移动端抽屉近全宽、标签横滑。
+
+## 前端架构（React + HeroUI）
+
+- `web/`：Vite + React 19 + TypeScript + Tailwind CSS v4 + HeroUI v3
+  （`@heroui/react` + `@heroui/styles`，无 Provider；CSS 顺序为
+  Tailwind → HeroUI → 面板玻璃样式，主题变量改为近黑 accent，保留
+  浅灰底 + 单色层次 + 真毛玻璃，不使用 HeroUI 默认紫/蓝风）。
+- 组件：`web/src/App.tsx`（登录/TOTP、侧边栏/移动底栏、统计卡、分组
+  节点区、详情抽屉四标签、告警中心、分享卡、设置、添加服务器、终端
+  Dock 外壳）、`web/src/components/cards.tsx`（节点卡/告警卡）、
+  `web/src/components/charts.tsx`（uPlot sparkline/详情趋势命令式封装）。
+- 状态/协议：`web/src/lib/terminal.ts` 为框架无关多终端管理器
+  （xterm/FitAddon、帧协议、回放、排队输入、重连）；`lib/share.ts`
+  绘制 1200×630 分享卡；`lib/format.ts` / `lib/types.ts` 为格式化与类型。
+  WebSocket snapshot/metrics/online/offline/alert_event/terminal 帧协议
+  与服务端 API 均未改变。
+- 构建：`cd web && npm run build` 输出 hashed JS/CSS 到
+  `server/public/assets/` 并清理旧 hash，`emptyOutDir:false` 保留
+  `install.sh` 与 `agent/` 双架构二进制+sha256。`cd server && npm run deploy`
+  会先自动构建前端再部署；仅部署已有产物可用 `npm run deploy:assets-only`。
+  构建产物随仓库提交（与旧原生前端惯例一致），`web/node_modules` 不提交。
+- 浏览器全流程验证：本地 dev + 模拟/真实节点后
+  `cd web && node scripts/verify.mjs`（登录、总览、详情四标签、终端
+  多开+vi、告警、分享卡、设置、添加服务器、移动端、控制台错误检查）。

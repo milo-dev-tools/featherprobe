@@ -335,3 +335,32 @@ requestAnimationFrame 重绘）；Esc/滚动锁定保持。验证：本地 dev+
 模拟节点 headless 桌面四标签+移动端截图 detail-tabs-screenshot.png，
 点遍新建终端/会话列表/改名/改分组/Esc/告警直达，控制台无错误；
 服务端 e2e 60/60、features 36/36、全链路 23/23。
+
+## 2026-12-21 晚：React + HeroUI 前端重构
+
+- 原生 `server/public/{index.html,style.css,app.js}` + vendored
+  xterm/uPlot/qrcode 前端重构为 `web/`：Vite + React 19 + TypeScript +
+  Tailwind CSS v4 + HeroUI v3.2.9（`@heroui/react`/`@heroui/styles`，
+  React Aria 复合组件 API；无 HeroUIProvider）。xterm、uPlot、qrcode
+  改 npm 依赖打包，无 CDN。旧原生前端保留在 git 历史中可回滚，
+  `public/` 不再混留旧文件。
+- 视觉不变：浅灰底、单色层次、真毛玻璃、紧凑信息密度、无彩色渐变；
+  HeroUI accent/focus/link 覆盖为近黑。按钮、输入、开关、复选框、
+  弹窗、标签页、下拉使用 HeroUI；节点卡、统计卡、抽屉、终端 Dock
+  保留定版玻璃样式。
+- 架构：`App.tsx` 主状态与视图；`components/cards.tsx` 节点/告警卡；
+  `components/charts.tsx` uPlot 命令式封装（实例复用、setData、销毁、
+  resize）；`lib/terminal.ts` 多终端管理器（会话保活、重连回放、排队
+  输入、fit/resize、vi 状态行、滚轮隔离）；`lib/share.ts` 1200×630
+  分享卡。服务端 API 与 WebSocket/终端帧协议未改。
+- 构建产物输出 `server/public/`（hashed assets，旧 hash 自动清理），
+  保留 `install.sh` 与 `agent/` 二进制+sha256（构建前后哈希核对一致）。
+  体积：JS 951.39 kB（gzip 292.36 kB），CSS 502.63 kB
+  （gzip 51.30 kB），index.html 0.40 kB（gzip 0.32 kB）。
+  `server npm run deploy` 先自动构建 web 再 wrangler deploy。
+- 验证真跑：headless Chrome 本地 dev + 真实 Agent + 模拟节点全流程
+  14/14（登录、总览+sparkline、详情四标签、终端 Dock 可见、多终端、
+  vi 状态行、告警中心、分享卡 1200×630、设置、添加服务器、移动
+  390px 无横溢、控制台无错误），截图更新 `panel-screenshot.png`。
+  e2e 全跑（新鲜本地状态）：服务端 62/62、features 36/36、
+  全链路 23/23。服务端 e2e 静态资源断言已适配 hashed bundles。

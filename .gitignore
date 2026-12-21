@@ -6,3 +6,5 @@ server/.dev.vars
 
 *.tar.gz
 __pycache__/
+web/node_modules/
+web/dist/
