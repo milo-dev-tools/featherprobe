@@ -1,0 +1,5 @@
+# Local development only. Copy to .dev.vars and replace both placeholders.
+# .dev.vars is gitignored; never commit real values.
+# In production use: npx wrangler secret put ADMIN_PASSWORD / SESSION_SECRET
+ADMIN_PASSWORD=change-me-local-admin-password
+SESSION_SECRET=change-me-local-session-secret-at-least-32-chars

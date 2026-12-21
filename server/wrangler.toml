@@ -1,0 +1,24 @@
+name = "nodepulse"
+main = "src/index.js"
+compatibility_date = "2025-04-01"
+
+# Static panel (public/) served same-origin by the Worker via the ASSETS binding.
+# run_worker_first makes /api/* and /ws/* hit the Worker before asset lookup.
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+
+# Single Hub Durable Object instance (idFromName("hub")) — single-user MVP.
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]
+
+# Secrets are NOT set here. Set them with:
+#   npx wrangler secret put ADMIN_PASSWORD
+#   npx wrangler secret put SESSION_SECRET
+# For local dev, copy .dev.vars.example to .dev.vars and fill in local values.
