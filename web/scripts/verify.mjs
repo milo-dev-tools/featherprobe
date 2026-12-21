@@ -35,11 +35,11 @@ await sleep(12000); // metrics + spark points
 await page.screenshot({ path: `${OUT}/verify-overview.png` });
 let text = await page.evaluate(() => document.body.innerText);
 check(text.includes("服务器总览") && text.includes("在线服务器"), "overview renders");
-check(await page.$$eval(".card", (els) => els.length) >= 1, "node cards");
+check(await page.$$eval(".node-card", (els) => els.length) >= 1, "node cards");
 check(await page.$$eval(".spark .uplot", (els) => els.length) >= 1, "sparkline uplot");
 
 // detail drawer + tabs
-await page.click(".card");
+await page.click(".node-card");
 await sleep(1500);
 await page.screenshot({ path: `${OUT}/verify-detail-overview.png` });
 text = await page.evaluate(() => document.body.innerText);

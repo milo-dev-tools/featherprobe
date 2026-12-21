@@ -24,24 +24,55 @@
 .d-tabs-wrap { margin: 14px 0 4px; }
 .d-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
 .d-tabs::-webkit-scrollbar { display: none; }
-.settings-check { margin: 16px 0 4px; }
-.share-controls [data-slot="select"] { min-width: 180px; }
-.group-edit > [data-slot="input"], .group-edit input { flex: 1; }
-label { margin: 10px 0; }
-[data-slot="textfield"] { display: block; margin: 10px 0; }
-[data-slot="textfield"] label { margin: 0 0 6px; }
+.group-edit > [data-slot="input"], .group-edit input { flex: 1; min-width: 0; }
+[data-slot="textfield"] { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 10px 0; min-width: 0; }
+[data-slot="textfield"] [data-slot="input"] { width: 100%; min-width: 0; }
+.head-actions [data-slot="textfield"] { margin: 0; }
+[data-slot="textfield"] label { margin: 0; }
 .settings-grid [data-slot="textfield"] { margin: 10px 0; }
 .card-head .np-status { flex: none; }
 .card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-[data-slot="switch"] { display: inline-flex; }
-[data-slot="switch"] [data-slot="switch-content"] { display: inline-flex; align-items: center; gap: 10px; margin: 0; }
-[data-slot="switch"] label, [data-slot="switch"] [data-slot="label"] { margin: 0; white-space: nowrap; }
 .health-badge { text-align: center; min-width: 64px; }
 .health-badge small { white-space: nowrap; }
-[data-slot="checkbox"] { display: inline-flex; }
-[data-slot="checkbox"] [data-slot="checkbox-content"] { display: inline-flex; align-items: center; gap: 9px; margin: 0; }
-[data-slot="checkbox"] label, [data-slot="checkbox"] [data-slot="label"] { margin: 0; }
 .modal-card { width: min(560px, calc(100vw - 32px)); }
 .modal-card.wide { width: min(820px, calc(100vw - 32px)); }
-.term-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.term-controls [data-slot="switch"] { flex: none; width: auto; }
+/* HeroUI controls: label beside control, never inside it.
+   Legacy panel.css .switch/.card rules collided with HeroUI class names
+   and have been removed/renamed; these rules only align layout. */
+.settings-check { margin: 16px 0 4px; width: fit-content; max-width: 100%; }
+[data-slot="switch"], [data-slot="checkbox"] { display: inline-flex; max-width: 100%; }
+[data-slot="switch-content"], [data-slot="checkbox-content"] {
+  display: inline-flex; align-items: center; gap: 10px; margin: 0; min-width: 0;
+}
+[data-slot="switch-control"], [data-slot="checkbox-control"] { flex: none; }
+[data-slot="checkbox-control"] { width: 20px; height: 20px; border-radius: 6px; }
+[data-slot="switch"] [data-slot="label"],
+[data-slot="checkbox"] [data-slot="label"] {
+  margin: 0; color: var(--ink); font-size: 14px; line-height: 1.45;
+  white-space: normal; overflow-wrap: break-word;
+}
+.term-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-width: 0; }
+.term-controls [data-slot="switch"] { flex: 1 1 auto; min-width: 0; width: auto; }
+.term-controls > button { flex: none; }
+.drawer { overflow-x: hidden; }
+.d-panel { min-width: 0; }
+.d-panel p { overflow-wrap: break-word; }
+
+/* Share modal control row: label + select + checkbox + button on one line */
+.share-controls {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 10px 14px; margin-bottom: 14px; min-width: 0;
+}
+.share-controls-label { font-size: 14px; font-weight: 600; color: var(--ink); flex: none; }
+.share-controls [data-slot="select"] { flex: 0 1 220px; min-width: 160px; }
+.share-controls [data-slot="select-trigger"] { width: 100%; min-height: 40px; }
+.share-controls .share-check { flex: 1 1 240px; min-width: 0; }
+.share-controls > button { flex: none; margin-left: auto; }
+@media (max-width: 640px) {
+  .share-controls [data-slot="select"] { flex: 1 1 150px; }
+  .share-controls .share-check { flex: 1 1 100%; order: 3; }
+  .share-controls > button { margin-left: 0; }
+}
+
+/* Wide modals (share/settings) need room for one-row controls */
+.modal-card.wide { width: min(820px, calc(100vw - 32px)); max-width: min(820px, calc(100vw - 32px)); }

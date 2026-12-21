@@ -1110,11 +1110,11 @@ function AddServerModal({ state, api, copyText, upsertServer }: {
       ) : (
         <div>
           <p className="muted small">在 VPS 上以 root 执行一键安装（token 只显示这一次，请妥善保存）：</p>
-          <label>一键安装命令</label>
+          <label className="plain-label">一键安装命令</label>
           <div className="cmd-row"><code>{created.install_command}</code>
             <Button variant="secondary" size="sm"
               onPress={() => copyText(created.install_command, () => setCopied(true))}>复制</Button></div>
-          <label>手动运行 Agent</label>
+          <label className="plain-label">手动运行 Agent</label>
           <div className="cmd-row"><code>{created.manual_command}</code>
             <Button variant="secondary" size="sm"
               onPress={() => copyText(created.manual_command, () => setCopied(true))}>复制</Button></div>
@@ -1150,8 +1150,8 @@ function ShareModal({ state, servers, preselectId }: {
   return (
     <PanelModal state={state} title="分享卡" wide>
       <div className="share-controls">
+        <span className="share-controls-label">服务器</span>
         <Select aria-label="服务器" value={selected} onChange={(k) => setSelected(String(k))}>
-          <Label>服务器</Label>
           <Select.Trigger><Select.Value /><Select.Indicator /></Select.Trigger>
           <Select.Popover>
             <ListBox>
@@ -1161,7 +1161,7 @@ function ShareModal({ state, servers, preselectId }: {
             </ListBox>
           </Select.Popover>
         </Select>
-        <Checkbox isSelected={hide} onChange={setHide}>
+        <Checkbox isSelected={hide} onChange={setHide} className="share-check">
           <Checkbox.Content><Checkbox.Control><Checkbox.Indicator /></Checkbox.Control><Label>隐藏主机名 / IP / 地区 / 运营商</Label></Checkbox.Content>
         </Checkbox>
         <Button variant="primary" onPress={() => {
@@ -1302,7 +1302,7 @@ function SettingsModal({ state, api, toast, copyText, onLogout }: {
             <div className="totp-setup-flex">
               <div className="totp-qr"><img src={setup.qr} alt="TOTP 二维码" width={164} height={164} /></div>
               <div>
-                <label>密钥（手动添加）
+                <label className="plain-label">密钥（手动添加）
                   <div className="cmd-row"><code>{setup.secret}</code>
                     <Button variant="secondary" size="sm" onPress={() => copyText(setup.secret)}>复制</Button>
                   </div>

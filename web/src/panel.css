@@ -29,23 +29,7 @@ button,input,select{font:inherit}
   -webkit-backdrop-filter:blur(22px) saturate(1.25);
   border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow);
 }
-.btn{
-  border:1px solid rgba(120,140,200,.35); background:var(--glass-strong); color:var(--ink);
-  border-radius:10px; padding:7px 14px; cursor:pointer; white-space:nowrap;
-}
-.btn:hover{filter:brightness(1.04)}
-.btn:disabled{opacity:.45;cursor:not-allowed}
-.btn.primary{background:#111827;color:#fff;border:none}
-.btn.danger{background:rgba(220,38,38,.1);color:var(--red);border-color:rgba(220,38,38,.35)}
-.btn.ghost{background:transparent;border-color:transparent}
-.btn.block{display:block;width:100%;margin-top:12px;padding:10px}
-input[type=text],input[type=password],input[type=search],select{
-  border:1px solid rgba(120,140,200,.35); border-radius:10px; padding:8px 11px;
-  background:rgba(255,255,255,.8); color:var(--ink); outline:none;
-}
-input:focus,select:focus{border-color:var(--blue)}
-label{display:block;font-size:13px;color:var(--muted);margin:10px 0}
-label input[type=text],label input[type=password]{display:block;width:100%;margin-top:6px}
+.plain-label{display:block;font-size:13px;color:var(--muted);margin:10px 0}
 
 /* login */
 .login-wrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
@@ -77,9 +61,9 @@ main{padding:16px}
 @media(max-width:940px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.grid{grid-template-columns:1fr}.topbar{margin:8px 8px 0}main{padding:10px}#search{width:130px}}
 
-.card{padding:14px 15px 12px;cursor:pointer;transition:transform .15s,box-shadow .15s}
-.card:hover{transform:translateY(-2px);box-shadow:0 16px 40px rgba(60,80,160,.2),inset 0 1px 0 rgba(255,255,255,.85)}
-.card.offline{opacity:.72}
+.node-card{padding:14px 15px 12px;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.node-card:hover{transform:translateY(-2px);box-shadow:0 16px 40px rgba(60,80,160,.2),inset 0 1px 0 rgba(255,255,255,.85)}
+.node-card.offline{opacity:.72}
 .card-head{display:flex;align-items:center;gap:8px}
 .card-name{font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
 .np-status{font-size:11px;padding:2px 8px;border-radius:99px;font-weight:600}
@@ -125,12 +109,6 @@ main{padding:16px}
 
 /* terminal */
 .term-controls{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.switch-wrap{display:flex;align-items:center;gap:8px;margin:0;color:var(--ink);cursor:pointer}
-.switch-wrap input{display:none}
-.switch{width:40px;height:22px;border-radius:99px;background:rgba(120,140,200,.35);position:relative;transition:background .2s;flex:none}
-.switch::after{content:"";position:absolute;width:18px;height:18px;border-radius:50%;background:#fff;top:2px;left:2px;transition:left .2s;box-shadow:0 1px 4px rgba(0,0,0,.25)}
-.switch-wrap input:checked+.switch{background:#111827}
-.switch-wrap input:checked+.switch::after{left:20px}
 .term-box{
   margin-top:10px;border-radius:14px;padding:10px;height:340px;
   background:rgba(13,16,27,.93);border:1px solid rgba(255,255,255,.25);
@@ -150,7 +128,6 @@ main{padding:16px}
   font-size:12px;word-break:break-all;white-space:pre-wrap;
 }
 .share-controls{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
-.share-controls label{margin:0}
 .share-controls .check{display:flex;gap:6px;align-items:center}
 .share-preview{width:100%;height:auto;border-radius:14px;border:1px solid var(--line)}
 
@@ -245,8 +222,8 @@ body.term-dock-open{padding-bottom:420px}
 .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
 @media(min-width:1750px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:1250px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.card{padding:16px 17px 13px;border-radius:16px;background:rgba(255,255,255,.58)}
-.card.selected{outline:2px solid #111827;outline-offset:-1px}
+.node-card{padding:16px 17px 13px;border-radius:16px;background:rgba(255,255,255,.58)}
+.node-card.selected{outline:2px solid #111827;outline-offset:-1px}
 .card-head{gap:8px}
 .card-name{font-size:16px}
 .card-health{text-align:right;line-height:1}
@@ -266,7 +243,7 @@ body.term-dock-open{padding-bottom:420px}
 .card-foot{row-gap:4px;font-size:12.5px}
 .card-foot .rate b{color:var(--blue)}
 .empty{max-width:520px;margin:34px auto;padding:30px;text-align:center}
-.settings-check{display:flex;gap:8px;align-items:center;margin:16px 0 4px;color:var(--ink)}
+.settings-check{margin:16px 0 4px}
 .mobile-nav{display:none}
 @media(max-width:860px){
   .shell{grid-template-columns:1fr}
@@ -300,12 +277,11 @@ body.term-dock-open{padding-bottom:420px}
 .totp-setup-flex{display:flex;gap:18px;flex-wrap:wrap;align-items:flex-start}
 .totp-qr{background:#fff;padding:10px;border-radius:12px;border:1px solid rgba(15,23,42,.08);line-height:0}
 .totp-qr svg{width:168px;height:168px}
-input[type=number]{border:1px solid rgba(120,140,200,.35);border-radius:10px;padding:8px 11px;background:rgba(255,255,255,.8);color:var(--ink);outline:none;width:100%;margin-top:6px;display:block}
 
 /* ===== UX polish pass (2026-12-21 audit) ===== */
 :root{--muted:#5b6579}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px;border-radius:8px}
-.card{display:flex;flex-direction:column;min-width:0}
+.node-card{display:flex;flex-direction:column;min-width:0}
 .card-name{min-width:0}
 .card-head{min-width:0}
 .card-foot{margin-top:auto;padding-top:10px}
@@ -464,8 +440,7 @@ body.scroll-locked{overflow:hidden}
 .d-term-session .s-state.warn{color:#b45309}
 .drawer .danger-zone{align-items:center;gap:14px}
 .drawer .danger-zone p{margin:4px 0 0}
-.drawer label{display:block;font-size:13px;color:var(--muted);margin:10px 0}
-.drawer label .group-edit{margin-top:6px}
+.drawer .plain-label{display:block;font-size:13px;color:var(--muted);margin:10px 0}
 @media(max-width:620px){
   .drawer{left:8px;width:auto}
   .d-tabs{margin-top:10px}
@@ -473,7 +448,6 @@ body.scroll-locked{overflow:hidden}
   .sysinfo{grid-template-columns:92px 1fr}
   .d-term-session{flex-wrap:wrap}
 }
-.drawer label.switch-wrap{display:flex;margin:0}
 .drawer .sysinfo{grid-template-columns:76px 1fr 76px 1fr;column-gap:12px}
 .drawer .alert-meta{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:620px){

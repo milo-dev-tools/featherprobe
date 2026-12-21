@@ -118,3 +118,19 @@
   登录、总览、详情概览/终端/告警/设置、终端多开与 vi 底部状态行、
   告警中心、分享卡、设置、添加服务器；移动端无横向溢出，
   控制台无错误。脚本：`web/scripts/verify.mjs`。
+
+## 2026-12-21 HeroUI 控件样式修复（用户截图反馈）
+
+- 根因：原生版 panel.css 的 `.switch`（40×22 轨道+::after 旋钮）与
+  HeroUI Switch 根类同名冲突，标签被挤进轨道；`.card` 同样与
+  HeroUI Card 类冲突；通用 `label/input/select` 规则压过 HeroUI
+  TextField/Select 布局（标签与输入框同行挤压、输入框不撑满）。
+- 修复：删除 legacy `.switch/.btn` 与通用 label/input 规则（plain
+  label 改 `.plain-label`），节点卡改名 `.node-card`；Switch/Checkbox
+  标签在控件右侧独立排布，Checkbox 固定 20px 方角；TextField 改
+  纵向布局、输入框撑满；分享卡弹窗加宽，控件一行对齐（服务器
+  标签+下拉+隐藏复选框+下载按钮），窄屏整齐换行；抽屉防横向溢出，
+  终端说明文字不再裁切。
+- 复验：本地 dev+真实 Agent headless 截图桌面+移动端（详情终端、
+  分享、设置、添加、登录），开关几何 40×20、标签独立、抽屉无
+  横向滚动、控制台无错误。截图 controls-*-screenshot.png。

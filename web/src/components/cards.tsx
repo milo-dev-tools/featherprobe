@@ -36,7 +36,7 @@ export const NodeCard = memo(function NodeCard({ server, selected, onOpen }: {
   const chip = net ? net.chip : hello.arch || "—";
   return (
     <article
-      className={`glass card ${server.online ? "" : "offline"} ${selected ? "selected" : ""}`}
+      className={`glass node-card ${server.online ? "" : "offline"} ${selected ? "selected" : ""}`}
       data-id={server.id} tabIndex={0}
       onClick={() => onOpen(server.id)}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(server.id); } }}
