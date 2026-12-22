@@ -57,6 +57,8 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 
 ## 插件商店
 
+在服务器页打开「检测与报告 → 通知与定时」，可按节点配置 [Telegram / Webhook 通知、定时检测与告警规则](docs/plugin-automation.md)。默认关闭，硬件测评保留逐次确认，SSH 统计保留独立授权。
+
 **[投稿社区插件](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)** · [Rust 模板和生成工具](https://github.com/milo-dev-tools/featherprobe-plugins) · [维护者审核发布指南](docs/community-plugins.md)
 
 开发者向社区仓库提交单个插件的源码 PR。检查通过后，维护者按提交审核，独立重建并签名，再从官方 GitHub Releases 同步到商店。社区插件详情可查看作者、审核源码、PR 和权限。面板配置项目目录后，符合 v1.1 的新社区插件可在刷新目录后安装，无需逐个部署 Worker。社区安装要求 Agent 0.8.1 或以上，并满足插件自身要求。

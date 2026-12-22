@@ -79,6 +79,8 @@ Hub 通过 `set_report_interval` 下发需要改变的秒数，显式 `seconds: 
 
 ## 插件商店
 
+在服务器页打开「检测与报告 → 通知与定时」，可按节点配置 [Telegram / Webhook 通知、定时检测与告警规则](../docs/plugin-automation.md)。默认关闭，硬件测评保留逐次确认，SSH 统计保留独立授权。
+
 [报告分享](../docs/plugin-standard.md#81-报告分享) 使用现有 Hub SQLite 和 `SESSION_SECRET`，无需额外绑定。公开页入口为 `/share`，只读取管理员创建的快照。使用 Node 22.13+ 在本目录运行 `npm run test:sharing` 可验证字段审核、公开页面、真实 Worker 接口和到期清理。已有 Chrome 和 `playwright-core` 时可用 `npm run test:sharing:ui` 验证面板、复制链接和撤销。
 
 通用插件需要 Agent 0.5.0 或更高版本和 `plugin_generic_v1`。正式目录由[通用插件发布工具](../docs/plugin-standard.md#通用插件上架命令)离线生成。请先按[GitHub 发布流程](../docs/github-releases.md)上传、核验对应版本，再部署新的 Worker 目录。

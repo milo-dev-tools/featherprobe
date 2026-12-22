@@ -16,6 +16,7 @@ import benchmarkSample from "../../plugins/benchmark/report.example.json" with {
 import { catalog, normalize, validReport, PluginStore } from "../src/plugins.js";
 import { genericManifest, permissionProfile, validGenericRows } from "../src/plugin-contract.js";
 import { ReportShares } from "../src/report-shares.js";
+import { ruleOptions } from "../src/plugin-alert-rules.js";
 
 const overview = process.argv.includes("--atlas");
 const port = Number(process.env.PORT || (overview ? 17858 : 8795));
@@ -23,7 +24,7 @@ const host = "127.0.0.1:" + port;
 const origin = "http://" + host;
 const root = fileURLToPath(new URL("../public/", import.meta.url));
 const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.png","setup.js","setup.css","dashboard.js","dashboard.css","globe.js","vendor/earth.js","style.css","workspace.css","app.js","project.js","project.css","telegram.js","telegram.css","audit.js","audit.css",
-  "plugins.js","plugins.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-runner.js","plugin-runner.css",
+  "plugins.js","plugins.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-automation.js","plugin-runner.js","plugin-runner.css",
   "report-sharing.js","share.html","share.js","share.css","report-orbit.svg","capsules.css",
   "plugins/media/icon.svg","vendor/panel-icons.svg","vendor/inter-latin.woff2","vendor/uplot.min.js",
   "vendor/uplot.min.css","vendor/xterm.css","vendor/xterm.js","vendor/addon-fit.js","vendor/qrcode.js"]);
@@ -189,7 +190,7 @@ const shareHub = {
 shareHub.plugins = new PluginStore(shareHub);
 const shares = new ReportShares(shareHub);
 const history = new Map(), busy = new Set(), changes = new Map();
-const reviews = new Map();
+const reviews = new Map(), preferences = new Map();
 const keyOf = (node, plugin) => node.id + "/" + plugin.id;
 function start(node, plugin, params, initial = false) {
   const key = keyOf(node,plugin);
@@ -326,7 +327,7 @@ const http = createServer(async (req, res) => {
       const response = share ? await shares.manage(request,share[1],share[2]) : await shares.read(request);
       return reply(await response.json(),response.status);
     }
-    const match = /^\/api\/servers\/([a-z]{2}|srv_demo\d{3})\/(history|plugins\/(nodepulse-[a-z-]+)\/manage|plugin-runs)(?:\/([a-f0-9-]+)(\/cancel)?)?$/.exec(path);
+    const match = /^\/api\/servers\/([a-z]{2}|srv_demo\d{3})\/(history|plugins\/(nodepulse-[a-z-]+)\/(?:manage|automation)|plugin-runs)(?:\/([a-f0-9-]+)(\/cancel)?)?$/.exec(path);
     const node = match && nodes.find(n => n.id === match[1]);
     if (!node || (!get && req.method !== "POST")) return fail();
     if (get && match[2] === "history") return reply({points:trend(node)});
@@ -343,6 +344,21 @@ const http = createServer(async (req, res) => {
     const plugin = find(match[3] || searchParams.get("plugin") || body.plugin || media.id);
     if (!plugin) return fail("plugin_not_found");
     const key = keyOf(node,plugin);
+    if (match[2].endsWith("/automation") && !match[4]) {
+      // Loopback preview only. Never schedule jobs or deliver anything.
+      const can_schedule = !permissionProfile(plugin).high_cost;
+      const saved = preferences.get(key);
+      if (!get) {
+        if (body.revision !== (saved?.revision ?? null)) return fail("conflict",409);
+        if (!body.config || (body.config.schedule && !can_schedule)) return fail("invalid_params",400);
+        preferences.set(key,{config:body.config,revision:randomUUID()});
+      }
+      return reply({preview:true,version:plugin.version,descriptor_sha256:plugin.descriptor_sha256 ?? null,
+        channels:{telegram:true,webhook:true},can_schedule,min_interval_min:5,
+        rule_options:plugin === media || plugin.report ? ruleOptions(plugin) : {status:false,fields:[],selectors:[]},
+        config:{enabled:false,channels:[],events:[],cooldown_min:30,rule:null,schedule:false,interval_min:60,params:null},
+        revision:null,...preferences.get(key)});
+    }
     const historyItem = history.get(key);
     const run = historyItem?.latest;
     if (get) {

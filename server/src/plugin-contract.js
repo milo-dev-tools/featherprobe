@@ -67,21 +67,62 @@ export function permissionProfile(item) {
 // members and turns 1.0 into 1. Check the original tokens before accepting
 // parameters or a generic response. Only declared number columns may use
 // floating-point literals in a plugin_result -> report -> results[] row.
-export function strictTokens(raw, fields) {
+// Automation settings permit a decimal only at config.rule.value.
+export function strictTokens(raw, fields, automation=false) {
   const stack = [];
   let key;
   for (const [token] of raw.matchAll(/"(?:[^"\\]|\\.)*"(?:\s*:)?|[{}]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
-    if (token === "{") stack.push(new Set());
+    if (token === "{") stack.push({key,seen:new Set()});
     else if (token === "}") stack.pop();
     else if (token.endsWith(":")) {
       key = JSON.parse(token.slice(0, -1));
-      const keys = stack.at(-1);
+      const keys = stack.at(-1)?.seen;
       if (!keys || keys.has(key)) return false;
       keys.add(key);
     } else if (token[0] !== '"' && /[.eE]/.test(token) &&
-               !(stack.length === 3 && fields?.[key]?.type === "number")) return false;
+               !(stack.length === 3 && fields?.[key]?.type === "number") &&
+               !(automation && stack.length===3 && stack[1].key==="config" && stack[2].key==="rule" && key==="value")) return false;
   }
   return true;
+}
+
+export async function readPluginBody(request, {automation=false}={}) {
+  // Settings include the entire bounded parameter set plus the user policy.
+  const limit = automation ? 8192 : 4096;
+  if (!/^application\/json\b/i.test(request.headers.get("content-type") || "") ||
+      Number(request.headers.get("content-length")) > limit || !request.body) return null;
+  try {
+    const reader = request.body.getReader(), bytes = new Uint8Array(limit);
+    let size = 0;
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      if (size + value.length > bytes.length) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, size);
+      size += value.length;
+    }
+    const raw = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true}).decode(bytes.subarray(0, size));
+    const data = JSON.parse(raw);
+    return strictTokens(raw,undefined,automation) ? data : null;
+  } catch { return null; }
+}
+
+export function normalizeParameters(params = {}, { parameters }) {
+  if (!only(params, Object.keys(parameters))) return null;
+  const result = {};
+  for (const [key, spec] of Object.entries(parameters)) {
+    if (!["enum", "enum_list", "integer"].includes(spec.type)) return null;
+    const v = Object.hasOwn(params, key) ? params[key] : spec.default;
+    if (spec.type === "enum" && !spec.choices.includes(v)) return null;
+    if (spec.type === "integer" && !int(v, spec.minimum, spec.maximum)) return null;
+    if (spec.type === "enum_list" && (!Array.isArray(v) || !v.length || v.length > spec.choices.length
+      || new Set(v).size !== v.length || v.some(s => !spec.choices.includes(s)))) return null;
+    result[key] = v;
+  }
+  return new TextEncoder().encode(JSON.stringify(result)).length <= 4096 ? result : null;
 }
 
 function validValue(field, value) {

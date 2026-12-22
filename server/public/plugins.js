@@ -370,7 +370,7 @@ function openPluginStore(serverId, pluginId, help = false) {
 let runnerVisit;
 let runnerSequence = Date.now(); // Avoid reusing a history marker after a reload.
 
-function openPluginRunner(serverId, pluginId, forward = false) {
+function openPluginRunner(serverId, pluginId, forward = false, runId = null) {
   if (!state.servers.has(serverId)) return;
   const switching = state.view === "runner";
   if (!switching && !forward) {
@@ -387,12 +387,13 @@ function openPluginRunner(serverId, pluginId, forward = false) {
   }
   runnerVisit.serverId = serverId;
   runnerVisit.pluginId = pluginId;
+  runnerVisit.runId = runId;
   closeDetail();
   setNavActive("servers");
   showView("runner");
   state.runnerServer = serverId;
   setWorkspaceTrail("服务器", state.servers.get(serverId).name + " · 插件", returnToServers);
-  nodePlugins.open(serverId,pluginId,switching);
+  nodePlugins.open(serverId,pluginId,switching,runId);
   $("pr-back").focus({preventScroll:true});
   window.scrollTo(0,0);
 }
@@ -452,7 +453,7 @@ window.addEventListener("popstate", e => {
   const visit = runnerVisit;
   if (!visit?.key || !state.loggedIn || visit.generation !== loginGeneration) return;
   if (e.state?.npRunner === visit.key) {
-    openPluginRunner(visit.serverId,visit.pluginId,true);
+    openPluginRunner(visit.serverId,visit.pluginId,true,visit.runId);
   } else if (state.view === "runner") {
     const toServers = visit.toServers;
     visit.toServers = false;

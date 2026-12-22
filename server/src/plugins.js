@@ -1,7 +1,9 @@
 import media from "../../plugins/media/manifest.json" with { type: "json" };
 import approved from "./generic-catalog.json" with { type: "json" };
-import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary, benchmark } from "./plugin-contract.js";
+import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary, benchmark,
+  readPluginBody, normalizeParameters } from "./plugin-contract.js";
 import { descriptorProof, restoreDescriptor } from "./project-catalog.js";
+import { PluginAutomation } from "./plugin-automation.js";
 import { benchmarkPlan, BenchmarkConfirmations } from "./benchmark-confirmations.js";
 import { officialPlugin } from "./plugin-release.js";
 
@@ -25,7 +27,7 @@ function auditStatus(code) {
   if (code === "timeout" || code === "confirmation_expired") return "expired";
   if (code === "cancelled" || code === "server_deleted") return "cancelled";
   if (code === "rate_limited") return "limited";
-  if (["confirmation_required","confirmation_invalid","benchmark_unsupported","management_disabled","install_disabled","policy_denied"].includes(code)) return "denied";
+  if (["confirmation_required","confirmation_invalid","benchmark_unsupported","management_disabled","install_disabled","policy_denied","schedule_denied"].includes(code)) return "denied";
   return "failed";
 }
 
@@ -184,41 +186,9 @@ export function genericError(att, manifest) {
   return null;
 }
 
-export async function readPluginBody(request) {
-  if (!/^application\/json\b/i.test(request.headers.get("content-type") || "") ||
-      Number(request.headers.get("content-length")) > 4096 || !request.body) return null;
-  try {
-    const reader = request.body.getReader(), bytes = new Uint8Array(4096);
-    let size = 0;
-    for (;;) {
-      const {done,value} = await reader.read();
-      if (done) break;
-      if (size + value.length > bytes.length) {
-        await reader.cancel();
-        return null;
-      }
-      bytes.set(value, size);
-      size += value.length;
-    }
-    const raw = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true}).decode(bytes.subarray(0, size));
-    const data = JSON.parse(raw);
-    return strictTokens(raw) ? data : null;
-  } catch { return null; }
-}
-
-export function normalize(params = {}, { parameters } = media) {
-  if (!only(params, Object.keys(parameters))) return null;
-  const result = {};
-  for (const [key, spec] of Object.entries(parameters)) {
-    if (!["enum", "enum_list", "integer"].includes(spec.type)) return null;
-    const v = Object.hasOwn(params, key) ? params[key] : spec.default;
-    if (spec.type === "enum" && !spec.choices.includes(v)) return null;
-    if (spec.type === "integer" && !integer(v, spec.minimum, spec.maximum)) return null;
-    if (spec.type === "enum_list" && (!Array.isArray(v) || !v.length || v.length > spec.choices.length
-      || new Set(v).size !== v.length || v.some(s => !spec.choices.includes(s)))) return null;
-    result[key] = v;
-  }
-  return new TextEncoder().encode(JSON.stringify(result)).length <= 4096 ? result : null;
+export {readPluginBody};
+export function normalize(params, manifest = media) {
+  return normalizeParameters(params,manifest);
 }
 
 export function validReport(r, params, manifest = media) {
@@ -364,6 +334,7 @@ export class PluginStore {
     this.pinCount = 0;
     this.sql = hub.sql;
     this.confirmations = new BenchmarkConfirmations(hub);
+    this.automation = new PluginAutomation(this);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS plugin_pins (
       plugin TEXT NOT NULL, version TEXT NOT NULL, proof TEXT NOT NULL,
       PRIMARY KEY(plugin,version)
@@ -373,7 +344,8 @@ export class PluginStore {
       plugin TEXT NOT NULL, version TEXT NOT NULL, schema_version INTEGER NOT NULL,
       params TEXT NOT NULL, status TEXT NOT NULL, actor TEXT NOT NULL, trigger TEXT NOT NULL,
       created_at INTEGER NOT NULL, deadline INTEGER NOT NULL, finished_at INTEGER,
-      code TEXT, report TEXT, expires_at INTEGER, audit_id INTEGER, descriptor_sha256 TEXT
+      code TEXT, report TEXT, expires_at INTEGER, audit_id INTEGER, descriptor_sha256 TEXT,
+      automation_rev TEXT, notice_ref TEXT
     );
     CREATE INDEX IF NOT EXISTS plugin_node_time ON plugin_runs(server_id,created_at DESC);
     CREATE INDEX IF NOT EXISTS plugin_deadline ON plugin_runs(deadline) WHERE ${active};
@@ -383,6 +355,11 @@ export class PluginStore {
     catch { this.sql.exec("ALTER TABLE plugin_runs ADD COLUMN audit_id INTEGER"); }
     try { this.sql.exec("SELECT descriptor_sha256 FROM plugin_runs LIMIT 0"); }
     catch { this.sql.exec("ALTER TABLE plugin_runs ADD COLUMN descriptor_sha256 TEXT"); }
+    for (const key of ["automation_rev","notice_ref"]) {
+      try { this.sql.exec("SELECT "+key+" FROM plugin_runs LIMIT 0"); }
+      catch { this.sql.exec("ALTER TABLE plugin_runs ADD COLUMN "+key+" TEXT"); }
+    }
+    this.sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS plugin_notice ON plugin_runs(notice_ref) WHERE notice_ref IS NOT NULL");
   }
 
   // Load on first plugin-aware event only. A heartbeat waking this DO need
@@ -488,8 +465,10 @@ export class PluginStore {
 
   // Only rows that actually transitioned from pending/running can finish
   // an audit event. This also covers alarm expiry after a cold start.
-  auditResults(rows, code, now) {
-    for (const { audit_id, created_at } of rows.toArray()) {
+  auditResults(rows, code, now, report=null) {
+    for (const row of rows.toArray()) {
+      const { audit_id, created_at } = row;
+      if (row.automation_rev) this.automation.finish(row,report,now);
       if (audit_id) this.hub.audit.follow(audit_id, auditStatus(code), {
         duration_ms: Math.max(0, now - created_at), ...(code && { reason:code }),
       });
@@ -501,12 +480,13 @@ export class PluginStore {
     const manifest = this.resolve(run.plugin,run);
     const ttl = report ? adapters.get(manifest).ttl(report, manifest.cache_ttl_sec) : 0;
     const rows = this.sql.exec(`UPDATE plugin_runs SET status=?,code=?,finished_at=?,report=?,expires_at=?
-      WHERE run_id=? AND ${active} RETURNING audit_id,created_at`,
+      WHERE run_id=? AND ${active} RETURNING audit_id,created_at,run_id,server_id,plugin,params,trigger,version,descriptor_sha256,automation_rev,status,code`,
       status, code, now, report ? JSON.stringify(report) : null, report && run.plugin !== benchmark.id ? now + ttl*1000 : null, run.run_id);
-    this.auditResults(rows, code, now);
+    this.auditResults(rows, code, now, report);
   }
 
   removeServer(server) {
+    this.automation.removeServer(server);
     this.hub.advanced?.removeServer(server);
     this.confirmations.clear("server=?",server);
     const rows = this.sql.exec(`SELECT audit_id,created_at FROM plugin_runs WHERE server_id=? AND ${active}`, server);
@@ -526,8 +506,9 @@ export class PluginStore {
     const now = Date.now();
     this.confirmations.clear("expires<=?",now);
     const rows = this.sql.exec(`UPDATE plugin_runs SET status=CASE WHEN trigger='manage' THEN 'failed' ELSE 'timed_out' END,
-      code='timeout',finished_at=? WHERE ${active} AND deadline<=? RETURNING audit_id,created_at`, now, now);
+      code='timeout',finished_at=? WHERE ${active} AND deadline<=? RETURNING audit_id,created_at,run_id,server_id,plugin,params,trigger,version,descriptor_sha256,automation_rev,status,code`, now, now);
     this.auditResults(rows, "timeout", now);
+    this.automation.sweep(now);
     this.sql.exec("DELETE FROM plugin_runs WHERE created_at<=?", now - 7*day);
   }
 
@@ -535,8 +516,9 @@ export class PluginStore {
     const deadline = this.sql.exec(`SELECT MIN(deadline) AS t FROM plugin_runs WHERE ${active}`).one().t;
     const oldest = this.sql.exec("SELECT MIN(created_at) AS t FROM plugin_runs").one().t;
     const approval = this.confirmations.nextWake();
-    if (oldest === null) return approval;
-    return Math.min(deadline ?? Infinity, oldest + 7*day, approval ?? Infinity);
+    const next=Math.min(deadline ?? Infinity, oldest===null?Infinity:oldest+7*day,
+      approval ?? Infinity, this.automation.nextWake() ?? Infinity);
+    return Number.isFinite(next)?next:null;
   }
 
   message(att, msg, raw) {
@@ -735,7 +717,7 @@ export class PluginStore {
     const now = Date.now();
     const expose = row => {
       if (!row) return null;
-      const { connection, params, report, audit_id, descriptor_sha256, ...rest } = row;
+      const { connection, params, report, audit_id, descriptor_sha256, automation_rev, notice_ref, ...rest } = row;
       const manifest = this.resolve(row.plugin,row);
       return { ...rest, ...(descriptor_sha256 ? {descriptor_sha256} : {}), params: JSON.parse(params), report: JSON.parse(report),
         fresh: connection === att?.connection && row.expires_at > now &&
@@ -798,16 +780,8 @@ export class PluginStore {
     if (!ws) return reject("offline", 409);
     if (this.hub.advanced?.busy(server)) return reject("busy",409);
     if (pending && (measured || pending.trigger === "manage" || pending.plugin !== id)) return reject("busy", 409);
-    if (!att?.capabilities?.includes("plugins_v1")) return reject("unsupported_version", 409);
-    const incompatible = genericError(att, manifest);
-    if (incompatible) return reject(incompatible, 409);
-    const plugins = currentPlugins(att, node);
-    if (!plugins) return reject("inventory_pending", 409);
-    const item = plugins.find(plugin => plugin.id === id);
-    if (!item) return reject("not_installed", 409);
-    if (!item.enabled) return reject("disabled", 409);
-    if (item.version !== version || item.schema_version !== schema_version) return reject("unsupported_version", 409);
-    if (item.descriptor_sha256 !== descriptor_sha256) return reject("verification_failed", 409);
+    const problem=this.readyToRun(node,manifest,att);
+    if (problem) return reject(problem,409);
     const key = JSON.stringify(p);
     if (pending) return pending.params === key && pending.connection === att.connection &&
       pending.version === version && pending.schema_version === schema_version &&
@@ -833,20 +807,71 @@ export class PluginStore {
       if (result.error) return reject(result.error,409);
       proof = result.proof;
     }
+    const sent=this.#dispatch({node,manifest,ws,att,p,timeout,token,now,proof,record,
+      trigger:body.refresh ? "refresh" : "manual"});
+    if (!sent) return fail("offline",409);
+    return json(expose(get(token)), 202);
+  }
+
+  readyToRun(node,manifest,att) {
+    if (!att?.connection) return "offline";
+    if (!adapters.has(manifest)) return "unsupported_version";
+    const { id, version, schema_version, descriptor_sha256 }=manifest;
+    if (!att?.capabilities?.includes("plugins_v1")) return "unsupported_version";
+    const incompatible = genericError(att, manifest);
+    if (incompatible) return incompatible;
+    const plugins = currentPlugins(att, node);
+    if (!plugins) return "inventory_pending";
+    const item = plugins.find(plugin => plugin.id === id);
+    if (!item) return "not_installed";
+    if (!item.enabled) return "disabled";
+    if (item.version !== version || item.schema_version !== schema_version) return "unsupported_version";
+    if (item.descriptor_sha256 !== descriptor_sha256) return "verification_failed";
+    return null;
+  }
+
+  // Internal timer, never selected by a client-supplied trigger. Share the
+  // exact inventory, adapter and wire path with normal manual runs.
+  scheduled(node,manifest,p,now) {
+    const {id,version,limits}=manifest;
+    const profile=permissionProfile(manifest);
+    if (id===benchmark.id || profile.tier!=="normal" || profile.high_cost ||
+        (id===sshSummary.id && manifest.parameters.processes && p.processes!=="summary")) return "policy_denied";
+    const ws=this.hub.agentSocket(node.id);
+    const att=ws?.deserializeAttachment();
+    const problem=this.readyToRun(node,manifest,att);
+    if (problem) return problem;
+    if (this.hub.advanced?.busy(node.id) || this.pending(node.id)) return "busy";
+    const last=this.run("server_id=? AND plugin=?",node.id,id);
+    if (last && now-last.created_at<limits.min_interval_sec*1000) return "rate_limited";
+    const timeout=adapters.get(manifest).timeout(p);
+    if (!integer(timeout,1,limits.timeout_sec)) return "policy_denied";
+    const record=status=>this.hub.audit?.record(null,"operation","plugin.scheduled",status,{
+      server_id:node.id,server_name:node.name,ref:crypto.randomUUID(),detail:{plugin:id,version},
+    }) ?? null;
+    return this.#dispatch({node,manifest,ws,att,p,timeout,token:crypto.randomUUID(),now,
+      record,trigger:"scheduled"})?"started":"offline";
+  }
+
+  #dispatch({node,manifest,ws,att,p,timeout,token,now,proof,record,trigger}) {
+    const {id,version,schema_version,descriptor_sha256}=manifest;
+    const server=node.id,key=JSON.stringify(p);
     const deadline = now + (timeout + 5)*1000;
     const auditId = record("pending");
+    const rev = this.automation.revision(server,manifest);
     this.sql.exec(`INSERT INTO plugin_runs
-      (run_id,server_id,connection,plugin,version,schema_version,params,status,actor,trigger,created_at,deadline,audit_id,descriptor_sha256)
-      VALUES(?,?,?,?,?,?,?,'pending','admin',?,?,?,?,?)`,
-      token, server, att.connection, id, version, schema_version, key, body.refresh ? "refresh" : "manual", now, deadline, auditId, descriptor_sha256 ?? null);
+      (run_id,server_id,connection,plugin,version,schema_version,params,status,actor,trigger,created_at,deadline,audit_id,descriptor_sha256,automation_rev)
+      VALUES(?,?,?,?,?,?,?,'pending',?,?,?,?,?,?,?)`,
+      token, server, att.connection, id, version, schema_version, key, trigger==="scheduled"?"system":"admin", trigger,
+      now, deadline, auditId, descriptor_sha256 ?? null,rev);
     this.hub.ctx.waitUntil(this.hub.wakeBy(deadline));
     try {
       ws.send(JSON.stringify({ type:"plugin_run",protocol_version:1,run_id:token,plugin:id,version,params:p,timeout_sec:timeout,descriptor_sha256,
         ...(proof && {benchmark:proof}) }));
     } catch {
-      this.finish(get(token), "failed", "offline");
-      return fail("offline", 409);
+      this.finish({run_id:token}, "failed", "offline");
+      return false;
     }
-    return json(expose(get(token)), 202);
+    return true;
   }
 }

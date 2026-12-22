@@ -35,11 +35,13 @@ const nodePlugins = (() => {
   let view;
   window.addEventListener("pagehide",() => {
     view?.cancelReview?.();
+    view?.closeAutomation?.();
     if (view?.ssh) { view.ssh.clear(); controls(view); }
   });
 
   function close() {
     view?.cancelReview?.();
+    view?.closeAutomation?.();
     view?.ssh?.clear();
     view?.closeShares?.();
     clearTimeout(view?.timer);
@@ -49,11 +51,14 @@ const nodePlugins = (() => {
     panel().replaceChildren();
   }
 
-  async function open(id, pluginId, switching = false) {
+  async function open(id, pluginId, switching = false, runId = null) {
     close();
-    const v = view = { id, pluginId, sequence:0, order:new Map(), media:pluginId === mediaID };
+    const v = view = { id, pluginId, runId, sequence:0, order:new Map(), media:pluginId === mediaID };
     panel().innerHTML = `
-      <button type="button" id="pr-back">${icon("arrow-left",18)}${runnerReturnsToDrawer() ? "返回服务器详情" : "返回服务器"}</button>
+      <div class="pr-navigation">
+        <button type="button" id="pr-back">${icon("arrow-left",18)}${runnerReturnsToDrawer() ? "返回服务器详情" : "返回服务器"}</button>
+        <button type="button" id="pr-automation" hidden aria-haspopup="dialog"></button>
+      </div>
       <div id="pr-content">正在读取节点插件…</div>`;
     $("pr-back").onclick = returnToServers;
     const content = $("pr-content");
@@ -71,6 +76,7 @@ const nodePlugins = (() => {
       v.benchmark = benchmarkPlugin(plugin);
       v.path = "/api/servers/" + encodeURIComponent(id) + "/plugin-runs";
       v.query = "?plugin=" + encodeURIComponent(pluginId);
+      if (v.runId !== null) return openNotice(v,content);
       content.innerHTML = `
         <header class="pr-header${v.generic ? " pr-generic" : ""}">
           <button type="button" class="pr-avatar" aria-label="管理插件">${pluginLogo(plugin,50)}</button>
@@ -114,6 +120,15 @@ const nodePlugins = (() => {
       panel().querySelector(".pr-avatar").onclick = $("pr-manage").onclick =
         e => showPluginMenu(e.currentTarget,id,pluginId);
       $("pr-server").onchange = e => openPluginRunner(e.target.value,pluginId);
+      const automation = $("pr-automation");
+      automation.innerHTML = icon(v.benchmark ? "settings-2" : "clock-3") + (v.benchmark ? "消息通知" : "通知与定时");
+      automation.onclick = () => {
+        if (view !== v || v.info.unsupported || v.info.mismatch) return;
+        v.closeAutomation?.();
+        v.closeAutomation = openPluginAutomation(automation,{
+          server:v.id, name:$("pr-server").title, plugin, params:parametersFor(v), fieldLabels, optionLabels,
+        });
+      };
       $("pr-settings-tab").onclick = () => tab(false);
       $("pr-report-tab").onclick = () => tab(true);
       $("pr-reset").onclick = () => { makeFields(v); controls(v); };
@@ -136,7 +151,58 @@ const nodePlugins = (() => {
       v.plugin = null;
       content.innerHTML = empty("circle-alert","无法读取插件","请检查连接或刷新目录。",
         '<button type="button" id="pr-retry" class="pr-action">重试</button>');
-      $("pr-retry").onclick = () => open(id,pluginId);
+      $("pr-retry").onclick = () => open(id,pluginId,false,runId);
+    }
+  }
+
+  // Login links refer to a single finished run. Keep this read-only view
+  // outside the normal runner, including its latest-result fallback and polls.
+  async function openNotice(v,content) {
+    const {plugin,id,runId} = v;
+    const node = state.servers.get(id);
+    content.innerHTML = `
+      <div class="pr-header">${pluginLogo(plugin,44)}
+        <div class="pr-name"><h2>${esc(pluginName(plugin))}</h2>
+          <p>${esc(node?.name)} · ${esc(id)} · v${esc(plugin.version)}</p></div>
+      </div>
+      <section class="pr-report">
+        <div class="pr-row"><h3>通知关联报告</h3>
+          <label class="pr-filter" hidden><input id="pr-issues" type="checkbox" role="switch">只看异常</label>
+          ${iconButton("pr-export","download","导出 JSON 报告")}
+        </div>
+        <div id="pr-status" role="status">正在读取本次检测…</div>
+        <div id="pr-output"></div>
+      </section>`;
+    const latest = $("pr-automation");
+    latest.removeAttribute("aria-haspopup");
+    latest.hidden = false;
+    latest.innerHTML = icon("refresh-cw")+"查看最新报告";
+    latest.onclick = () => openPluginRunner(id,v.pluginId);
+    $("pr-export").hidden = true;
+    $("pr-export").onclick = () => download(v);
+    $("pr-issues").onchange = () => renderReport(v);
+    try {
+      if (!node || typeof runId !== "string" || !/^[a-f0-9-]{36}$/.test(runId)) throw Error("run_not_found");
+      const run = await api(v.path+"/"+encodeURIComponent(runId)+v.query,{cache:"no-store",redirect:"error"});
+      if (view !== v) return;
+      const report = run.report;
+      if (run.run_id !== runId || run.server_id !== id || !run.finished_at || run.plugin !== v.pluginId ||
+          run.version !== plugin.version || run.schema_version !== plugin.schema_version ||
+          (run.descriptor_sha256 ?? null) !== (plugin.descriptor_sha256 ?? null) ||
+          (report && (report.plugin !== run.plugin || report.version !== run.version ||
+            report.schema_version !== run.schema_version))) throw Error("run_not_found");
+      $("pr-status").textContent = report ? "" : fmtDateTime(run.finished_at)+" · "+mediaFailure(new Error(run.code));
+      if (report) {
+        v.historical = true;
+        v.result = run;
+        renderReport(v);
+      }
+    } catch (e) {
+      if (view !== v) return;
+      v.result = null;
+      $("pr-export").hidden = $("pr-issues").parentElement.hidden = true;
+      $("pr-output").replaceChildren();
+      $("pr-status").textContent = e.message === "run_not_found" ? "该报告已过期、已删除或插件版本已变化。" : "无法读取本次报告，请稍后再试。";
     }
   }
 
@@ -276,6 +342,7 @@ const nodePlugins = (() => {
       returnToServers();
       return;
     }
+    if (v.runId !== null) return;
     const nodes = [...state.servers.values()];
     const counts = new Map();
     for (const s of nodes) counts.set(s.name,(counts.get(s.name) || 0) + 1);
@@ -297,9 +364,15 @@ const nodePlugins = (() => {
       }
     }
     v.info = pluginInfo(node,v.plugin);
+    $("pr-automation").hidden = v.info.unsupported || v.info.mismatch || !v.info.entry;
     const signature = JSON.stringify([node.online,node.name,v.info,node.hello?.capabilities?.includes("plugin_ssh_summary_v1")]);
     if (v.signature === signature) return;
     v.cancelReview?.();
+    if (v.signature) {
+      v.closeAutomation?.();
+      $("pr-automation").classList?.remove("pr-configured");
+      $("pr-automation").title = "";
+    }
     v.signature = signature;
     controls(v);
     if (v.info.unsupported) {
@@ -386,7 +459,7 @@ const nodePlugins = (() => {
     $("pr-hint").textContent = missing ? "每组至少选择一项" : v.active ? "检测将在后台继续，可以离开此页。" :
       v.cooldown ? `下次可测时间 ${v.nextStart} · 仍需单独确认` :
       v.benchmark ? "每次单独确认 · 至少间隔 10 分钟" :
-      summary + (!$("pr-refresh") ? "仅手动检测" : $("pr-refresh").checked ? "跳过缓存" : "优先使用缓存");
+      summary + (!$("pr-refresh") ? "不使用缓存" : $("pr-refresh").checked ? "跳过缓存" : "优先使用缓存");
   }
 
   // Never retry submissions. Late reads after a cancel or server switch
@@ -470,7 +543,7 @@ const nodePlugins = (() => {
       const status = $("pr-status");
       status.className = v.active ? "pr-working" : run?.code ? "pr-message" : "";
       if (v.active) {
-        const text = run.status === "running" ? "节点正在检测，可以切换页面…" : "等待节点响应…";
+        const text = (run.trigger === "scheduled" ? "定时任务 · " : "") + (run.status === "running" ? "节点正在检测，可以切换页面…" : "等待节点响应…");
         status.innerHTML = `<div>${icon("loader-circle")}${text}
           <button type="button" id="pr-mobile-stop">取消检测</button></div><div class="pr-progress"></div>`;
         $("pr-mobile-stop").onclick = () => request(v,"cancel");
@@ -882,8 +955,8 @@ const nodePlugins = (() => {
     const sameDescriptor = !v.generic || (run.descriptor_sha256 === v.plugin.descriptor_sha256 &&
       report.version === v.plugin.version && report.schema_version === v.plugin.schema_version);
     const historical = v.historical || !run.fresh || remaining <= 0 || !v.info.ready || !sameDescriptor;
-    const title = v.benchmark && !v.historical && sameDescriptor && v.info.ready ? "最近测评" :
-      historical ? "历史结果" : run.cached ? "缓存结果" : "最近检测";
+    const title = v.runId ? (run.trigger === "scheduled" ? "定时检测" : "手动检测") : v.benchmark && !v.historical && sameDescriptor && v.info.ready ? "最近测评" :
+      historical ? "历史结果" : run.cached ? "缓存结果" : run.trigger === "scheduled" ? "定时检测" : "最近检测";
     output.innerHTML = `<div class="pr-meta"><span><span id="pr-origin">${title}</span> · ${fmtDateTime(report.checked_at_ms)}</span>
       <span>耗时 ${(report.duration_ms/1000).toFixed(2)} s</span></div>`;
     if (!historical) v.expire = setTimeout(() => {

@@ -452,6 +452,13 @@ export class Hub {
     }
     const shares = path.match(/^\/api\/servers\/([^/]+)\/plugin-shares(?:\/([^/]+))?$/);
     if (shares) return this.reportShares.manage(request,shares[1],shares[2],session);
+    const notice = path.match(/^\/api\/plugin-notices\/([0-9a-f-]{36})$/);
+    if (notice && method==="GET") {
+      await this.plugins.ready();
+      return this.plugins.automation.notice(notice[1]);
+    }
+    const automation = path.match(/^\/api\/servers\/([^/]+)\/plugins\/([^/]+)\/automation$/);
+    if (automation) return this.plugins.automation.route(request,automation[1],automation[2],session);
     const manage = path.match(/^\/api\/servers\/([^/]+)\/plugins\/([^/]+)\/manage(?:\/([^/]+))?$/);
     if (manage) return this.plugins.manage(request, manage[1], manage[2], manage[3], session);
     const advanced = path.match(/^\/api\/servers\/([^/]+)\/plugin-advanced(?:\/([^/]+)(\/cancel)?)?$/);
@@ -792,7 +799,9 @@ export class Hub {
       try {
         const res = await fetch(`${base}/bot${c.tg_bot_token}/sendMessage`, {
           method: "POST", redirect: "manual", headers: { "content-type": "application/json" },
-          body: JSON.stringify({ chat_id: c.tg_chat_id, text }),
+          ...(event.plugin && {signal:AbortSignal.timeout(8000)}),
+          body: JSON.stringify({ chat_id: c.tg_chat_id, text,
+            ...(event.report_url && {link_preview_options:{is_disabled:true}}) }),
         });
         results.telegram = res.ok ? "ok" : `http_${res.status}`;
       } catch { results.telegram = "delivery_failed"; }
@@ -801,6 +810,7 @@ export class Hub {
       try {
         const res = await fetch(c.webhook_url, {
           method: "POST", headers: { "content-type": "application/json" },
+          ...(event.plugin && {redirect:"manual",signal:AbortSignal.timeout(8000)}),
           body: JSON.stringify(event),
         });
         results.webhook = res.ok ? "ok" : `http_${res.status}`;
@@ -910,6 +920,10 @@ export class Hub {
   }
   async alarm() {
     await this.auth.sweep();
+    // A timeout or disconnect uses the identity captured at dispatch.
+    // Restore signed adapters only when a schedule could start a new job.
+    const scheduledAt = this.plugins.automation.nextWake();
+    if (scheduledAt !== null) await this.plugins.ready();
     this.plugins.sweep();
     const privateWake = this.advanced.sweep();
     if (privateWake != null) await this.wakeBy(privateWake);
@@ -1231,6 +1245,7 @@ export class Hub {
         const row = this.serverRow(att.server_id);
         if (!row) return;
         const previous = currentPlugins(att, row);
+        if (info.plugins_reported_at) this.plugins.automation.reconcile(att.server_id,info.plugins);
         if (previous) this.plugins.invalidate(att.server_id, previous, info.plugins);
         // Only this socket's hello selects a Linux artifact. Never trust
         // a browser-supplied architecture or a previous connection's hello.

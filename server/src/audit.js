@@ -10,7 +10,7 @@ const STATUSES = ["success", "failed", "denied", "pending", "cancelled", "expire
 const METHODS = ["password", "totp", "telegram"];
 const DETAILS = new Set([
   "reason", "verification", "grant_hours", "grant_expires_at", "new_device", "new_region", "from", "to", "seconds", "source",
-  "plugin", "version", "from_version", "items", "disk_mib", "duration_ms", "group", "threshold", "cooldown_min",
+  "notifications", "schedule", "interval_min", "plugin", "version", "from_version", "items", "disk_mib", "duration_ms", "group", "threshold", "cooldown_min",
   "share_hours", "include_text", "reviewed",
   "tg_enabled", "webhook_enabled", "telegram_changed", "webhook_changed", "channel",
   "audit_id", "stage", "source_changed", "category", "rows", "files", "scope", "revoked",

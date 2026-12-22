@@ -1933,6 +1933,29 @@ function showLogin(telegramEnabled, expired = false) {
   $("login-view").classList.remove("hidden");
   $("app-view").classList.add("hidden");
 }
+// A notification fragment identifies a private job. Resolve only after
+// login and strip it before navigation. A missing job never falls back
+// to the most recent report, which might belong to another measurement.
+let noticeSequence = 0;
+async function openPluginNotice(ready) {
+  const ref = /^#plugin-report=([a-f0-9-]{36})$/.exec(location.hash)?.[1];
+  if (!state.loggedIn || !ref) return;
+  const generation = loginGeneration, seq = ++noticeSequence;
+  history.replaceState(history.state,"",location.pathname + location.search);
+  const current = () => state.loggedIn && generation===loginGeneration && seq===noticeSequence;
+  try {
+    const [notice] = await Promise.all([api("/api/plugin-notices/"+ref,{cache:"no-store"}),ready]);
+    if (!current()) return;
+    const {server_id,plugin,run_id} = notice;
+    if (!state.servers.has(server_id) || !validPluginID(plugin) || !/^[0-9a-f-]{36}$/.test(run_id))
+      throw Error("run_not_found");
+    openPluginRunner(server_id,plugin,false,run_id);
+  } catch (error) {
+    if (current()) toast(error.message==="run_not_found"?"这份插件报告已过期或版本已变化":"插件报告读取失败，请重新打开通知链接");
+  }
+}
+window.addEventListener("hashchange",()=>openPluginNotice());
+
 function showApp() {
   telegramUI.stop();
   $("login-password").type = "password";
@@ -1943,7 +1966,7 @@ function showApp() {
   pluginCatalog().catch(() => toast("插件目录加载失败，可前往插件商店重试"));
   $("login-view").classList.add("hidden");
   $("app-view").classList.remove("hidden");
-  refreshServers();
+  openPluginNotice(refreshServers());
   loadAlerts();
   connectWs();
 }
