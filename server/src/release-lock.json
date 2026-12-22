@@ -136,6 +136,54 @@
       "name": "nodepulse-trace-linux-aarch64",
       "sha256": "095209aba354bd96b3025002046a643cb81476c2f00797f54afbe82e9199df65",
       "bytes": 378856
+    },
+    "/plugins/docker/0.1.0/plugin.json": {
+      "tag": "nodepulse-docker-v0.1.0",
+      "name": "plugin.json",
+      "sha256": "e8da3e7a850dcad7fd676b93bf73385e28474a876a0b7cc5bd248b6d87b50c97",
+      "bytes": 3978
+    },
+    "/plugins/docker/0.1.0/plugin.json.sig": {
+      "tag": "nodepulse-docker-v0.1.0",
+      "name": "plugin.json.sig",
+      "sha256": "f84b982dc5073e899deedf25086eaff9c38ca37bb7ab82b131b5249a68f102fb",
+      "bytes": 129
+    },
+    "/plugins/docker/0.1.0/nodepulse-docker-linux-x86_64": {
+      "tag": "nodepulse-docker-v0.1.0",
+      "name": "nodepulse-docker-linux-x86_64",
+      "sha256": "089b171ff1fce4181fcd3521d9b0bd3a0a927076dbfd8e534858ad7b733136f3",
+      "bytes": 469080
+    },
+    "/plugins/docker/0.1.0/nodepulse-docker-linux-aarch64": {
+      "tag": "nodepulse-docker-v0.1.0",
+      "name": "nodepulse-docker-linux-aarch64",
+      "sha256": "680f99dd17e0ed6e74bf23f08ed32545e075abd52b74575e3adc16b050ca37b5",
+      "bytes": 416832
+    },
+    "/plugins/security/0.1.0/plugin.json": {
+      "tag": "nodepulse-security-v0.1.0",
+      "name": "plugin.json",
+      "sha256": "13918f4fcf5dba65f5aee5b9200291cca4420554b032524b04e14f42f69ef630",
+      "bytes": 3528
+    },
+    "/plugins/security/0.1.0/plugin.json.sig": {
+      "tag": "nodepulse-security-v0.1.0",
+      "name": "plugin.json.sig",
+      "sha256": "e351bf8ce2734e4833ae6eb06e7f0650250b79b5ac9c6a57c861664d7a8f58f2",
+      "bytes": 129
+    },
+    "/plugins/security/0.1.0/nodepulse-security-linux-x86_64": {
+      "tag": "nodepulse-security-v0.1.0",
+      "name": "nodepulse-security-linux-x86_64",
+      "sha256": "4db43c69c57126f00be38cb5a7d0ed2fbfb5312a97697d2ae823fbd202ecd9ff",
+      "bytes": 509752
+    },
+    "/plugins/security/0.1.0/nodepulse-security-linux-aarch64": {
+      "tag": "nodepulse-security-v0.1.0",
+      "name": "nodepulse-security-linux-aarch64",
+      "sha256": "13ab66192f685aca7ae5564534cf45537b889607e9ca42e7b1198939b5713635",
+      "bytes": 452736
     }
   },
   "collectors": {
