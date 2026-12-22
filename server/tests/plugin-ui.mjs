@@ -5,7 +5,9 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 import { catalog } from "../src/plugins.js";
-import sample from "../../plugins/load/report.example.json" with { type:"json" };
+import loadReport from "../../plugins/load/report.example.json" with { type:"json" };
+import snapshotDoc from "../public/plugins/load/0.1.0/plugin.json" with { type:"json" };
+import snapshotReport from "../../docs/plugin-v1.1/template/report.example.json" with { type:"json" };
 import traceSample from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceSample from "../../plugins/backtrace/report.example.json" with { type:"json" };
 
@@ -23,6 +25,8 @@ for (const file of ["plugins.js","plugin-report.js","plugin-runner.js","plugin-s
 }
 const plugins = await ui.pluginCatalog();
 const load = plugins.find(p => p.id === "nodepulse-load");
+const snapshot = {...snapshotDoc.manifest,report:snapshotDoc.report,views:snapshotDoc.views,
+  standard_version:snapshotDoc.standard_version,metadata:snapshotDoc.metadata};
 const trace = plugins.find(p => p.id === traceSample.plugin);
 const backtrace = plugins.find(p => p.id === backtraceSample.plugin);
 const media = plugins.find(p => p.id === "nodepulse-media");
@@ -99,7 +103,7 @@ const render = (p,rows,windows=["1","5","15"]) => ui.pluginReportViews(p,{params
 async function settings(plugin) {
   const elements = new Map();
   const $ = ui.$ = id => {
-    if (!elements.has(id)) elements.set(id,{replaceChildren(){},querySelector:$,parentElement:{}});
+    if (!elements.has(id)) elements.set(id,{dataset:{},replaceChildren(){},querySelector:$,parentElement:{}});
     return elements.get(id);
   };
   const installed = {...entry,id:plugin.id,version:plugin.version,descriptor_sha256:plugin.descriptor_sha256};
@@ -109,6 +113,7 @@ async function settings(plugin) {
   const runner = vm.runInContext("nodePlugins",ui);
   await runner.open("de",plugin.id);
   assert.equal($("pr-form").hidden,false);
+  assert.equal($("pr-state").dataset.pill,"success");
   return $("pr-fields").innerHTML;
 }
 
@@ -200,29 +205,63 @@ test("trace rows localize statuses and leave timeouts as gaps in the RTT line", 
   assert.match(render(p,[{...rows[0],status:"new_status"}]),/>new_status<\/td>/);
 });
 
-test("load report respects selected order, per-row metrics, statuses and column labels", () => {
-  const rows = [sample.results[2],sample.results[0]];
-  const html = render(load,rows,["15","1"]);
+test("diagnostic settings default to a one-second sample and allow skipping the process lists", async () => {
+  assert.equal(load.name,"系统性能诊断");
+  assert.equal(info([{...entry,version:snapshot.version,update_available:true}]).action,"update");
+  const html = await settings(load);
+  assert.match(html,/<select id="pr-param-seconds"><option selected>1<\/option><option>2<\/option>/);
+  assert.match(html,/<select id="pr-param-processes"><option value="top" selected>/);
+  assert.match(html,/<option value="summary">/);
+  assert.doesNotMatch(html,/pr-param-windows/);
+});
+
+test("diagnostics render both rankings, treat process names as text and support summary mode", () => {
+  const show = (results,processes="top") => ui.pluginReportViews(load, {
+    params:{seconds:1,processes},report:{...loadReport,results},
+  });
+  const rows = loadReport.results;
+  const html = show(rows);
+  for (const label of ["CPU 忙碌","CPU 占用前 10","内存占用前 10","磁盘读写","CPU Steal"]) {
+    assert.ok(html.includes(label),label);
+  }
+  for (const kind of ["cpu_top","rss_top"]) {
+    const first = rows.find(r => r.kind === kind);
+    assert.ok(html.includes(ui.esc(first.name)) && html.includes(String(first.pid)));
+  }
+  const hostile = show(rows.map(r => r.rank ? {...r,name:"<img src=x>"} : r));
+  assert.doesNotMatch(hostile,/<img\b/);
+  assert.match(hostile,/&lt;img/);
+  const summary = show(rows.slice(0,22).map(r => ["visible","truncated"].includes(r.kind)
+    ? {...r,value:null} : r),"summary");
+  assert.match(summary,/CPU 忙碌/);
+  assert.doesNotMatch(summary,/NaN|Infinity|undefined/);
+  assert.throws(() => show([...rows,rows[0]]),/invalid_report/);
+  assert.throws(() => show(rows.with(0,{...rows[0],value:"4"})),/invalid_report/);
+});
+
+test("legacy snapshot respects selected order, per-row metrics, statuses and column labels", () => {
+  const rows = [snapshotReport.results[2],snapshotReport.results[0]];
+  const html = render(snapshot,rows,["15","1"]);
   assert.ok(html.indexOf("15 分钟") < html.indexOf("1 分钟"));
   assert.equal(html.match(/class="pr-metric"/g).length,2);
   assert.equal(html.match(/class="pr-status"/g).length,2);
   assert.equal(html.match(/class="pr-column"/g).length,2);
   assert.match(html,/统计窗口（分钟）/);
   assert.match(html,/读取状态/);
-  assert.throws(() => render(load,rows,["1","15"]),/invalid_report/);
-  assert.throws(() => render(load,[{...rows[0],load:"0.5"}],["15"]),/invalid_report/);
-  assert.throws(() => render(load,[rows[0],rows[0]],["15","15"]),/invalid_report/);
+  assert.throws(() => render(snapshot,rows,["1","15"]),/invalid_report/);
+  assert.throws(() => render(snapshot,[{...rows[0],load:"0.5"}],["15"]),/invalid_report/);
+  assert.throws(() => render(snapshot,[rows[0],rows[0]],["15","15"]),/invalid_report/);
 });
 
 test("chart gaps, unavailable values, and literal text never create markup or external images", () => {
-  const p = structuredClone(load);
+  const p = structuredClone(snapshot);
   p.metadata.icon = 'https://invalid.example/logo.svg';
   assert.match(ui.pluginLogo(p),/#i-puzzle/);
   assert.doesNotMatch(ui.pluginLogo(p),/invalid.example/);
   p.report.fields.extra = {type:"string",label:'"><iframe>',max_length:64};
   p.views.find(v => v.type === "table").columns.push("extra");
   p.views.find(v => v.type === "chart").style = "line";
-  const rows = sample.results.map(row => ({...row,extra:'<img src=x onerror="alert(1)">'}));
+  const rows = snapshotReport.results.map(row => ({...row,extra:'<img src=x onerror="alert(1)">'}));
   const connected = render(p,rows);
   assert.match(connected,/d="M0.5,[^"]+L1.5,[^"]+L2.5,/);
   rows[1].load = null;

@@ -15,7 +15,7 @@
     "cache_ttl_sec": 15
   },
   "metadata": {
-    "author": "NodePulse",
+    "author": "FeatherProbe",
     "description": "读取 Linux 系统在不同时间窗口的平均负载，数值越大表示等待或执行中的任务越多。",
     "icon": "activity",
     "min_agent_version": "0.5.0"

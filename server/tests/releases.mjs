@@ -11,18 +11,20 @@ import lock from "../src/release-lock.json" with {type:"json"};
 
 const installer = fileURLToPath(new URL("../../install.sh",import.meta.url));
 const script = readFileSync(installer);
-const base = "https://github.com/milo-dev-tools/nodepulse/releases/";
+const base = "https://github.com/milo-dev-tools/featherprobe/releases/";
 const tag = "nodepulse-agent-v" + lock.agent.version;
 const panel = "https://example.invalid:1234";
 const token = "np_Test-ABC_12";
 const id = "srv_abc123";
 
 test("panel and installer point to the same version, script digest and architectures",()=>{
+  assert.equal(lock.repository,"milo-dev-tools/featherprobe");
   assert.equal(agentRelease.version,lock.agent.version);
   assert.equal(agentRelease.page,base+"tag/"+tag);
   assert.deepEqual(script,readFileSync(new URL("../public/install.sh",import.meta.url)));
   assert.equal(createHash("sha256").update(script).digest("hex"),lock.agent.installer_sha256);
   assert.ok(script.includes("\nAGENT_VERSION="+lock.agent.version+"\n"));
+  assert.ok(script.includes(base+"download/nodepulse-agent-v$AGENT_VERSION/nodepulse-agent-$ASSET_ARCH"));
   for (const arch of ["aarch64","x86_64"]) {
     const file = lock.files["/agent/nodepulse-agent-"+arch];
     assert.equal(file.tag,tag);
@@ -60,6 +62,7 @@ function simulate(command,corrupt=false) {
     assert.deepEqual(readdirSync(dir),[]);
     const download = result.stdout.split("\n")[0];
     assert.ok(download.includes(base+"download/"+tag+"/install.sh"));
+    assert.ok(download.includes("--max-redirs 1"));
     for (const arg of [token,id,panel]) assert.ok(!download.includes(arg));
     return result;
   } finally {

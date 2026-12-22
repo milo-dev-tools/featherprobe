@@ -86,11 +86,11 @@ const isTermFrame = (sid, text) => (m) => {
 };
 
 async function main() {
-  console.log(`NodePulse e2e against ${BASE}`);
+  console.log(`FeatherProbe e2e against ${BASE}`);
 
   // Panel + assets are served same-origin.
   const home = await fetch(`${BASE}/`);
-  ok(home.status === 200 && (await home.text()).includes("NodePulse"), "GET / serves panel HTML");
+  ok(home.status === 200 && (await home.text()).includes("FeatherProbe"), "GET / serves panel HTML");
   const xterm = await fetch(`${BASE}/vendor/xterm.js`);
   ok(xterm.status === 200, "GET /vendor/xterm.js served locally (no CDN)");
 

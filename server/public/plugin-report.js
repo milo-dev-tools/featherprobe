@@ -61,6 +61,7 @@ function pluginReportViews(plugin, run) {
     if (seen.has(id)) fail();
     seen.add(id);
   }
+  if (plugin.id === "nodepulse-load" && plugin.version === "0.2.0") return diagnosticReport(rows,run.params);
   if (plugin.id === "nodepulse-backtrace") return returnPathReport(rows,run.params,fail);
   if (!rows.length) return '<div class="pr-empty">检测完成，没有符合条件的记录。</div>';
 
@@ -223,5 +224,117 @@ function returnPathReport(rows,params,fail) {
     <div class="pr-route-head"><span>目标 / IP</span><span>途经骨干网</span><span>终点延迟</span></div>
     ${html}
     <p class="pr-note">展开查看逐跳 IP 和 AS 路径。* 表示该跳未回复。地区为 AS 登记地，线路按可见中间跳推断，无法区分 CN2 GIA 和 GT。</p>
+  </section>`;
+}
+
+// Private and shared reports use the same interpretation of the 22 system
+// metrics. Never use process names or PIDs to generate a shareable finding.
+function diagnosticOverview(rows) {
+  const m = Object.fromEntries(rows.filter(r => r.rank === 0).map(r => [r.kind,r.value]));
+  const shown = (v,unit="") => Number.isFinite(v) ? String(v) + unit : "—";
+  const pct = v => shown(v,"%");
+  const size = v => v >= 1024 ? shown(+(v/1024).toFixed(2)," GiB") : shown(v," MiB");
+  const speed = v => shown(v," MiB/s");
+  const pair = (a,b) => a == null || b == null ? "—" : size(a)+" / "+size(b);
+  const used = (total,free) => total > 0 && free != null && free <= total
+    ? +((1-free/total)*100).toFixed(1) : null;
+  const ram = used(m.mem_total_mib,m.mem_available_mib);
+  const swap = used(m.swap_total_mib,m.swap_free_mib);
+  const swapOff = m.swap_total_mib === 0;
+  const load = [m.load1,m.load5,m.load15].map(n=>shown(n)).join(" / ");
+  const enough = [m.cpu_busy,m.steal,m.iowait,ram].every(Number.isFinite);
+  const issues = [];
+  const warn = (title,evidence,action) => issues.push({title,evidence,action});
+  // Conservative, independent signals. Busy CPU is not the same as
+  // hypervisor scheduling delay. Swap occupancy alone need not imply stress.
+  if (m.steal >= 5) warn("虚拟 CPU 等待调度",
+    `CPU Steal 为 ${pct(m.steal)}，虚拟机有时间在等待宿主机分配 CPU。`,
+    "在不同时段复测。若持续偏高，向服务商核实宿主机资源争用或 CPU 配额。");
+  if (ram >= 90 || m.mem_psi >= 5 || m.swap_in_mib_s >= 1 || m.swap_out_mib_s >= 1) {
+    const facts = [];
+    if (ram >= 90) facts.push(`可用内存仅剩 ${size(m.mem_available_mib)}`);
+    if (m.mem_psi >= 5) facts.push(`内存等待占 ${pct(m.mem_psi)}`);
+    if (m.swap_in_mib_s >= 1 || m.swap_out_mib_s >= 1)
+      facts.push(`Swap 换入 ${speed(m.swap_in_mib_s)}、换出 ${speed(m.swap_out_mib_s)}`);
+    warn(ram >= 90 || m.mem_psi >= 5 ? "内存压力偏高" : "Swap 读写活跃",
+      facts.join("，")+"。","检查常驻内存较大的进程，观察用量是否持续增长，再评估缓存上限或扩容。");
+  }
+  if (m.iowait >= 10 || m.io_psi >= 10) {
+    const facts = [];
+    if (m.iowait >= 10) facts.push(`I/O 等待占 CPU 时间的 ${pct(m.iowait)}`);
+    if (m.io_psi >= 10) facts.push(`最近 10 秒的 I/O 压力为 ${pct(m.io_psi)}`);
+    warn("I/O 等待偏高",facts.join("，")+"。","核对备份、日志写入和数据库任务的执行时间，并检查磁盘延迟和 IOPS 限额。");
+  }
+  if (m.cpu_busy >= 85 || m.cpu_psi >= 10) {
+    const facts = [];
+    if (m.cpu_busy >= 85) facts.push(`CPU 忙碌 ${pct(m.cpu_busy)}`);
+    if (m.cpu_psi >= 10) facts.push(`最近 10 秒的 CPU 等待占 ${pct(m.cpu_psi)}`);
+    warn("CPU 使用压力偏高",facts.join("，")+"。","查看 CPU 进程排行，检查并发任务是否集中运行。容器内还需核对 CPU 限额。");
+  }
+  if (m.cores > 0 && m.load1 > m.cores && m.cpu_busy < 85 && m.cpu_busy !== null && !issues.length) {
+    warn("近期负载高于逻辑核数",`1 分钟负载 ${m.load1}，当前可见 ${m.cores} 个逻辑核。`,
+      "负载包含不可中断的等待任务。结合阻塞数和 I/O 压力复测，确认是否为短时峰值。");
+  }
+  const summary = issues.length ? `发现 ${issues.length} 项压力信号` :
+    enough ? "本次采样未见明显瓶颈" : "可用指标不足，无法完整判断";
+  const groups = [
+    ["处理器",[
+      ["CPU 忙碌",pct(m.cpu_busy)],["CPU Steal",pct(m.steal)],["逻辑核数",shown(m.cores)],
+      ["负载 1 / 5 / 15 分钟",load],["运行中 / 阻塞",shown(m.running)+" / "+shown(m.blocked)],
+    ]],
+    ["内存与 Swap",[
+      ["内存使用率",pct(ram)],["可用 / 总量",pair(m.mem_available_mib,m.mem_total_mib)],
+      ["Swap 使用率",swapOff ? "未启用" : pct(swap)],
+      ["Swap 可用 / 总量",swapOff ? "未启用" : pair(m.swap_free_mib,m.swap_total_mib)],
+      ["换入 / 换出",shown(m.swap_in_mib_s)+" / "+shown(m.swap_out_mib_s)+" MiB/s"],
+    ]],
+    ["磁盘读写",[
+      ["读取速率",speed(m.read_mib_s)],["写入速率",speed(m.write_mib_s)],["I/O 等待",pct(m.iowait)],
+    ]],
+    ["资源压力 · PSI",[
+      ["CPU 等待",pct(m.cpu_psi)],["内存等待",pct(m.mem_psi)],["I/O 等待",pct(m.io_psi)],
+    ]],
+  ];
+  const missing = ["cpu_psi","io_psi","mem_psi","read_mib_s","write_mib_s", "load1"].some(k=>m[k]==null) || !enough;
+  const notes = [
+    "PSI 显示最近 10 秒内至少有一项任务因资源不足而等待的平均时间占比。短时采样只能提示排查方向。",
+    "数据来自节点可见的系统统计，容器内可能反映宿主机。",
+    ...(missing ? ["部分指标不可用，以 — 标记。"] : []),
+  ];
+  return {m,ram,pct,size,groups,issues,summary,notes};
+}
+
+function diagnosticReport(rows,params) {
+  const {m,ram,pct,size,groups,issues,summary,notes} = diagnosticOverview(rows);
+  const findings = issues.map(({title,evidence,action}) =>
+    `<div class="pd-issue"><b>${esc(title)}</b><p>${esc(evidence)}${esc(action)}</p></div>`).join("");
+  const tiles = groups.map(([title,entries]) =>
+    `<div class="pd-group"><strong>${esc(title)}</strong><dl>${entries.map(([label,value]) =>
+      `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}</dl></div>`).join("");
+  function ranking(kind,title) {
+    const items = rows.filter(r=>r.kind===kind);
+    const cpu = kind==="cpu_top";
+    const base = cpu ? Math.max(100,items[0]?.value||0) : m.mem_total_mib || items[0]?.value || 1;
+    return `<section class="pd-rank"><strong>${title}</strong>
+      ${items.length ? `<ol>${items.map(r =>
+        `<li><span>${r.rank}</span><div><b dir="auto">${esc(r.name)}</b><small>PID ${r.pid}</small></div>
+          <div class="pd-amount">${esc(cpu ? pct(r.value) : size(r.value))}
+          <meter aria-label="${cpu ? "CPU 占用" : "常驻内存"}" min="0" max="${base}" value="${Math.min(base,r.value)}"></meter></div></li>`
+      ).join("")}</ol>` : '<p class="pr-note">本次没有可用的进程读数。</p>'}
+    </section>`;
+  }
+  const selected = params?.processes === "top";
+  const detail = !selected ? "本次仅采集系统指标，未读取进程信息。" :
+    !m.visible ? "没有可见进程。请检查节点的 /proc 可见性和容器隔离设置。" :
+    `本次可见 ${m.visible} 个进程。${m.truncated ? "部分进程未能读取，排行仅涵盖已采集的进程。" : ""}单个逻辑核满载为 100%，多线程进程可超过 100%。内存按常驻集（RSS）排序，可能包含共享页。`;
+  const tone = issues.length ? "pd-warn" : ram == null || m.cpu_busy == null || m.steal == null || m.iowait == null ? "pd-muted" : "pd-clear";
+  return `<section class="pr-diagnostics">
+    <div class="pd-summary ${tone}">${pluginIcon(issues.length ? "circle-alert" : tone==="pd-clear" ? "circle-check" : "circle-help",18)}
+      <b>${esc(summary)}</b></div>${findings}
+    <div class="pd-grid">${tiles}</div>
+    <p class="pr-note">${esc(notes.join(""))}</p>
+    <div class="pd-heading">进程排行</div>
+    <p class="pr-note">${esc(detail)}</p>
+    ${selected && m.visible ? `<div class="pd-grid">${ranking("cpu_top","CPU 占用前 10")}${ranking("rss_top","内存占用前 10")}</div>` : ""}
   </section>`;
 }

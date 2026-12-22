@@ -60,13 +60,13 @@
 .audit-warning .audit-secondary{color:var(--gold)}
 .audit-badge{
   display:inline-flex;align-items:center;gap:6px;min-height:25px;padding:2px 9px;border-radius:7px;
-  background:var(--tint);color:var(--sub);font-size:12px;font-weight:550;white-space:nowrap
+  background:var(--pill-neutral-bg);color:var(--pill-neutral-fg);font-size:12px;font-weight:550;white-space:nowrap
 }
 .audit-badge:before{content:"";width:6px;height:6px;border-radius:100%;background:currentColor}
-.audit-badge[data-status=success]{background:var(--green-bg);color:var(--green)}
-.audit-badge:is([data-status=failed],[data-status=denied]){background:var(--red-bg);color:var(--red)}
-.audit-badge:is([data-status=expired],[data-status=limited]){background:var(--gold-bg);color:var(--gold)}
-.audit-badge[data-status=pending]{background:var(--purple-bg);color:var(--link)}
+.audit-badge[data-status=success]{background:var(--pill-success-bg);color:var(--pill-success-fg)}
+.audit-badge:is([data-status=failed],[data-status=denied],[data-status=inactive]){background:var(--pill-danger-bg);color:var(--pill-danger-fg)}
+.audit-badge:is([data-status=expired],[data-status=limited]){background:var(--pill-warning-bg);color:var(--pill-warning-fg)}
+.audit-badge[data-status=pending]{background:var(--pill-info-bg);color:var(--pill-info-fg)}
 .audit-arrow button{width:32px;height:32px;border-radius:8px;color:var(--dim);padding:0}
 .audit-arrow button:hover,#audit-close:hover{background:var(--purple-bg);color:var(--link)}
 #audit-footer{min-height:62px;padding:9px clamp(12px,1.7cqw,26px);border-top:1px solid var(--edge);font-size:12px;color:var(--dim)}

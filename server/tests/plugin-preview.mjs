@@ -8,21 +8,23 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { WebSocketServer } from "ws";
 import media from "../../plugins/media/manifest.json" with { type:"json" };
+import loadSample from "../../plugins/load/report.example.json" with { type:"json" };
 import traceSample from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceSample from "../../plugins/backtrace/report.example.json" with { type:"json" };
 import { catalog, normalize, validReport, PluginStore } from "../src/plugins.js";
 import { ReportShares } from "../src/report-shares.js";
 
-const port = Number(process.env.PORT || 8795);
+const overview = process.argv.includes("--atlas");
+const port = Number(process.env.PORT || (overview ? 17858 : 8795));
 const host = "127.0.0.1:" + port;
 const origin = "http://" + host;
 const root = fileURLToPath(new URL("../public/", import.meta.url));
-const assets = new Set(["index.html","style.css","workspace.css","app.js","project.js","project.css","telegram.js","telegram.css","audit.js","audit.css",
+const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.png","setup.js","setup.css","dashboard.js","dashboard.css","globe.js","vendor/earth.js","style.css","workspace.css","app.js","project.js","project.css","telegram.js","telegram.css","audit.js","audit.css",
   "plugins.js","plugins.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-runner.js","plugin-runner.css",
-  "report-sharing.js","share.html","share.js","share.css","report-orbit.svg",
+  "report-sharing.js","share.html","share.js","share.css","report-orbit.svg","capsules.css",
   "plugins/media/icon.svg","vendor/panel-icons.svg","vendor/inter-latin.woff2","vendor/uplot.min.js",
   "vendor/uplot.min.css","vendor/xterm.css","vendor/xterm.js","vendor/addon-fit.js","vendor/qrcode.js"]);
-const mime = {html:"text/html",js:"text/javascript",css:"text/css",svg:"image/svg+xml",woff2:"font/woff2"};
+const mime = {html:"text/html",js:"text/javascript",css:"text/css",svg:"image/svg+xml",ico:"image/x-icon",png:"image/png",woff2:"font/woff2"};
 
 // Dummy artifact metadata exercises the signed-package UI. No binary is served.
 const pkg = bytes => ({bytes, sha256:"0".repeat(64), signature:"0".repeat(128)});
@@ -75,7 +77,7 @@ const nodes = [
 ];
 // Optional fleet for testing search, paging, and routing with duplicate names.
 // Each node has its own mutable inventory and can be managed in the demo.
-const fleetSize = Number(process.env.PREVIEW_NODES || nodes.length);
+const fleetSize = Number(process.env.PREVIEW_NODES || (overview ? 16 : nodes.length));
 if (!Number.isInteger(fleetSize) || fleetSize < nodes.length || fleetSize > 254)
   throw new Error("PREVIEW_NODES requires an integer from 6 to 254");
 const templates = nodes.slice();
@@ -92,6 +94,7 @@ while (nodes.length < fleetSize) {
   node.net.ip = "198.51.100." + (i+1);
   nodes.push(node);
 }
+const sample=overview ? (await import("./atlas-fixture.mjs")).sampleDashboard(nodes) : null;
 function trend(node) {
   if (!node.online) return [];
   const {cpu_pct, ts} = node.latest;
@@ -129,9 +132,9 @@ function backtraceResults({targets,max_hops,timeout_ms}) {
 function results(node, plugin, params) {
   if (plugin === trace) return traceResults(params);
   if (plugin === backtrace) return backtraceResults(params);
-  if (plugin === load) return params.windows.map(key => ({
-    window_min:Number(key), load:({1:0.63,5:0.39,15:0.27})[key], status:"ok",
-  }));
+  if (plugin === load) return params.processes === "top" ? loadSample.results :
+    loadSample.results.filter(r => !r.rank).map(r =>
+      ["visible","truncated"].includes(r.kind) ? {...r,value:null} : r);
   if (plugin === ipInfo) return families(params).map(ip => ({ip_version:ip, country:node.net.country,
     address:ip === 4 ? node.net.ip : "2001:db8::1", provider:node.net.as_org}));
   if (plugin === network) return params.targets.map((target,i) => ({target, attempts:params.attempts,
@@ -183,7 +186,7 @@ function start(node, plugin, params, initial = false) {
     ...digest(plugin), params, created_at:began, finished_at:null, status:"running", fresh:false };
   const rows = results(node,plugin,params);
   const duration_ms = plugin === trace ? Math.ceil(rows.reduce((ms,row) => ms + (row.rtt_ms ?? params.timeout_ms),0))
-    : plugin === benchmark ? params.seconds*1000 : 3160;
+    : plugin === load || plugin === benchmark ? params.seconds*1000 : 3160;
   const complete = () => {
     if (run.finished_at) return;
     const report = {schema_version:1, plugin:plugin.id, version:plugin.version, checked_at_ms:began,
@@ -246,7 +249,7 @@ const previewScript = `
   function openStore() {
     if (demo.classList.contains("hidden")) return;
     watch.disconnect();
-    document.querySelector('[data-nav="plugins"]').click();
+    if (!${overview}) document.querySelector('[data-nav="plugins"]').click();
   }
   const watch = new MutationObserver(openStore);
   watch.observe(demo, {attributes:true, attributeFilter:["class"]});
@@ -262,7 +265,7 @@ const previewScript = `
   document.addEventListener("click", event => {
     if (event.target.closest('[data-nav="terminal"],[data-nav="audit"],[data-nav="settings"],#logout-btn,#add-btn,#d-delete,[data-detail-tab="terminal"],[data-detail-tab="settings"]')) {
       event.preventDefault(); event.stopImmediatePropagation();
-      toast("本地演示仅提供插件操作");
+      toast("本地演示仅提供监控预览和模拟插件操作");
     }
   },true);
 })();
@@ -293,11 +296,12 @@ const http = createServer(async (req, res) => {
       }
       if (path === "/favicon.ico") return reply("",204,"image/x-icon");
       if (path === "/preview.js") return reply(previewScript,200,"text/javascript");
-      if (path === "/api/project") return reply({status:"off",panel:"0.1.0",entries:[]});
+      if (path === "/api/overview") return reply({now:Date.now(),points:sample?.history() || []});
+      if (path === "/api/project") return reply({status:sample?"ok":"off",panel:"0.1.0",now:Date.now(),entries:sample?.ads||[]});
       if (path === "/api/me") return reply({logged_in:true});
       if (path === "/api/servers") return reply({servers:nodes, agent_release:agentRelease, groups:[...new Set(nodes.map(n => n.group).filter(Boolean))]});
       if (path === "/api/plugins") return reply({plugins,supported:plugins.map(p => p.id)});
-      if (path === "/api/alerts") return reply({alerts:[],active_alert_count:0});
+      if (path === "/api/alerts") return reply({alerts:sample?.alerts || [],active_count:sample?.alerts.length || 0});
     }
     const share = /^\/api\/servers\/([\w-]+)\/plugin-shares(?:\/([\w-]+))?$/.exec(path);
     if (share || path === "/api/public/plugin-report") {
@@ -367,7 +371,7 @@ http.on("upgrade", (req,socket,head) => {
   ws.handleUpgrade(req,socket,head, client => {
     client.on("error", () => client.terminate());
     client.on("message",msg => { if (String(msg) === '{"type":"ping"}') client.send('{"type":"pong"}'); });
-    client.send(JSON.stringify({type:"snapshot",servers:nodes,agent_release:agentRelease,alerts:[],active_alert_count:0,term_sessions:[]}));
+    client.send(JSON.stringify({type:"snapshot",servers:nodes,agent_release:agentRelease,alerts:sample?.alerts || [],active_alert_count:sample?.alerts.length || 0,term_sessions:[]}));
   });
 });
-http.listen(port,"127.0.0.1",() => console.log("NodePulse 本地演示  " + origin));
+http.listen(port,"127.0.0.1",() => console.log("FeatherProbe 本地演示  " + origin));

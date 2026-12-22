@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "plugin.schema.json",
-  "title": "NodePulse v1.1 发布描述",
+  "title": "FeatherProbe v1.1 发布描述",
   "type": "object",
   "additionalProperties": false,
   "required": ["standard_version", "manifest", "metadata", "report", "views"],

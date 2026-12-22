@@ -69,7 +69,25 @@ export function createRegistry(manifests) {
 
 const generic = approved.map(genericManifest);
 const registry = createRegistry([media, ...generic]);
-export const catalog = (entries = registry) => json({
+// A signed listing may restrict availability and raise the Agent requirement.
+// The catalog alone cannot enable a new executor or replace release artifacts.
+function sameRelease(local, listed) {
+  return local && adapters.has(local) && local.version === listed.version &&
+    local.descriptor_sha256 === listed.descriptor_sha256 &&
+    ["linux-x86_64", "linux-aarch64"].every(platform => {
+      const a=local.artifacts?.[platform], b=listed.artifacts?.[platform];
+      return a && b && a.sha256 === b.sha256 && a.bytes === b.bytes && a.signature === b.signature;
+    });
+}
+
+export const catalog = (entries = registry, listing) => json({
+  ...(listing && listing.status !== "off" && {project:{
+    status:listing.status,
+    entries:listing.items?.map(({manifest,display}) => ({
+      ...display, id:manifest.id, version:manifest.version,
+      compatible:!!sameRelease(entries.get(manifest.id),manifest),
+    })) ?? null,
+  }}),
   plugins:[...entries.values()],
   supported:[...entries.values()].filter(m => adapters.has(m)).map(m => m.id),
 });
@@ -170,6 +188,47 @@ export function validReport(r, params, manifest = media) {
     adapters.get(trusted).validateRows(r.results, params);
 }
 
+// These rows are the only fields allowed in a public diagnostics snapshot.
+// Process rankings follow the metrics in private reports only.
+export const diagnosticMetrics = Object.freeze([
+  "cores","load1","load5","load15","cpu_busy","iowait","steal",
+  "mem_total_mib","mem_available_mib","swap_total_mib","swap_free_mib",
+  "read_mib_s","write_mib_s","swap_in_mib_s","swap_out_mib_s",
+  "cpu_psi","io_psi","mem_psi","running","blocked","visible","truncated",
+]);
+
+function validDiagnostics(rows, params) {
+  const values = {};
+  for (const [i,kind] of diagnosticMetrics.entries()) {
+    const r = rows[i];
+    if (r?.kind !== kind || r.rank !== 0 || r.pid !== null || r.name !== null) return false;
+    values[kind] = r.value;
+  }
+  for (const k of ["cpu_busy","iowait","steal","cpu_psi","io_psi","mem_psi"]) {
+    if (values[k] > 100) return false;
+  }
+  for (const k of ["cores","running","blocked"]) {
+    if (values[k] !== null && !integer(values[k],k === "cores" ? 1 : 0)) return false;
+  }
+  let i = diagnosticMetrics.length;
+  if (params?.processes === "summary")
+    return i === rows.length && values.visible === null && values.truncated === null;
+  if (params?.processes !== "top" || !integer(values.visible,0,8192) || !integer(values.truncated,0,1)) return false;
+  for (const kind of ["cpu_top","rss_top"]) {
+    const seen = new Set();
+    let last = Infinity;
+    while (rows[i]?.kind === kind) {
+      const {rank,pid,name,value} = rows[i++];
+      if (rank !== seen.size+1 || rank > values.visible || pid === null || seen.has(pid) ||
+          !name || /[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(name) ||
+          value === null || value > last) return false;
+      seen.add(pid);
+      last = value;
+    }
+  }
+  return i === rows.length;
+}
+
 // A generic compound key enforces uniqueness, but not that every selected
 // route starts at TTL 1, stays within its budget and stops on a terminal row.
 function validReturnPaths(rows, {targets, max_hops} = {}) {
@@ -231,7 +290,8 @@ for (const item of generic) {
     throw new Error("Invalid generic release: " + item.id);
   adapters.set(item, {
     validateRows: (rows, params) => validGenericRows(item.report, rows, params) &&
-      (item.id !== "nodepulse-backtrace" || validReturnPaths(rows, params)),
+      (item.id !== "nodepulse-backtrace" || validReturnPaths(rows, params)) &&
+      (item.id !== "nodepulse-load" || validDiagnostics(rows, params)),
     timeout: () => item.limits.timeout_sec,
     ttl: (_, max) => max,
   });
@@ -407,17 +467,24 @@ export class PluginStore {
     if (request.headers.get("origin") !== new URL(request.url).origin) return fail("forbidden", 403);
     const body = await readPluginBody(request);
     if (!["enable","disable","uninstall","install","update"].includes(body?.action)) return fail("invalid_params");
+    const { action } = body;
+    const installs = action === "install" || action === "update";
+    const listing = installs && this.hub.projectCatalog ? await this.hub.projectCatalog.read() : null;
+    if (listing && !this.hub.auth.active(session.id)) return fail("unauthorized", 401);
     const node = this.hub.serverRow(server);
     if (!node) return fail("server_not_found", 404);
-    const { action } = body;
     const { record, reject } = this.operation(request, session, node, action, manifest);
-    const installs = action === "install" || action === "update";
     if (!only(body, ["action","confirm"]) || (installs && body.confirm !== undefined)) return reject("invalid_params");
     if (action === "uninstall" && body.confirm !== true) return reject("confirmation_required");
     if (body.confirm !== undefined && body.confirm !== true) return reject("invalid_params");
+    const listed = listing?.items?.find(p => p.manifest.id === id);
+    if (listing?.items && !listed) return reject("plugin_not_found", 404);
+    if (listed && !sameRelease(manifest,listed.manifest)) return reject("unsupported_version", 409);
     const ws = this.hub.agentSocket(server);
     if (!ws) return reject("offline", 409);
     const att = ws.deserializeAttachment();
+    if (listed && (!releaseVersion(att.agent_version) || canUpdate(att.agent_version,listed.display.min_agent_version)))
+      return reject("unsupported_version", 409);
     const incompatible = genericError(att, manifest);
     if (incompatible) return reject(incompatible, 409);
     // A legacy .media-managed marker grants no authority over generic files.

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 
 const read = path => readFileSync(path, "utf8");
 const source = read(new URL("../install.sh", import.meta.url));
@@ -12,11 +12,12 @@ const root = mkdtempSync("/tmp/np-install-");
 const mock = root + "/mock", script = root + "/install", log = root + "/log";
 const env = root + "/etc/nodepulse/agent.env", unit = root + "/etc/systemd/system/nodepulse-agent.service";
 const bin = root + "/usr/local/bin/nodepulse-agent", dir = root + "/usr/local/libexec/nodepulse";
+const alias = root + "/usr/local/bin/featherprobe-agent";
 const token = "fake_token_for_test", server = "wss://panel.example:8443/";
 const allow = "--allow-plugin-install", deny = "--disable-plugin-install";
 const flags = ["--server",server,"--id","demo","--token",token,"--interval","2"];
 const version = source.match(/^AGENT_VERSION=(\d+\.\d+\.\d+)$/m)[1];
-const repo = "https://github.com/milo-dev-tools/nodepulse/releases/download/nodepulse-agent-v" + version;
+const repo = "https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v" + version;
 const origin = repo + "/nodepulse-agent-x86_64";
 const asset = "https://release-assets.githubusercontent.com/release/123?sp=r&sig=some%2Bvalue";
 const sha = body => createHash("sha256").update(body).digest("hex");
@@ -66,6 +67,7 @@ try {
   const client = `
     echo "$*" >> "$TEST_ROOT/log"
     [ -z "\${NODEPULSE_TOKEN:-}\${NODEPULSE_SERVER:-}\${NODEPULSE_ID:-}\${NODEPULSE_SERVER_ID:-}\${TOKEN:-}\${SERVER:-}\${SERVER_ID:-}" ] || exit 1
+    [ -z "\${FEATHERPROBE_TOKEN:-}\${FEATHERPROBE_SERVER:-}\${FEATHERPROBE_ID:-}\${FEATHERPROBE_SERVER_ID:-}" ] || exit 1
     case "$0" in
       */curl) [ "$1" = -q ]; client=curl ;;
       */wget) client=wget ;;
@@ -105,8 +107,43 @@ try {
   reject(flags,{NODEPULSE_BINARY:root+"/tampered", NODEPULSE_SHA256:sha(malicious)});
   reject(flags,{NODEPULSE_DOWNLOAD_URL:"https://other.example/file"});
   reject(flags,{NODEPULSE_SHA256:"invalid"});
+  reject(flags,{FEATHERPROBE_BINARY:root+"/tampered", FEATHERPROBE_SHA256:sha(malicious)});
+  reject(flags,{FEATHERPROBE_DOWNLOAD_URL:"https://other.example/file"});
+  reject(flags,{FEATHERPROBE_SHA256:"invalid"});
   reject(flags,{TEST_ARCH:"riscv64"});
   assert(!existsSync(bin));
+  assert(!existsSync(alias));
+  check([], {FEATHERPROBE_SERVER:server, FEATHERPROBE_SERVER_ID:"demo", FEATHERPROBE_TOKEN:token,
+    FEATHERPROBE_INTERVAL:"2", FEATHERPROBE_USER:"nobody", FEATHERPROBE_PLUGIN_INSTALL:"1",
+    NODEPULSE_SERVER:"invalid", NODEPULSE_ID:"legacy-id", NODEPULSE_TOKEN:"legacy-token", NODEPULSE_INTERVAL:"5"});
+  assert.equal(readlinkSync(alias),"nodepulse-agent");
+  assert.equal(read(alias),v1);
+  assert.equal(read(env),[
+    "NODEPULSE_SERVER="+server,"NODEPULSE_ID=demo","NODEPULSE_TOKEN="+token,
+    "NODEPULSE_INTERVAL=2","NODEPULSE_PLUGIN_INSTALL=0",""
+  ].join("\n"));
+  assert.match(read(unit), /User=nobody/);
+  unlinkSync(alias);
+  write(alias, "custom alias");
+  check([], {FEATHERPROBE_SERVER:server, FEATHERPROBE_ID:"new-id", FEATHERPROBE_SERVER_ID:"ignored",
+    FEATHERPROBE_TOKEN:token, FEATHERPROBE_BINARY:root+"/release", FEATHERPROBE_SHA256:sha(v1)});
+  assert.match(read(env), /^NODEPULSE_ID=new-id$/m);
+  assert.equal(read(alias),"custom alias");
+  unlinkSync(alias);
+  const renamed = read(env).replaceAll("NODEPULSE_", "FEATHERPROBE_");
+  write(env,renamed);
+  check(["--upgrade"]);
+  assert.equal(readlinkSync(alias),"nodepulse-agent");
+  assert.equal(read(env),renamed);
+  check(["--upgrade",allow]);
+  assert.equal(read(env),renamed.replace("PLUGIN_INSTALL=0","PLUGIN_INSTALL=1"));
+  write(env,renamed+"NODEPULSE_PLUGIN_INSTALL=1\n");
+  reject(["--upgrade"]);
+  check(["--upgrade",deny]);
+  assert.equal(read(env),renamed);
+  write(env,renamed+"NODEPULSE_SERVER="+server+"\n");
+  reject(["--upgrade"]);
+  console.log("PASS FeatherProbe names, precedence, service compatibility and non-destructive alias");
   check([], {NODEPULSE_SERVER:server, NODEPULSE_ID:"demo", NODEPULSE_TOKEN:token, TEST_ARCH:"arm64"});
   assert(read(log).includes(repo+"/nodepulse-agent-aarch64"));
   assert.equal(read(bin),read(root+"/arm64"));
@@ -148,6 +185,7 @@ try {
   reject(upgrade, { DYNAMIC:"yes" });
   reject(upgrade, { NODEPULSE_DOWNLOAD_URL:"https://other.example" });
   reject(upgrade, { NODEPULSE_BINARY:root+"/release" });
+  reject(upgrade, { FEATHERPROBE_BINARY:root+"/release" });
   reject(upgrade, { HTTP_STATUS:"302" });
   reject(upgrade, { DOWNLOAD_FAILURE:"1" });
   reject(upgrade, { HTTP_STATUS:"206" });
@@ -165,6 +203,7 @@ try {
   check(upgrade,{HTTP_STATUS:"307",LOCATION:"https://objects.githubusercontent.com/github/signed"});
   assert(read(log).includes("objects.githubusercontent.com"));
   assert.equal(read(bin),v2);
+  assert.equal(read(alias),v2);
   reject(upgrade, { UNTRUSTED:dir });
   chmodSync(dir,0o775);
   reject(upgrade);

@@ -132,7 +132,7 @@ try {
   const { id } = first;
   status(first, null, 5, null);
   assert.match(first.install_command, / --interval 5\b/);
-  assert.match(first.manual_command, / NODEPULSE_INTERVAL=5 /);
+  assert.match(first.manual_command, / FEATHERPROBE_INTERVAL=5 /);
   await api("servers/" + id, "PATCH", { name: "invalid", report_interval: "5" }, 400);
   assert.equal((await read(id)).name, "custom");
   const browser = await connect();

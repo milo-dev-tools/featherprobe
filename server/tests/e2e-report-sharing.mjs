@@ -92,7 +92,8 @@ try {
     const {run_id} = await api(runs, { body:{plugin,params}, status:202 });
     const frame = await waitForFrame(f => f.type === "plugin_run" && f.run_id === run_id);
     assert.equal(frame.plugin, plugin);
-    const body = {run_id,hours,include_text:false};
+    // A client can manually request all text even if the UI offers no opt-in.
+    const body = {run_id,hours,include_text:report === load};
     await api(path, {body,status:409}); // No snapshot of a pending job.
     await flush({type:"plugin_result",run_id,report});
     const run = await api(runs + "/" + run_id);
@@ -125,7 +126,15 @@ try {
     } else {
       assert.deepEqual(snapshot.plugin.report, entry.report);
       assert.deepEqual(snapshot.plugin.views, entry.views);
-      const expected = structuredClone(report.results);
+      const expected = structuredClone(report === load ? report.results.slice(0,22) : report.results);
+      if (report === load) {
+        assert.equal(list.system_only,true);
+        assert.equal(share.include_text,false);
+        assert.deepEqual(run.report,report);
+        assert(report.results.length > expected.length);
+        assert.equal(snapshot.results.length,22);
+        assert(snapshot.results.every(r => r.pid === null && r.name === null && r.rank === 0));
+      }
       for (const row of expected) for (const field of hidden) if (row[field] !== null) {
         excludes(snapshot,[row[field]]);
         row[field] = "已隐藏";

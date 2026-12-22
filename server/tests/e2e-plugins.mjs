@@ -16,7 +16,7 @@ for (const [path, {tag,name}] of Object.entries(lock.files)) {
   if (!path.startsWith("/plugins/")) continue;
   const slug = path.split("/")[2];
   const folder = name.startsWith("plugin.json") ? "" : "dist/";
-  mockFiles["https://github.com/milo-dev-tools/nodepulse/releases/download/" + tag + "/" + name] =
+  mockFiles["https://github.com/milo-dev-tools/featherprobe/releases/download/" + tag + "/" + name] =
     new URL("../../plugins/" + slug + "/" + folder + name, import.meta.url);
 }
 const password = process.env.BASE_URL ? process.env.ADMIN_PASSWORD || "test-password-change-me" : randomUUID();
@@ -403,6 +403,9 @@ async function testGeneric() {
       {address:"127.0.0.1"}, {max_hops:0}, {max_hops:31}, {timeout_ms:99}, {timeout_ms:801}], "0.6.0");
   const load = await checkGenericAssets(directory, loadReport.plugin);
   const { id, version, descriptor_sha256 } = load;
+  assert.equal(version,"0.2.0");
+  assert.equal(load.metadata.min_agent_version,"0.5.0");
+  assert.deepEqual(load.permissions,["system.read"]);
   const n = await node("generic");
   const manage = "servers/" + n.id + "/plugins/" + id + "/manage";
   const caps = [...installable.capabilities, "plugin_generic_v1"];
@@ -410,7 +413,7 @@ async function testGeneric() {
     arch:"aarch64", plugins:info.plugins };
   const row = { id, version, schema_version:1, enabled:true, descriptor_sha256 };
   const state = item => ({ capabilities:caps, plugins:item ? [...info.plugins,item] : info.plugins });
-  const query = { plugin:id, params:{windows:["15","1"]} };
+  const query = { plugin:id, params:{seconds:1,processes:"top"} };
   const wrong = "f".repeat(64);
   // Neither a later inventory nor an arbitrary version string opts an old
   // connection into the generic path. Media still works there.
@@ -461,18 +464,20 @@ async function testGeneric() {
   await dispatchGeneric(install, off);
   assert.equal((await request(n.path, query, 409)).error, "disabled");
   await dispatchGeneric({action:"enable"}, row);
-  await inventory({...row, version:"0.0.9", descriptor_sha256:wrong});
+  const previous = readFileSync(new URL("../public/plugins/load/0.1.0/plugin.json",import.meta.url));
+  await inventory({...row, version:"0.1.0", descriptor_sha256:createHash("sha256").update(previous).digest("hex")});
   assert.equal((await helloOf(n)).plugins[1].update_available, true);
   await dispatchGeneric(update, row);
   await inventory({...row, descriptor_sha256:wrong});
   assert.equal((await request(n.path, query, 409)).error, "verification_failed");
   assert.equal((await request(manage, {action:"disable"}, 409)).error, "verification_failed");
   await inventory(row);
-  for (const rejected of [{...query, descriptor_sha256}, {plugin:id, params:{windows:["15","15"]}},
-      {plugin:id, params:{windows:["60"]}}, {plugin:id, params:{path:"other"}}]) {
-    await request(n.path, rejected, 400);
+  await request(n.path, {...query, descriptor_sha256}, 400);
+  for (const params of [{windows:["15","1"]},{path:"other"},{seconds:"1"},{seconds:0},{seconds:3},
+      {processes:true},{processes:"all"}]) {
+    await request(n.path, {plugin:id,params}, 400);
   }
-  const job = await request(n.path, query, 202);
+  const job = await request(n.path, {plugin:id}, 202);
   const {run_id} = job;
   assert.equal(job.descriptor_sha256, descriptor_sha256);
   const frame = () => ws.messages.find(m => m.run_id === run_id);
@@ -482,14 +487,15 @@ async function testGeneric() {
   assert.equal((await request(n.path, query, 202)).run_id, run_id);
   assert.equal((await request(n.path, body, 409)).error, "busy");
   send(ws, {type:"plugin_started",run_id,plugin:id,version});
-  const results = [loadReport.results[2],loadReport.results[0]];
-  send(ws, {type:"plugin_result",run_id,report:{...loadReport,results}});
+  const results = loadReport.results;
+  send(ws, {type:"plugin_result",run_id,report:loadReport});
   await flush(ws);
   const cached = await request(n.path, query);
   assert(cached.fresh && cached.cached);
   assert.deepEqual(cached.report.results, results);
   assert.equal(cached.expires_at - cached.finished_at, load.cache_ttl_sec*1000);
-  await lastJob(n, "run", run_id, "success", undefined, load);
+  const event = await lastJob(n, "run", run_id, "success", undefined, load);
+  assert(!results.some(r => r.name && JSON.stringify(event.detail).includes(JSON.stringify(r.name))));
   assert.equal((await request(n.path)).latest, null);
   assert.equal((await request(n.path + "?plugin=" + id)).latest.run_id, run_id);
   await inventory({...row, descriptor_sha256:wrong});
@@ -506,22 +512,40 @@ async function testGeneric() {
   assert.equal((await request(n.path)).latest.status, "succeeded");
   console.log("PASS generic signed catalog assets, negotiated lifecycle, digest binding, run, cache and Media coexistence");
 
-  for (const change of ["order","duplicate","descriptor"]) {
+  const summaryNode = await node("diagnostics-summary");
+  const summaryAgent = await connect(summaryNode, {...hello,...state(row)});
+  await flush(summaryAgent);
+  const summary = {plugin:id,params:{seconds:2,processes:"summary"}};
+  const summaryJob = await request(summaryNode.path,summary,202);
+  const summaryFrame = () => summaryAgent.messages.find(m => m.run_id === summaryJob.run_id);
+  await waitFor(summaryFrame);
+  assert.deepEqual(summaryFrame().params,summary.params);
+  const minimal = results.slice(0,22).map(r => ["visible","truncated"].includes(r.kind) ? {...r,value:null} : r);
+  const summaryReport = {...loadReport,duration_ms:2018,results:minimal};
+  send(summaryAgent,{type:"plugin_result",run_id:summaryJob.run_id,report:summaryReport});
+  await flush(summaryAgent);
+  const snapshot = await request(summaryNode.path,summary);
+  assert(snapshot.cached && snapshot.fresh);
+  assert.deepEqual(snapshot.report.results,minimal);
+  console.log("PASS diagnostics default rankings, summary-only collection and audit privacy");
+
+  for (const change of ["order","duplicate","descriptor","summary-leak"]) {
     const other = await node("bad-generic-" + change);
     const agent = await connect(other, {...hello, ...state(row)});
     await flush(agent);
-    const {run_id} = await request(other.path, query, 202);
+    const {run_id} = await request(other.path, change === "summary-leak" ? summary : query, 202);
     if (change === "descriptor") send(agent, {type:"plugins_updated", ...state({...row, descriptor_sha256:wrong})});
-    const report = {...loadReport, results:change === "order" ? results.toReversed() : results};
+    const report = change === "summary-leak" ? {...summaryReport,results:[...minimal,...results.slice(22)]} :
+      change === "order" ? {...loadReport,results:[results[1],results[0],...results.slice(2)]} : loadReport;
     const raw = JSON.stringify({type:"plugin_result",protocol_version:1,run_id,report});
-    agent.send(change === "duplicate" ? raw.replace('"load":', '"load":0,"load":') : raw);
+    agent.send(change === "duplicate" ? raw.replace('"rank":', '"rank":0,"rank":') : raw);
     await flush(agent);
     const result = await request(other.path + "/" + run_id);
     assert.equal(result.status, "failed");
     assert.equal(result.code, change === "descriptor" ? "verification_failed" : "invalid_report");
     assert.equal(result.report, null);
   }
-  console.log("PASS generic rejection of reordered rows, duplicate keys and stale in-flight descriptors");
+  console.log("PASS rejection of reordered rows, duplicate keys, stale descriptors and process data in summaries");
 }
 
 try {

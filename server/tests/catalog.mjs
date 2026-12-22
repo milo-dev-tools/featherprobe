@@ -1,5 +1,7 @@
 // node --test tests/catalog.mjs (Node 22.13+). No Worker or real Agent required.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import media from "../../plugins/media/manifest.json" with { type:"json" };
@@ -8,6 +10,11 @@ import { genericManifest, strictTokens, validGenericRows } from "../src/plugin-c
 import reviewed from "../src/generic-catalog.json" with { type:"json" };
 import returnReport from "../../plugins/backtrace/report.example.json" with { type:"json" };
 import loadReport from "../../plugins/load/report.example.json" with { type:"json" };
+import snapshotReport from "../../docs/plugin-v1.1/template/report.example.json" with { type:"json" };
+
+// Keep the original enum-list/coverage contract tested after the upgrade.
+const snapshotRaw = await readFile(new URL("../public/plugins/load/0.1.0/plugin.json", import.meta.url));
+const snapshot = {...JSON.parse(snapshotRaw), descriptor_sha256:createHash("sha256").update(snapshotRaw).digest("hex")};
 
 // A second catalog entry has no runtime adapter or installable release.
 const sample = {
@@ -127,9 +134,8 @@ test("only the reviewed generic release can dispatch, and costly plugins fail cl
     d => { d.cost = {cpu_threads:1}; },
     d => { d.manifest.limits.memory_mib = 41; },
     d => { d.manifest.category = "benchmark"; },
-    d => { d.report.row_key = ["load"]; },
+    d => { d.report.row_key = ["value"]; },
     d => { d.views[0].columns.push("bogus"); },
-    d => { d.report.coverage.parameter = "bogus"; },
     d => { d.descriptor_sha256 = "a".repeat(65); },
   ]) {
     const copy = structuredClone(load);
@@ -142,13 +148,18 @@ test("only the reviewed generic release can dispatch, and costly plugins fail cl
 });
 
 test("generic validation rejects repeated JSON keys, wrong order, types, bounds and row identities", () => {
-  const {report} = load;
+  const {report} = genericManifest(snapshot);
+  const bad = structuredClone(snapshot);
+  bad.report.coverage.parameter = "bogus";
+  assert.throws(() => genericManifest(bad));
   assert(!strictTokens(String.raw`{"params":{"x":1,"\u0078":2}}`));
   assert(strictTokens(`{"report":{"results":[{"load":1.0},{"load":2e-5}]}}`, report.fields));
   assert(!strictTokens(`{"report":{"results":[{"window_min":1.0}]}}`, report.fields));
-  const params = normalize({}, load.manifest);
+  const params = normalize({}, snapshot.manifest);
+  assert(!normalize({windows:["1","1"]}, snapshot.manifest));
+  assert(!normalize({windows:["1",15]}, snapshot.manifest));
   const valid = rows => validGenericRows(report, rows, params);
-  const [a,b,c] = loadReport.results;
+  const [a,b,c] = snapshotReport.results;
   assert(valid([a,b,c]));
   assert(valid([a,b,{...c, load:null, status:"unavailable"}]));
   assert(!valid([a,c,b]));
@@ -171,8 +182,45 @@ test("generic inventory requires the descriptor digest and never accepts duplica
   assert(!info([entry]).plugins_reported_at);
   assert(!info([item,item]).plugins_reported_at);
   assert.deepEqual(info([item,first]).plugins, [first,item]);
-  assert(!normalize({windows:["1","1"]}, load.manifest));
-  assert(!normalize({windows:["1",15]}, load.manifest));
+  const old = {...entry,version:snapshot.manifest.version,descriptor_sha256:snapshot.descriptor_sha256};
+  assert.deepEqual(info([old]).plugins,[{...old,update_available:true}]);
+});
+
+test("diagnostics enforce metric order, privacy mode and independently ranked process lists", () => {
+  const plugin = genericManifest(load);
+  const params = normalize({},plugin);
+  assert.equal(plugin.version,"0.2.0");
+  assert.deepEqual(params,{seconds:1,processes:"top"});
+  const summary = {seconds:2,processes:"summary"};
+  assert.deepEqual(normalize(summary,plugin),summary);
+  for (const bad of [{windows:["1"]},{seconds:0},{seconds:3},{seconds:"1"},{processes:"all"}]) {
+    assert.equal(normalize(bad,plugin),null);
+  }
+  const valid = (results,opts=params) => validReport({...loadReport,results},opts,plugin);
+  const rows = loadReport.results;
+  const metrics = rows.slice(0,22);
+  assert.equal(metrics[0].kind,"cores");
+  assert(metrics.every(r => r.rank === 0 && r.pid === null && r.name === null));
+  assert(valid(rows));
+  const minimal = metrics.map(r => ["visible","truncated"].includes(r.kind) ? {...r,value:null} : r);
+  assert(valid(minimal,summary));
+  assert(!valid(metrics,summary));
+  assert(!valid([...minimal,...rows.slice(22)],summary));
+  assert(!valid(rows,summary));
+  assert(!valid(snapshotReport.results));
+  assert(!valid(rows.slice(1)));
+  assert(!valid([rows[1],rows[0],...rows.slice(2)]));
+  for (const change of [{rank:1},{pid:123},{name:"leak"},{value:"4"},{value:-1}]) {
+    assert(!valid([{...rows[0],...change},...rows.slice(1)]));
+  }
+  for (const kind of ["cpu_top","rss_top"]) {
+    const i = rows.findIndex(r => r.kind === kind);
+    assert(i >= metrics.length && rows[i+1]?.kind === kind);
+    for (const patch of [{rank:1},{rank:0},{pid:rows[i].pid},{pid:null},{name:null},
+                         {value:rows[i].value + 1},{value:null}]) {
+      assert(!valid(rows.with(i+1,{...rows[i+1],...patch})),JSON.stringify({kind,patch}));
+    }
+  }
 });
 
 test("ICMP is an isolated network permission and each requested route is complete and ordered", () => {

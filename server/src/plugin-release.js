@@ -1,0 +1,128 @@
+// One bootstrap snapshot of the four already reviewed releases. Subsequent
+// releases come from GitHub, never from an editor-supplied URL or public key.
+import baseline from "./plugin-baseline.json" with {type:"json"};
+import {genericManifest, strictTokens} from "./plugin-contract.js";
+import {version, compareVersions} from "./project-contract.js";
+
+export const REPO = "milo-dev-tools/featherprobe";
+// Only accept the previous repository name in saved metadata. All links
+// and network requests go directly to the current repository.
+export const LEGACY_REPO = "milo-dev-tools/nodepulse";
+export const MEDIA = "nodepulse-media";
+export const PLATFORMS = ["linux-x86_64","linux-aarch64"];
+export const KEYS = {
+  generic:"dc0357c784d2df718fc167317965d78d78bece78577b0ec6a4bdeaff2186092d",
+  media:"90225cb59e09ac2b413f22d19707ac0658396e464c5c5cef91732534dae1bb73",
+};
+const encoder = new TextEncoder();
+const hexBytes = hex => Uint8Array.from(hex.match(/../g), x => parseInt(x,16));
+const keyCache = new Map();
+export const releaseTag = p => p.id + "-v" + p.version;
+export const releasePage = (p,repo=REPO) => "https://github.com/"+repo+"/releases/tag/"+releaseTag(p);
+export function parseTag(tag) {
+  if (typeof tag !== "string" || tag.length > 78) return null;
+  const m = /^(nodepulse-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)-v([0-9.]+)$/.exec(tag);
+  if (!m || m[1].length > 48 || m[1] === "nodepulse-agent" || !version(m[2])) return null;
+  return {id:m[1], version:m[2]};
+}
+
+export async function sha256(raw) {
+  const bytes = await crypto.subtle.digest("SHA-256", encoder.encode(raw));
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2,"0")).join("");
+}
+
+async function verify(type, message, signature) {
+  if (typeof signature !== "string" || !/^[0-9a-f]{128}$/.test(signature)) throw Error("签名格式无效");
+  if (!keyCache.has(type)) keyCache.set(type,crypto.subtle.importKey(
+    "raw",hexBytes(KEYS[type]),"Ed25519",false,["verify"]));
+  if (!await crypto.subtle.verify("Ed25519",await keyCache.get(type),hexBytes(signature),encoder.encode(message)))
+    throw Error("签名不匹配");
+}
+
+function defaultsValid(parameters) {
+  return Object.keys(parameters).length <= 16 && Object.values(parameters).every(p => {
+    const value = p.default;
+    if (p.type === "integer") return Number.isSafeInteger(value) && value >= p.minimum && value <= p.maximum;
+    if (p.type === "enum") return p.choices.includes(value);
+    return p.type === "enum_list" && Array.isArray(value) && value.length && new Set(value).size === value.length &&
+      value.every(v => p.choices.includes(v));
+  });
+}
+
+function sameStructure(a, b) {
+  if (a === b) return true;
+  return !!a && !!b && typeof a === "object" && typeof b === "object" &&
+    Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every(k => Object.hasOwn(b,k) && sameStructure(a[k], b[k]));
+}
+
+function mediaManifest(raw) {
+  // v1 signs binaries only. Untrusted metadata may never modify its adapter.
+  const {artifacts, version:ver, ...fixed} = raw;
+  const {artifacts:ignored, version:old, ...approved} = baseline[0].manifest;
+  if (!sameStructure(fixed,approved)) throw Error("Media 清单与已审核的适配器不一致");
+  return {...approved,version:ver,artifacts:Object.fromEntries(PLATFORMS.map(p => {
+    const a = artifacts[p];
+    return [p, {bytes:a.bytes, sha256:a.sha256, signature:a.signature}];
+  }))};
+}
+
+export async function verifiedRelease(source, tag) {
+  const media = !!source.manifest;
+  let manifest, meta, descriptor_json = null, descriptor_sha256 = null, descriptor_signature = null;
+  if (media) {
+    manifest = mediaManifest(source.manifest);
+    meta = {description:"检测流媒体与 AI 服务在当前网络的可用性，支持 IPv4 和 IPv6。",icon:"media",min_agent_version:"0.3.0"};
+  } else {
+    descriptor_json = source.descriptor_json;
+    descriptor_signature = source.descriptor_signature;
+    if (typeof descriptor_json !== "string" || encoder.encode(descriptor_json).length > 32768)
+      throw Error("插件描述超出限制");
+    await verify("generic","nodepulse-plugin-v1.1\n"+descriptor_json, descriptor_signature);
+    descriptor_sha256 = await sha256(descriptor_json);
+    const doc = JSON.parse(descriptor_json);
+    if (Object.hasOwn(doc,"descriptor_sha256") || !strictTokens(descriptor_json))
+      throw Error("插件描述格式不符合要求");
+    genericManifest({...doc, descriptor_sha256});
+    manifest = doc.manifest;
+    meta = doc.metadata;
+  }
+  const {id, name, artifacts} = manifest;
+  const target = releaseTag(manifest);
+  if (!parseTag(target) || typeof id !== "string" || !version(manifest.version) ||
+      (id === MEDIA) !== media || (tag && tag !== target) ||
+      manifest.manifest_version !== 1 || manifest.schema_version !== 1 ||
+      !version(meta.min_agent_version) || !defaultsValid(manifest.parameters))
+    throw Error("插件标识、版本或参数不匹配");
+  for (const platform of PLATFORMS) {
+    const a = artifacts[platform];
+    if (!a || !Number.isSafeInteger(a.bytes) || a.bytes < 1 || a.bytes > 4194304 ||
+        typeof a.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(a.sha256))
+      throw Error("缺少有效 Linux 产物");
+    await verify(media ? "media" : "generic", ["nodepulse-release-v1",id,manifest.version,"1",platform,a.bytes,a.sha256,""].join("\n"), a.signature);
+  }
+  const plugin = {id, version:manifest.version, standard_version:media ? "1.0" : "1.1",
+    name, description:meta.description, icon:meta.icon, category:media ? "media" : manifest.category,
+    min_agent_version:meta.min_agent_version, featured:false, sort_order:100,
+    release_url:releasePage(manifest),
+    descriptor_json, descriptor_sha256, descriptor_signature, manifest:media ? manifest : null};
+  displayFields(plugin,plugin);
+  return plugin;
+}
+
+export const manifestOf = p => p.manifest || JSON.parse(p.descriptor_json).manifest;
+export const initialReleases = () => Promise.all(baseline.map(source => verifiedRelease(source)));
+
+export function displayFields(data, release) {
+  const {category, icon, featured, sort_order, min_agent_version} = data;
+  const text = (s, max) => typeof s === "string" && s.trim().length > 0 && s.length <= max &&
+    !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(s);
+  if (!text(data.name,64) || !text(data.description,240)) throw Error("请填写标题和简介，使用单行纯文本");
+  if (!["network","system","media","tools"].includes(category) ||
+      !["activity","network","globe","cpu","hard-drive","server","gauge","puzzle","media"].includes(icon) ||
+      typeof featured !== "boolean" || !Number.isInteger(sort_order) || sort_order < 0 || sort_order > 9999)
+    throw Error("分类、图标、推荐或排序值无效");
+  if (!version(min_agent_version) || compareVersions(min_agent_version, release.min_agent_version) < 0)
+    throw Error("最低 Agent 版本不得低于 " + release.min_agent_version);
+  return {name:data.name.trim(),description:data.description.trim(),category,icon,featured,sort_order,min_agent_version};
+}

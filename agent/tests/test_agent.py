@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Minimal stdlib-only WebSocket test server + protocol test for nodepulse-agent.
+"""Minimal stdlib-only WebSocket test server + protocol test for FeatherProbe Agent.
 
-Spawns the agent with env-only config (NODEPULSE_SERVER as http:// origin and
-the NODEPULSE_SERVER_ID alias, exercising both compatibility paths), then
+Spawns the agent with env-only config (FEATHERPROBE_*, NODEPULSE_* and mixed
+aliases with an http:// origin), then
 verifies: handshake headers, hello, metrics sanity and cadence, ping/pong, multi-session
 PTY terminals (frame routing isolation, per-agent limit, replay on attach,
 shell-exit term_closed, sessions surviving reconnect), and RSS.
@@ -30,6 +30,11 @@ SERVER_ID = "srv-test-1"
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 failures = []
+
+
+def clean_env():
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith(("FEATHERPROBE_", "NODEPULSE_"))}
 
 
 def check(name, cond, detail=""):
@@ -204,13 +209,13 @@ def dead_phase():
     srv.bind(("127.0.0.1", PORT))
     srv.listen(2)
     srv.settimeout(20)
-    env = dict(os.environ)
-    env["NODEPULSE_SERVER"] = f"http://127.0.0.1:{PORT}/"
-    env["NODEPULSE_SERVER_ID"] = SERVER_ID
-    env["NODEPULSE_TOKEN"] = TOKEN
-    env["NODEPULSE_INTERVAL"] = "1"
-    env["NODEPULSE_WS_PING_SECS"] = "1"
-    env["NODEPULSE_DEAD_AFTER_SECS"] = "3"
+    env = clean_env()
+    env["FEATHERPROBE_SERVER"] = f"http://127.0.0.1:{PORT}/"
+    env["FEATHERPROBE_ID"] = SERVER_ID
+    env["FEATHERPROBE_TOKEN"] = TOKEN
+    env["FEATHERPROBE_INTERVAL"] = "1"
+    env["FEATHERPROBE_WS_PING_SECS"] = "1"
+    env["FEATHERPROBE_DEAD_AFTER_SECS"] = "3"
     for k in list(env):
         if "PROXY" in k.upper():
             env.pop(k)
@@ -300,7 +305,8 @@ def proxy_phase():
     srv.settimeout(20)
     threading.Thread(target=proxy_server, daemon=True).start()
 
-    env = dict(os.environ)
+    # Existing node with only legacy names, including the SERVER_ID alias.
+    env = clean_env()
     for k in list(env):
         if k.lower().endswith("_proxy"):
             del env[k]
@@ -309,7 +315,6 @@ def proxy_phase():
     env["NODEPULSE_SERVER_ID"] = SERVER_ID
     env["NODEPULSE_TOKEN"] = TOKEN
     env["NODEPULSE_INTERVAL"] = "1"
-    env.pop("NODEPULSE_ID", None)
     proc = subprocess.Popen(
         [os.path.abspath(AGENT)], env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -349,15 +354,17 @@ def main():
     srv.listen(2)
     srv.settimeout(20)
 
-    env = dict(os.environ)
-    # env-only config; http:// origin + NODEPULSE_SERVER_ID alias on purpose
-    env["NODEPULSE_SERVER"] = f"http://127.0.0.1:{PORT}/"
-    env["NODEPULSE_SERVER_ID"] = SERVER_ID
-    env["NODEPULSE_TOKEN"] = TOKEN
-    env["NODEPULSE_INTERVAL"] = "1"
+    env = clean_env()
+    # During migration the new prefix wins, even when the ID uses an alias.
+    env["FEATHERPROBE_SERVER"] = f"http://127.0.0.1:{PORT}/"
+    env["FEATHERPROBE_SERVER_ID"] = SERVER_ID
+    env["FEATHERPROBE_TOKEN"] = TOKEN
+    env["FEATHERPROBE_INTERVAL"] = "1"
+    env["NODEPULSE_ID"] = "ignored-id"
+    env["NODEPULSE_TOKEN"] = "ignored-token"
+    env["NODEPULSE_INTERVAL"] = "5"
     env["NODEPULSE_WS_PING_SECS"] = "1"  # exercise protocol keepalive fast
     env["NODEPULSE_DEAD_AFTER_SECS"] = "8"
-    env.pop("NODEPULSE_ID", None)
     # Deterministic shell/prompt: Bash under its real name, empty HOME so
     # no user .bashrc overrides the agent-provided default PS1.
     test_home = tempfile.mkdtemp(prefix="nodepulse-test-home-")
@@ -482,14 +489,14 @@ def main():
         ws.send_binary(frame(
             s1,
             "mkdir -p '/tmp/np space test' && cd '/tmp/np space test' && "
-            "printf 'NPTOKEN=<%s> PWD=<%s>\\n' \"$NODEPULSE_TOKEN\" \"$PWD\"\n"))
+            "printf 'TOKENS=<%s%s> PWD=<%s>\\n' \"$FEATHERPROBE_TOKEN\" \"$NODEPULSE_TOKEN\" \"$PWD\"\n"))
         outp = []
-        wait_for(ws, lambda o, p, j: b"NPTOKEN=<> PWD=</tmp/np space test>" in term_out(outp, s1)
+        wait_for(ws, lambda o, p, j: b"TOKENS=<> PWD=</tmp/np space test>" in term_out(outp, s1)
                  and "🔵  /tmp/np space test".encode() in ansi.sub(b"", term_out(outp, s1)),
                  timeout=10, collect=outp)
         check("prompt follows cd into directory with spaces", True)
-        check("NODEPULSE_TOKEN excluded from shell env",
-              TOKEN.encode() not in term_out(outp, s1))
+        check("both token names excluded from shell env",
+              all(value not in term_out(outp, s1) for value in (TOKEN.encode(), b"ignored-token")))
         ws.send_binary(frame(s1, "cd - >/dev/null && printf 'BACK=<%s>\\n' \"$PWD\"\n"))
         outb = []
         wait_for(ws, lambda o, p, j: b"BACK=</tmp>" in term_out(outb, s1)

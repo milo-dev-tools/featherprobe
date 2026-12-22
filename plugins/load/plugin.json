@@ -3,26 +3,27 @@
   "manifest": {
     "manifest_version": 1,
     "id": "nodepulse-load",
-    "name": "系统负载快照",
-    "version": "0.1.0",
+    "name": "系统性能诊断",
+    "version": "0.2.0",
     "schema_version": 1,
     "category": "system",
     "permissions": [
       "system.read"
     ],
     "parameters": {
-      "windows": {
-        "type": "enum_list",
+      "seconds": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2,
+        "default": 1
+      },
+      "processes": {
+        "type": "enum",
         "choices": [
-          "1",
-          "5",
-          "15"
+          "top",
+          "summary"
         ],
-        "default": [
-          "1",
-          "5",
-          "15"
-        ]
+        "default": "top"
       }
     },
     "limits": {
@@ -35,55 +36,86 @@
     "cache_ttl_sec": 15,
     "artifacts": {
       "linux-aarch64": {
-        "bytes": 383640,
-        "sha256": "0c63a43fd91bc85df0c26e3bc760cc1f7a50318d6729e6f3bc82ef8baa335109",
-        "signature": "b72abfdd63a1e5d84a2bd29534ae65a6c0bf18fb737948939c7da8d1dd666e78014dc80b881c99ba2020e49f328c8c24c00857fa796929c06256f9cccde34005"
+        "bytes": 397920,
+        "sha256": "6588a20ce7219dbcacb09bf1fb2d52842d38f3449033bcc44abf8cf8d919c870",
+        "signature": "679524e7bcb3a7081448d834fb6623d9070ad44b423fc58e3d56faa7453d7248e6e1e46ee22a314983a61116d03580119f49eb6deabb4340ec823b8575ce2300"
       },
       "linux-x86_64": {
-        "bytes": 427144,
-        "sha256": "c00f1c4147dabdb7413585cf1686f16bf04c0194372e7d3c800ca61bb4167864",
-        "signature": "e60c641fd2d674291ed2f0ad5e73e4d7f9e4836fdc87f398aeface16adf08e2e83bdf275f4832132855bbcf2cfccc1e5dba35f230610c4aa8f48cb3cbff97304"
+        "bytes": 445256,
+        "sha256": "2d0e40e7c9374a96471668a9fda2f8cc772ba81d22be949eec7fdbd554cdc802",
+        "signature": "1e3c4135b27f1bda4212706aa86779e8e62bdf54af2c41d32535ce7b4c419797874b7b9aa05b6166b001382fc9e78da89424a7ed47c77e0314b699736b875e0a"
       }
     }
   },
   "metadata": {
     "author": "NodePulse",
-    "description": "读取 Linux 系统在不同时间窗口的平均负载，数值越大表示等待或执行中的任务越多。",
+    "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，分析可能的瓶颈。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
     "icon": "activity",
     "min_agent_version": "0.5.0"
   },
   "report": {
     "row_key": [
-      "window_min"
+      "kind",
+      "rank"
     ],
-    "min_rows": 1,
-    "max_rows": 3,
-    "coverage": {
-      "parameter": "windows",
-      "field": "window_min"
-    },
+    "min_rows": 22,
+    "max_rows": 42,
     "fields": {
-      "window_min": {
-        "type": "integer",
-        "label": "统计窗口",
-        "minimum": 1,
-        "maximum": 15,
-        "unit": "min"
+      "kind": {
+        "type": "enum",
+        "label": "指标",
+        "choices": [
+          "cores",
+          "load1",
+          "load5",
+          "load15",
+          "cpu_busy",
+          "iowait",
+          "steal",
+          "mem_total_mib",
+          "mem_available_mib",
+          "swap_total_mib",
+          "swap_free_mib",
+          "read_mib_s",
+          "write_mib_s",
+          "swap_in_mib_s",
+          "swap_out_mib_s",
+          "cpu_psi",
+          "io_psi",
+          "mem_psi",
+          "running",
+          "blocked",
+          "visible",
+          "truncated",
+          "cpu_top",
+          "rss_top"
+        ]
       },
-      "load": {
-        "type": "number",
-        "label": "平均负载",
+      "rank": {
+        "type": "integer",
+        "label": "排名",
         "minimum": 0,
-        "maximum": 1000000,
+        "maximum": 10
+      },
+      "pid": {
+        "type": "integer",
+        "label": "PID",
+        "minimum": 1,
+        "maximum": 2147483647,
         "nullable": true
       },
-      "status": {
-        "type": "enum",
-        "label": "读取状态",
-        "choices": [
-          "ok",
-          "unavailable"
-        ]
+      "name": {
+        "type": "string",
+        "label": "进程名",
+        "max_length": 32,
+        "nullable": true
+      },
+      "value": {
+        "type": "number",
+        "label": "测量值",
+        "minimum": 0,
+        "maximum": 1000000000000,
+        "nullable": true
       }
     }
   },
@@ -91,30 +123,12 @@
     {
       "type": "table",
       "columns": [
-        "window_min",
-        "load",
-        "status"
+        "kind",
+        "rank",
+        "pid",
+        "name",
+        "value"
       ]
-    },
-    {
-      "type": "metric",
-      "field": "load"
-    },
-    {
-      "type": "status",
-      "field": "status",
-      "positive": [
-        "ok"
-      ],
-      "negative": [
-        "unavailable"
-      ]
-    },
-    {
-      "type": "chart",
-      "style": "bar",
-      "x": "window_min",
-      "y": "load"
     }
   ]
 }

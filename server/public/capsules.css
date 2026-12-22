@@ -1,0 +1,42 @@
+/*
+ * FeatherProbe 胶囊配色唯一来源。light-dark(浅色, 深色) 跟随页面 color-scheme。
+ * 面板和分享页直接加载此文件，管理端在构建时复制。每组前景与背景成对使用。
+ */
+:root {
+  /* 状态及说明 */
+  --pill-neutral-fg: light-dark(#536079, #c3cce0);
+  --pill-neutral-bg: light-dark(#eef1f7, #2b3348);
+  --pill-success-fg: light-dark(#087052, #67dfb2);
+  --pill-success-bg: light-dark(#e3f7ee, #143d35);
+  --pill-warning-fg: light-dark(#925008, #ffca7a);
+  --pill-warning-bg: light-dark(#fff1da, #46341d);
+  --pill-danger-fg:  light-dark(#b52f43, #ff9ba6);
+  --pill-danger-bg:  light-dark(#ffedf0, #4c2835);
+  --pill-info-fg:    light-dark(#205db2, #95c6ff);
+  --pill-info-bg:    light-dark(#e9f2ff, #1c3454);
+  --pill-accent-fg:  light-dark(#5046cb, #beb9ff);
+  --pill-accent-bg:  light-dark(#edecff, #332f58);
+
+  /* 筛选、分段选择与页签 */
+  --pill-selected-fg: #fff;
+  --pill-selected-bg: light-dark(#544de0, #635be3);
+  --pill-idle-fg: var(--pill-neutral-fg);
+  --pill-idle-bg: light-dark(#fff, #1c2131);
+  --pill-idle-border: light-dark(#e0e5ef, #3a425a);
+}
+
+/* 新组件可直接使用 data-pill 属性。尺寸和排版由组件决定。 */
+[data-pill="neutral"] {color:var(--pill-neutral-fg);background-color:var(--pill-neutral-bg)}
+[data-pill="success"] {color:var(--pill-success-fg);background-color:var(--pill-success-bg)}
+[data-pill="warning"] {color:var(--pill-warning-fg);background-color:var(--pill-warning-bg)}
+[data-pill="danger"] {color:var(--pill-danger-fg);background-color:var(--pill-danger-bg)}
+[data-pill="info"] {color:var(--pill-info-fg);background-color:var(--pill-info-bg)}
+[data-pill="accent"] {color:var(--pill-accent-fg);background-color:var(--pill-accent-bg)}
+[data-pill="selected"] {color:var(--pill-selected-fg);background-color:var(--pill-selected-bg)}
+[data-pill="idle"] {color:var(--pill-idle-fg);background-color:var(--pill-idle-bg)}
+
+/* 插件运行页与公开报告共享同一份线路分类。 */
+.pr-net.pr-net-plus     {color:var(--pill-success-fg); background:var(--pill-success-bg)}
+.pr-net.pr-net-standard {color:var(--pill-neutral-fg); background:var(--pill-neutral-bg)}
+.pr-net.pr-net-main     {color:var(--pill-info-fg);    background:var(--pill-info-bg)}
+.pr-net.pr-net-campus   {color:var(--pill-accent-fg);  background:var(--pill-accent-bg)}

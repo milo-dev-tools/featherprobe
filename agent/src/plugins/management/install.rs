@@ -297,7 +297,7 @@ impl<'a> GitHubRelease<'a> {
             Asset::Signature => "plugin.json.sig".into(),
         };
         format!(
-            "https://github.com/milo-dev-tools/nodepulse/releases/download/{id}-v{tag}/{filename}"
+            "https://github.com/milo-dev-tools/featherprobe/releases/download/{id}-v{tag}/{filename}"
         )
     }
 
@@ -510,7 +510,7 @@ mod tests {
 
     #[test]
     fn pinned_release_paths() {
-        let base = "https://github.com/milo-dev-tools/nodepulse/releases/download";
+        let base = "https://github.com/milo-dev-tools/featherprobe/releases/download";
         let media = GitHubRelease::new(ID, "0.1.0").unwrap();
         assert_eq!(
             media.url(Asset::Binary),
@@ -597,7 +597,7 @@ mod tests {
             "https://objects.githubusercontent.com:443/path",
             "https://objects.githubusercontent.com/asset#fragment",
             "https://objects.githubusercontent.com.other.invalid/path",
-            "https://github.com/milo-dev-tools/nodepulse/releases/latest",
+            "https://github.com/milo-dev-tools/featherprobe/releases/latest",
             "https://panel.example/plugins/load",
             "https://127.0.0.1/asset",
         ] {

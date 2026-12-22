@@ -1,8 +1,9 @@
 #!/bin/sh
-# 首次安装（也可用 --server、--id、--token、--interval 参数）
-#   NODEPULSE_SERVER=wss://panel.example.com NODEPULSE_ID=<id> NODEPULSE_TOKEN=<token> sh install.sh
-#   可选 NODEPULSE_INTERVAL（默认 5）、NODEPULSE_USER（默认 root）、
-#   NODEPULSE_BINARY（首次离线安装的本地发布包）、NODEPULSE_SHA256（附加校验）。
+# FeatherProbe 羽毛探针 · 首次安装（也可用 --server、--id、--token、--interval 参数）
+#   FEATHERPROBE_SERVER=wss://panel.example.com FEATHERPROBE_ID=<id> FEATHERPROBE_TOKEN=<token> sh install.sh
+#   可选 FEATHERPROBE_INTERVAL（默认 5）、FEATHERPROBE_USER（默认 root）、
+#   FEATHERPROBE_BINARY（首次离线安装的本地发布包）、FEATHERPROBE_SHA256（附加校验）。
+#   兼容 NODEPULSE_*。保留原服务、路径和落盘配置键，便于原地升级。
 # 通过 GitHub Releases 下载固定版本。在线、离线均使用本脚本内置的架构摘要。
 # 升级时沿用已有系统服务和配置。
 #   sh install.sh --upgrade
@@ -18,9 +19,9 @@ die() { echo "错误：$*" >&2; exit 1; }
 info() { echo "==> $*"; }
 
 # 由发布工具同步，不读取同站的可变校验文件。
-AGENT_VERSION=0.8.0
-SHA256_X86_64=f6b37f0665080f33bf63c9447f3e3391c94b04a0cb01a66b52010da51c313ef1
-SHA256_AARCH64=3b4db1f343c924dffcd5badb133f9a24e9f4501e55589b30bfc084a3f5135213
+AGENT_VERSION=0.8.1
+SHA256_X86_64=06cfe4128dce027d3de9d19cd487094bea9cf7121d6afafe601159a2da945782
+SHA256_AARCH64=09fff06fd124e97942e01ab5880d646e52061ecd9208dc91e238cc3f84ee7e15
 
 BIN_DIR=/usr/local/bin
 BIN_PATH="$BIN_DIR/nodepulse-agent"
@@ -32,12 +33,14 @@ SERVICE=nodepulse-agent
 UPGRADE=0
 NEW_ARGS=0
 PERMISSION=
-SERVER="${NODEPULSE_SERVER:-}"
-SERVER_ID="${NODEPULSE_ID:-${NODEPULSE_SERVER_ID:-}}"
-TOKEN="${NODEPULSE_TOKEN:-}"
-unset NODEPULSE_TOKEN
-INTERVAL="${NODEPULSE_INTERVAL:-5}"
-RUN_USER="${NODEPULSE_USER:-root}"
+SERVER="${FEATHERPROBE_SERVER:-${NODEPULSE_SERVER:-}}"
+SERVER_ID="${FEATHERPROBE_ID:-${FEATHERPROBE_SERVER_ID:-${NODEPULSE_ID:-${NODEPULSE_SERVER_ID:-}}}}"
+TOKEN="${FEATHERPROBE_TOKEN:-${NODEPULSE_TOKEN:-}}"
+unset FEATHERPROBE_TOKEN NODEPULSE_TOKEN
+INTERVAL="${FEATHERPROBE_INTERVAL:-${NODEPULSE_INTERVAL:-5}}"
+RUN_USER="${FEATHERPROBE_USER:-${NODEPULSE_USER:-root}}"
+LOCAL_BINARY="${FEATHERPROBE_BINARY:-${NODEPULSE_BINARY:-}}"
+EXTRA_SHA256="${FEATHERPROBE_SHA256:-${NODEPULSE_SHA256:-}}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -92,7 +95,7 @@ done
 # 只读原安装器写入的单行值。绝不 source 或 eval 服务的 EnvironmentFile。
 read_setting() {
   awk -v key="$1" '
-    $0 ~ ("^[[:space:]]*" key "[[:space:]]*=") {
+    $0 ~ ("^[[:space:]]*(FEATHERPROBE|NODEPULSE)_" key "[[:space:]]*=") {
       sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]+$/, "")
       if (/^".*"$/ || /^\047.*\047$/) $0=substr($0,2,length($0)-2)
       value=$0
@@ -102,19 +105,19 @@ read_setting() {
   ' "$CONF_FILE"
 }
 
-[ -z "${NODEPULSE_DOWNLOAD_URL:-}" ] || die "不支持自定义下载地址，请使用 GitHub 发布包"
+[ -z "${FEATHERPROBE_DOWNLOAD_URL:-}${NODEPULSE_DOWNLOAD_URL:-}" ] || die "不支持自定义下载地址，请使用 GitHub 发布包"
 if [ "$UPGRADE" = 1 ]; then
   [ "$NEW_ARGS" = 0 ] || die "升级时不能覆盖服务器、令牌或上报间隔"
-  [ -z "${NODEPULSE_BINARY:-}" ] || die "升级只允许通过 GitHub Releases 下载"
-  SERVER="$(read_setting NODEPULSE_SERVER)" || die "原配置中的面板地址不唯一"
+  [ -z "$LOCAL_BINARY" ] || die "升级只允许通过 GitHub Releases 下载"
+  SERVER="$(read_setting SERVER)" || die "原配置中的面板地址不唯一"
   ALLOW="$PERMISSION"
   if [ -z "$ALLOW" ]; then
-    ALLOW="$(read_setting NODEPULSE_PLUGIN_INSTALL)" || die "原配置中的插件授权不唯一"
+    ALLOW="$(read_setting PLUGIN_INSTALL)" || die "原配置中的插件授权不唯一"
     ALLOW="${ALLOW:-0}"
   fi
 else
   ALLOW="${PERMISSION:-0}"
-  [ -n "$SERVER_ID" ] && [ -n "$TOKEN" ] || die "缺少 NODEPULSE_ID 或 NODEPULSE_TOKEN"
+  [ -n "$SERVER_ID" ] && [ -n "$TOKEN" ] || die "缺少 FEATHERPROBE_ID 或 FEATHERPROBE_TOKEN"
   case "$SERVER_ID$TOKEN$INTERVAL$RUN_USER" in *[[:cntrl:]]*) die "配置参数包含控制字符" ;; esac
   case "$INTERVAL" in ''|*[!0-9]*) die "无效的上报间隔" ;; esac
   case "$RUN_USER" in ''|*[!a-zA-Z0-9_.-]*) die "无效的服务用户" ;; esac
@@ -189,6 +192,7 @@ get_asset() {
 
 download() (
   unset TOKEN SERVER SERVER_ID HOST NODEPULSE_SERVER NODEPULSE_ID NODEPULSE_SERVER_ID
+  unset FEATHERPROBE_SERVER FEATHERPROBE_ID FEATHERPROBE_SERVER_ID
   # 限制临时响应体积。不同 shell 的文件块大小为 512 或 1024 字节。
   ulimit -f 16384 || exit 1
   target="$(get_asset "$1" "$2")" || exit 1
@@ -257,15 +261,15 @@ trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 BIN_STAGE="$(mktemp -d "$BIN_DIR/.nodepulse.XXXXXXXX")"
 TMP_BIN="$BIN_STAGE/new"
-if [ "$UPGRADE" = 0 ] && [ -n "${NODEPULSE_BINARY:-}" ]; then
-  cp "$NODEPULSE_BINARY" "$TMP_BIN"
+if [ "$UPGRADE" = 0 ] && [ -n "$LOCAL_BINARY" ]; then
+  cp "$LOCAL_BINARY" "$TMP_BIN"
 else
-  URL="https://github.com/milo-dev-tools/nodepulse/releases/download/nodepulse-agent-v$AGENT_VERSION/nodepulse-agent-$ASSET_ARCH"
+  URL="https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v$AGENT_VERSION/nodepulse-agent-$ASSET_ARCH"
   info "正在从 GitHub Releases 下载 Agent v$AGENT_VERSION（$ASSET_ARCH）"
   download "$URL" "$TMP_BIN" || die "下载 Agent 失败"
 fi
 verify_sha256 "$TMP_BIN" "$PIN"
-[ -z "${NODEPULSE_SHA256:-}" ] || verify_sha256 "$TMP_BIN" "$NODEPULSE_SHA256"
+[ -z "$EXTRA_SHA256" ] || verify_sha256 "$TMP_BIN" "$EXTRA_SHA256"
 chmod 0755 "$TMP_BIN"
 "$TMP_BIN" --help >/dev/null 2>&1 || die "二进制无法运行，请检查架构和文件完整性"
 
@@ -273,8 +277,8 @@ if [ "$UPGRADE" = 0 ] || [ -n "$PERMISSION" ]; then
   CONF_STAGE="$(mktemp -d "$CONF_DIR/.nodepulse.XXXXXXXX")"
   if [ "$UPGRADE" = 1 ]; then
     awk -v value="$ALLOW" '
-      /^[[:space:]]*NODEPULSE_PLUGIN_INSTALL[[:space:]]*=/ {
-        if (!done++) print "NODEPULSE_PLUGIN_INSTALL=" value
+      /^[[:space:]]*(FEATHERPROBE|NODEPULSE)_PLUGIN_INSTALL[[:space:]]*=/ {
+        if (!done++) { sub(/=.*/, "=" value); print }
         next
       }
       { print }
@@ -296,7 +300,7 @@ if [ "$UPGRADE" = 0 ]; then
   UNIT_STAGE="$(mktemp -d "$SERVICE_DIR/.nodepulse.XXXXXXXX")"
   cat > "$UNIT_STAGE/new" <<EOF
 [Unit]
-Description=NodePulse Agent
+Description=FeatherProbe Agent
 After=network-online.target
 Wants=network-online.target
 
@@ -332,4 +336,9 @@ systemctl restart "$SERVICE"
 sleep 2
 systemctl is-active --quiet "$SERVICE" || die "Agent 未能启动，请在本机查看服务日志"
 ROLLBACK=0
-info "Agent 已启动，插件安装授权为 $ALLOW。请回到面板检查连接。"
+# 原子替换仍针对 nodepulse-agent。别名只在服务启动后创建，不覆盖已有文件。
+alias_path="$BIN_DIR/featherprobe-agent"
+if [ ! -e "$alias_path" ] && [ ! -L "$alias_path" ]; then
+  ln -s nodepulse-agent "$alias_path" || info "未能创建命令别名，仍可使用 nodepulse-agent"
+fi
+info "FeatherProbe Agent 已启动，插件安装授权为 $ALLOW。请回到面板检查连接。"

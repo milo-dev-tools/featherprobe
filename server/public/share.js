@@ -99,8 +99,8 @@ function routeView(rows,hidden) {
     const carrier = id.split("_")[1], bucket = names.indexOf(carrier)+1;
     const title = returnDestinations[id]?.[0] || id;
     const tags = [...lines].map(key=>{
-      const [asn,name] = returnNetworks[key];
-      return `<span class="network">${name} <small>AS${asn}</small></span>`;
+      const [asn,name,tone] = returnNetworks[key];
+      return `<span class="network pr-net pr-net-${tone}">${name} <small>AS${asn}</small></span>`;
     }).join(" ") || '<span class="muted">未识别</span>';
     const latency = ms==null ? "—" : `<i><i style="width:${ms/max*100}%"></i></i>${ms.toFixed(2)}<small>ms</small>`;
     const state = ok ? badge("已到达","green") : last.status==="unavailable" ? badge("ICMP 受限","gold") :
@@ -220,6 +220,18 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
   return {stats,body:section("检测明细",charts+data,"",rows.length)};
 }
 
+// Public snapshots carry system measurements only, never process rows.
+function performanceView(rows) {
+  const {m,ram,pct,groups,issues,summary,notes} = diagnosticOverview(rows);
+  const stats = stat("CPU 忙碌",pct(m.cpu_busy),"","cpu") + stat("内存使用率",pct(ram),"","activity","blue") +
+    stat("I/O 等待",pct(m.iowait),"","hard-drive","gold") + stat("CPU Steal",pct(m.steal),"","gauge");
+  const findings = issues.map(i=>`<p class="pd-advice"><b>${escapeText(i.title)}</b> ${escapeText(i.evidence+i.action)}</p>`).join("");
+  const values = groups.map(([heading,entries])=>`<div><b>${escapeText(heading)}</b><dl>${entries.map(([k,v])=>
+    `<div><dt>${escapeText(k)}</dt><dd>${escapeText(v)}</dd></div>`).join("")}</dl></div>`).join("");
+  return {stats,body:section(summary,findings+`<div class="pd-values">${values}</div>`+
+    note(notes.join("")+"此分享仅展示系统指标，未包含进程排行、名称或 PID。"))};
+}
+
 function renderSnapshot(snapshot) {
   const {plugin,results,finished_at,expires_at,duration_ms,hidden_fields:hidden} = snapshot;
   const isMedia = plugin.id==="nodepulse-media";
@@ -232,6 +244,7 @@ function renderSnapshot(snapshot) {
   const view = !results.length ? {stats:"",body:'<div class="empty">检测已完成，没有符合条件的记录。</div>'}
     : isMedia ? mediaView(results)
     : routes ? routeView(results,hidden.includes("address"))
+    : plugin.id==="nodepulse-load" && plugin.version==="0.2.0" ? performanceView(results)
     : genericView(snapshot);
   const runtime = duration_ms<1000 ? duration_ms+" ms" : (duration_ms/1000).toFixed(2)+" s";
   const mask = hidden.map(k=>plugin.report.fields[k].label).join("、");
@@ -254,7 +267,7 @@ function startReport() {
   const main = $("report"), actions = $("actions");
   let current, expiry, toast;
   function unavailable(retry=false) {
-    document.title="检测报告 · NodePulse";
+    document.title="检测报告 · FeatherProbe";
     actions.hidden=true;
     main.innerHTML=`<div class="empty" role="status">${icon(retry?"unplug":"clock-3")}
       <h1>${retry?"暂时无法读取报告":"分享链接已失效"}</h1>
@@ -269,7 +282,7 @@ function startReport() {
     clearTimeout(expiry);
     clearTimeout(toast);
     $("feedback").textContent="";
-    document.title="检测报告 · NodePulse";
+    document.title="检测报告 · FeatherProbe";
     actions.hidden=true;
     main.setAttribute("aria-busy","true");
     main.innerHTML='<div class="empty" role="status">正在读取检测报告…</div>';
@@ -292,7 +305,7 @@ function startReport() {
       if (remaining<=0) return unavailable();
       main.innerHTML=renderSnapshot(snapshot);
       main.setAttribute("aria-busy","false");
-      document.title=snapshot.plugin.name+" · NodePulse";
+      document.title=snapshot.plugin.name+" · FeatherProbe";
       actions.hidden=false;
       expiry=setTimeout(()=>unavailable(),remaining);
     } catch {

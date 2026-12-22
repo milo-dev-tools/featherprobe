@@ -1,4 +1,4 @@
-// NodePulse 全链路端到端测试：两个真实 Rust Agent + wrangler dev 本地服务端
+// FeatherProbe 全链路端到端测试：两个真实 Rust Agent + wrangler dev 本地服务端
 // 在 Linux 上运行 node tests/e2e-full.mjs，默认创建隔离的临时 Worker。
 // 覆盖多开终端：同台 2 个 + 另一台 1 个、后台会话继续运行、浏览器断开
 // 重连后接回并回放、手动关闭才结束、每台 4 个上限、3 终端 RSS。

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "manifest.schema.json",
-  "title": "NodePulse 插件清单 v1",
+  "title": "FeatherProbe 插件清单 v1",
   "type": "object",
   "additionalProperties": false,
   "required": ["manifest_version", "id", "name", "version", "schema_version", "category", "permissions", "parameters", "limits", "cache_ttl_sec", "artifacts"],

@@ -4,7 +4,7 @@ const ENDPOINT = "https://api.cloudflare.com/client/v4/graphql";
 const DAY = 86_400_000;
 const CACHE_MS = 180_000;
 const STORAGE_LIMIT = 1000;
-const QUERY = `query NodePulseUsage($account:string!,$worker:string!,$namespace:string!,$start:Time!,$end:Time!){
+const QUERY = `query FeatherProbeUsage($account:string!,$worker:string!,$namespace:string!,$start:Time!,$end:Time!){
   viewer { accounts(filter:{accountTag:$account}) {
     worker:workersInvocationsAdaptive(limit:1,filter:{datetime_geq:$start,datetime_lt:$end,scriptName:$worker}) {sum{requests}}
     allWorkers:workersInvocationsAdaptive(limit:1,filter:{datetime_geq:$start,datetime_lt:$end}) {sum{requests}}

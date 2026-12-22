@@ -30,6 +30,41 @@ const APPROVAL_ACTIONS = {
 };
 
 const enc = new TextEncoder();
+// Native Workers WebCrypto limits PBKDF2 to 100,000 iterations. Keep the
+// exact parameters with the verifier so a future migration can identify it.
+const PASSWORD_ALGORITHM = "PBKDF2-SHA256";
+const PASSWORD_ITERATIONS = 100_000;
+const SETUP_BODY_LIMIT = 8192;
+
+async function passwordVerifier(password, salt, iterations) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({
+    name:"PBKDF2", hash:"SHA-256", salt:enc.encode(salt), iterations,
+  }, key, 256);
+  return base64url(new Uint8Array(bits));
+}
+
+// Bound even chunked bodies before parsing this unauthenticated request.
+async function setupBody(request) {
+  if (!request.body || Number(request.headers.get("content-length")) > SETUP_BODY_LIMIT) return null;
+  const bytes = new Uint8Array(SETUP_BODY_LIMIT);
+  const reader = request.body.getReader();
+  let size = 0;
+  try {
+    while (true) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      if (size + value.byteLength > bytes.byteLength) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, size);
+      size += value.byteLength;
+    }
+    return JSON.parse(new TextDecoder("utf-8", {fatal:true}).decode(bytes.subarray(0,size)));
+  } catch { return null; }
+  finally { reader.releaseLock(); }
+}
 
 export function json(data, status = 200, extraHeaders = {}) {
   return new Response(JSON.stringify(data), {
@@ -141,6 +176,19 @@ export class Auth {
     this.env = hub.env;
     this.feedback = new ApprovalFeedback(hub);
     this.pendingMessages = new Map();
+    // A pre-existing installation can never become claimable by removing
+    // ADMIN_PASSWORD. Mark ownership before creating the legacy auth tables.
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS auth_admin (
+      slot INTEGER PRIMARY KEY CHECK(slot=1), state TEXT NOT NULL,
+      algorithm TEXT, iterations INTEGER, salt TEXT, verifier TEXT
+    )`);
+    this.sql.exec(`INSERT OR IGNORE INTO auth_admin(slot,state)
+      SELECT 1, CASE WHEN ? OR EXISTS (
+        SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('auth_sessions','servers','settings')
+      ) THEN 'external' ELSE 'pending' END`, this.env.ADMIN_PASSWORD ? 1 : 0);
+    if (this.env.ADMIN_PASSWORD) {
+      this.sql.exec("UPDATE auth_admin SET state='external' WHERE slot=1 AND state='pending'");
+    }
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS auth_sessions (id TEXT PRIMARY KEY, expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS auth_grants (
@@ -252,7 +300,7 @@ export class Auth {
     this.sql.exec("DELETE FROM auth_sessions WHERE expires<=?", now);
   }
 
-  async issue(url, data, context, detail, request) {
+  async issue(url, data, context, detail, request, trace = crypto.randomUUID()) {
     if (!this.env.SESSION_SECRET) return error("server not configured", 503);
     const key = randomToken(), id = await hmac(this.env.SESSION_SECRET, key);
     // Separate, non-authoritative recognition cookie. An absent/unknown cookie
@@ -268,7 +316,6 @@ export class Auth {
       detail = { ...detail, new_device:true };
     }
     this.sql.exec("INSERT OR REPLACE INTO auth_known_clients VALUES (?,?)",known ? candidate : digest,now + DEVICE_TTL_SEC * 1000);
-    const trace = crypto.randomUUID();
     const expires = now + SESSION_TTL_SEC * 1000;
     this.sql.exec("INSERT INTO auth_sessions(id,expires) VALUES (?,?)", id, expires);
     this.sql.exec("INSERT INTO auth_session_audit(id,expires,trace,method) VALUES (?,?,?,?)",
@@ -436,10 +483,78 @@ export class Auth {
     return json({ok:true,revoked:ids.size});
   }
 
+  requiresSetup() {
+    const { ADMIN_PASSWORD, SETUP_TOKEN, SESSION_SECRET } = this.env;
+    if (ADMIN_PASSWORD || typeof SESSION_SECRET !== "string" || SESSION_SECRET.trim().length < 32 ||
+        typeof SETUP_TOKEN !== "string" || !/^[!-~]{32,256}$/.test(SETUP_TOKEN) ||
+        SETUP_TOKEN === SESSION_SECRET.trim()) return false;
+    // Fail closed if a previous Worker took ownership after this one first
+    // created its empty schema (for example, during a rollback).
+    return !!this.sql.exec(`SELECT 1 FROM auth_admin WHERE slot=1 AND state='pending'
+      AND NOT EXISTS (SELECT 1 FROM auth_sessions)
+      AND NOT EXISTS (SELECT 1 FROM auth_known_clients)
+      AND NOT EXISTS (SELECT 1 FROM auth_requests)
+      AND NOT EXISTS (SELECT 1 FROM servers)
+      AND NOT EXISTS (SELECT 1 FROM settings)
+      AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE actor='admin')`).toArray().length;
+  }
+
+  async setup(request, url) {
+    if (request.method === "GET") return json({required:this.requiresSetup()});
+    if (request.method !== "POST") return error("method not allowed", 405);
+    if (!this.requiresSetup()) return error("setup_unavailable", 409);
+    if (url.protocol !== "https:" && !["localhost","127.0.0.1","[::1]"].includes(url.hostname)) {
+      return error("https_required");
+    }
+    if (["cross-site","same-site"].includes(request.headers.get("sec-fetch-site"))) return error("invalid origin");
+    const context = this.hub.audit.context(request);
+    const reject = (reason, status) => {
+      // Keep unauthenticated retries from generating unbounded audit writes.
+      if (status !== 429 || !this.limit("setup-limit-log",1)) {
+        this.hub.audit.record(context,"operation","admin.setup",status === 429 ? "limited" : "failed",
+          {detail:{reason}});
+      }
+      return error(reason,status);
+    };
+    if (this.limit("setup:" + context.ip,8) || this.limit("setup-total",30)) return reject("rate_limited",429);
+    if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      return reject("invalid_setup_request",415);
+    }
+    const body = await setupBody(request);
+    if (!body || typeof body !== "object" || Array.isArray(body)) return reject("invalid_setup_request",400);
+    const {token,password} = body;
+    // Always compare fixed-length digests, with no prefix or length oracle.
+    const [given, expected] = await Promise.all([
+      sha256Hex(typeof token === "string" ? token : ""), sha256Hex(this.env.SETUP_TOKEN),
+    ]);
+    if (!safeEqual(given,expected)) return reject("invalid_setup_token",403);
+    if (typeof password !== "string" || !password.trim() || /[\ud800-\udfff]/u.test(password) ||
+        password === token || password === this.env.SESSION_SECRET) return reject("invalid_password",400);
+    const length = Array.from(password).length;
+    if (length < 15 || length > 128) return reject("invalid_password",400);
+    const salt = randomToken(32);
+    const verifier = await passwordVerifier(password,salt,PASSWORD_ITERATIONS);
+    // Revalidate after WebCrypto yields. Only the successful conditional
+    // write can issue a session, even for simultaneous valid requests.
+    if (!this.requiresSetup() || !this.sql.exec(`UPDATE auth_admin SET
+      state='local',algorithm=?,iterations=?,salt=?,verifier=? WHERE slot=1 AND state='pending'`,
+      PASSWORD_ALGORITHM,PASSWORD_ITERATIONS,salt,verifier).rowsWritten) return error("setup_unavailable",409);
+    const trace = crypto.randomUUID();
+    this.hub.audit.record({...context,actor:"admin",trace},"operation","admin.setup","success");
+    return this.issue(url,{ok:true},{...context,method:"password"},undefined,request,trace);
+  }
+
   async password(password) {
-    if (!this.env.ADMIN_PASSWORD || typeof password !== "string") return false;
-    const [a,b] = await Promise.all([sha256Hex(password), sha256Hex(this.env.ADMIN_PASSWORD)]);
-    return safeEqual(a,b);
+    if (typeof password !== "string") return false;
+    if (this.env.ADMIN_PASSWORD) {
+      const [a,b] = await Promise.all([sha256Hex(password), sha256Hex(this.env.ADMIN_PASSWORD)]);
+      return safeEqual(a,b);
+    }
+    if (password.length > 256 || /[\ud800-\udfff]/u.test(password)) return false;
+    const stored = this.sql.exec("SELECT * FROM auth_admin WHERE slot=1 AND state='local'").toArray()[0];
+    if (!stored || stored.algorithm !== PASSWORD_ALGORITHM || stored.iterations !== PASSWORD_ITERATIONS ||
+        typeof stored.salt !== "string" || typeof stored.verifier !== "string") return false;
+    return safeEqual(await passwordVerifier(password,stored.salt,stored.iterations),stored.verifier);
   }
 
   async useTotp(code) {
@@ -454,9 +569,13 @@ export class Auth {
   }
 
   async login(request, url) {
-    if (!this.env.ADMIN_PASSWORD || !this.env.SESSION_SECRET) return error("server not configured", 503);
+    if (!this.env.SESSION_SECRET || (!this.env.ADMIN_PASSWORD &&
+        !this.sql.exec("SELECT 1 FROM auth_admin WHERE slot=1 AND state='local'").toArray().length)) {
+      return error("server not configured", 503);
+    }
     const context = { ...this.hub.audit.context(request), method:"password" };
-    if (this.limit("password:" + request.headers.get("cf-connecting-ip"), 15)) {
+    if (this.limit("password:" + request.headers.get("cf-connecting-ip"), 15) ||
+        (!this.env.ADMIN_PASSWORD && this.limit("password-total",60))) {
       this.hub.audit.record(context, "login", "login", "limited", { detail:{ reason:"rate_limited" } });
       return limited();
     }
@@ -543,7 +662,7 @@ export class Auth {
       this.hub.setSetting("totp", { enabled:false, pending_secret:secret, owner:session.id, expires, receipt });
       if (receipt) this.hub.ctx.waitUntil(this.hub.wakeBy(expires));
       return json({ secret, otpauth_url:
-        `otpauth://totp/NodePulse:admin?secret=${secret}&issuer=NodePulse&digits=6&period=30` });
+        `otpauth://totp/FeatherProbe:admin?secret=${secret}&issuer=FeatherProbe&digits=6&period=30` });
     }
     if (path === "/api/settings/totp/disable") {
       if (!await this.useTotp(body.code)) return fail("invalid totp code", 401);

@@ -123,7 +123,7 @@ export async function sendApproval(env, config, challenge) {
   const { code, purpose, origin, server_id, match, device } = challenge;
   const [title, label, detail] = actions[purpose];
   const text = [
-    `NodePulse · ${title}`,
+    `FeatherProbe · ${title}`,
     `面板  ${origin}`,
     ...approvalTarget({ ...challenge, server:server_id }, device),
     `核对码  ${match}`,
@@ -208,7 +208,7 @@ export async function updateApproval(env, config, row, status, details = {}) {
   // Construct the receipt from known fields. Never copy a webhook message,
   // a browser response, a raw error or a device identifier into Telegram.
   const text = [
-    `NodePulse · ${actions[row.purpose][0]}`,
+    `FeatherProbe · ${actions[row.purpose][0]}`,
     result,
     `面板  ${config.origin}`,
     ...approvalTarget(row),
@@ -230,7 +230,7 @@ export async function sendLoginAlert(env, target, { time, device, country, regio
   const reasons = [signals.new_device && "新设备", signals.new_region && "新地区",
     signals.source_changed && "扫码申请和登录来源不同"].filter(Boolean);
   const text = [
-    "NodePulse · 登录安全提醒",
+    "FeatherProbe · 登录安全提醒",
     `检测到登录  ${reasons.join("、")}`,
     `时间  ${new Date(time).toISOString()}`,
     `设备  ${line(device || "未知设备")}`,

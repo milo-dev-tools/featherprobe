@@ -1,0 +1,119 @@
+// Run with node --test tests/plugin-store-project.mjs. Browser coverage uses
+// the local multi-node preview with the project catalog as its only API stub.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { readFile } from "node:fs/promises";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { createRequire } from "node:module";
+import vm from "node:vm";
+import { catalog } from "../src/plugins.js";
+import sample from "../../docs/project-plugins.example.json" with {type:"json"};
+
+const listing = id => {
+  const {version,name,description,category,icon,featured,sort_order,min_agent_version,release_url} =
+    sample.plugins.find(p => p.id === id);
+  return {id,version,name,description,category,icon,featured,sort_order,min_agent_version,release_url,compatible:true};
+};
+const load = listing("nodepulse-load"), media = listing("nodepulse-media");
+
+test("project listings restrict downloads without changing signed manifests or installed capabilities", async () => {
+  const local = await catalog().json(), original = structuredClone(local);
+  const listener = {addEventListener(){}};
+  let project;
+  const paths = [];
+  const ui = vm.createContext({
+    window:listener, document:{...listener,getElementById:()=>listener}, state:{loggedIn:true},
+    api:async path => { paths.push(path); return {...local,project}; }, scheduleRender(){},
+  });
+  vm.runInContext(await readFile(new URL("../public/plugins.js",import.meta.url),"utf8"),ui);
+  const manifest = local.plugins.find(p => p.id === load.id);
+  const entry = {id:load.id,version:load.version,schema_version:1,enabled:true,descriptor_sha256:manifest.descriptor_sha256};
+  const info = (plugins=[],version="0.7.0") => ui.pluginInfo({online:true,hello:{
+    arch:"x86_64",agent_version:version,plugins,plugins_reported_at:1,
+    capabilities:["plugins_v1","plugin_manage_v1","plugin_install_v1","plugin_generic_v1"],
+  }},manifest);
+  await ui.pluginCatalog();
+  assert.equal(info().action,"install");
+  const override = {...load,name:"项目新标题",permissions:[],artifacts:{},min_agent_version:"0.10.0"};
+  for (const entries of [[],[override],[{...load,compatible:false}],[{...load,version:"0.1.0"}]]) {
+    project = {status:"ok",entries};
+    assert.deepEqual(await ui.pluginCatalog(true),original.plugins);
+    assert.equal(info().action,null);
+    assert.equal(info([{...entry,version:"0.0.1",update_available:true}]).action,null);
+    assert.ok(info([entry]).managed && info([entry]).ready);
+    assert.equal(info([],"0.10.0").action,entries[0] === override ? "install" : null);
+  }
+  assert.deepEqual(local,original);
+  assert.equal(paths[0],"/api/plugins");
+  assert.ok(paths.slice(1).every(url => url === "/api/plugins?refresh=1"));
+  project = {status:"failed",entries:null};
+  await ui.pluginCatalog();
+  assert.equal(info().action,"install");
+});
+
+let chromium;
+try { ({chromium} = createRequire(import.meta.url)("playwright-core")); }
+catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
+
+test("store shows escaped project copy, respects availability, refreshes and retains a selected server",
+  {skip:!chromium && "Requires playwright-core and Chrome"}, async t => {
+    const port = 28000 + process.pid % 10000, origin = "http://127.0.0.1:"+port;
+    const demo = spawn(process.execPath,["tests/plugin-preview.mjs"],{
+      cwd:new URL("../",import.meta.url),env:{...process.env,PORT:String(port)},stdio:["ignore","pipe","inherit"],
+    });
+    t.after(() => demo.kill());
+    const [ready] = await Promise.race([once(demo.stdout,"data"),once(demo,"exit")]);
+    assert.match(String(ready),/本地演示/);
+    const browser = await chromium.launch({channel:"chrome"});
+    t.after(() => browser.close());
+    const page = await browser.newPage({reducedMotion:"reduce"});
+    page.setDefaultTimeout(5000);
+    const errors = [];
+    page.on("pageerror",e => errors.push(e.message));
+    const custom = {...load,name:'<img src="x"> 项目负载',description:"负载 <b>简介</b>",featured:true,
+      icon:'"></svg><img src="x">',release_url:"https://example.invalid/",min_agent_version:"0.9.0"};
+    const future = {...media,id:"nodepulse-future",category:"tools",icon:"network",name:"新工具",compatible:false,sort_order:5};
+    let project = {status:"ok",entries:[{...media,compatible:false},future,custom]};
+    let refreshes = 0;
+    await page.route(origin+"/api/plugins*", async route => {
+      if (route.request().url().endsWith("?refresh=1")) refreshes++;
+      const local = await (await route.fetch()).json();
+      await route.fulfill({json:{...local,project}});
+    });
+    await page.goto(origin);
+    const cards = page.locator("#ps-list article");
+    await cards.first().waitFor();
+    assert.deepEqual(await cards.locator("h2").allTextContents(),[custom.name,future.name,media.name]);
+    assert.equal(await cards.locator("b,img[src=x]").count(),0);
+    assert.equal(await cards.locator("button:disabled").count(),2);
+    for (const width of [320,375,768,1440]) {
+      await page.setViewportSize({width,height:820});
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),"width "+width);
+    }
+    await page.click("[data-ps=choose]");
+    await page.click('[data-install-node="sg"] [data-ps=select-node]');
+    await cards.first().locator("[data-ps=detail]").click();
+    await page.getByText("需升级 Agent",{exact:true}).waitFor();
+    assert.equal(await page.locator("[data-ps=install]").count(),0);
+    await page.click("[data-ps=about]");
+    assert.equal(await page.locator("#ps-dialog a").getAttribute("href"),load.release_url);
+    await page.click("[data-ps=close]");
+    await page.click("[data-ps=back]");
+    project = {status:"stale",entries:[load]};
+    await page.click("[data-ps=refresh]");
+    await page.getByText(/上次验证的目录/).waitFor();
+    await page.click("[data-ps=detail]");
+    await page.waitForSelector('[data-install-node="sg"] [data-ps=install]');
+    await page.click("[data-ps=back]");
+    project = {status:"ok",entries:[]};
+    await page.click("[data-ps=refresh]");
+    await page.getByText("暂时没有上架的插件").waitFor();
+    assert.equal(await page.evaluate(() => installedPlugins(state.servers.get("hk")).some(p=>p.id==="nodepulse-load")),true);
+    project = {status:"failed",entries:null};
+    await page.click("[data-ps=refresh]");
+    await page.getByText(/面板内置目录/).waitFor();
+    assert.ok(await cards.count() >= 4);
+    assert.equal(refreshes,3);
+    assert.deepEqual(errors,[]);
+  });

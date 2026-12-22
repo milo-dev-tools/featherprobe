@@ -1,42 +1,32 @@
-# NodePulse · 服务器探针
+<img src="server/public/mark.svg" alt="" width="80" height="80" align="right">
 
-NodePulse 用 Rust Agent 监控 VPS。Agent 主动通过 WSS 连接 Cloudflare，面板提供实时曲线、多会话终端、插件商店、报告分享、告警和审计。
+# FeatherProbe 羽毛探针
 
-[部署面板](#部署到-cloudflare) · [安装 Agent](#添加服务器) · [升级 Agent](#升级-agent) · [插件商店](docs/plugin-store.md) · [GitHub Releases](https://github.com/milo-dev-tools/nodepulse/releases)
+**轻量部署，随时掌握服务器状态。**
 
-`main` 包含完整项目源码。面板静态文件在 `server/public/`，部署时无需额外构建前端或下载 Agent。Linux x86_64 和 aarch64 程序通过 GitHub Releases 按版本分发。
+在 Linux VPS 上运行一个 Rust Agent，就能在浏览器里查看多台服务器的实时负载、网络与告警。Agent 主动通过 WSS 连接 Cloudflare 面板，无需开放入站端口，适用于 NAT 后的节点。
 
-- **Agent**：Rust 单二进制，无运行时依赖，目标内存 < 8 MB，
-  旧版实测 3.0 MB（终端开启时 3.2 MB，不含插件进程）。只出站连接，不开入站端口，NAT 后可用；
-  支持 `HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY` 环境变量经 HTTP CONNECT 代理
-  出站（`NO_PROXY` 绕过，详见 agent/README.md）。
-- **服务端**：Cloudflare Worker + Durable Object（WebSocket Hibernation），
-  免费计划即可跑；指标降采样存 DO SQLite，保留 7 天。
-- **面板**：与定版原型一致——左侧导航、服务器总览、4 张统计卡、按分组
-  展示的信息密集节点卡（健康分/彩条/sparkline），干净浅灰底+真毛玻璃，
-  深色玻璃终端（xterm.js），图表用 uPlot（约 50KB，本地 vendored 无 CDN）：
-  卡片 sparkline 与详情趋势图（CPU/内存左轴 %、网络右轴速率、tooltip），
-  纵轴留 padding 不贴顶不压平、高清屏 DPR 渲染、resize 自适应。与 Worker 同源部署，无构建步骤。卡片带真实
-  地区/IP/运营商（服务端从 Cloudflare `request.cf` + `CF-Connecting-IP`
-  获取，Agent 无法伪造；国家 chip 带国旗 emoji，详情与分享卡同步）与
-  实测延迟（Agent 每 30 秒 ping/pong 测 RTT，
-  随 metrics 上报 `latency_ms`）；分享卡为 1200×630 社交比例 canvas
-  重新排版（顶部品牌+在线状态 pill+时间、服务器名+国旗/地区/IP/运营商、
-  右上适中健康分盒、三条指标带百分比与用量、CPU 趋势独立带标题区、
-  底部下载/上传/负载/运行/延迟五项、页脚生成时间；隐藏开关整行替换为
-  已隐藏，下载 PNG 与预览同 canvas），隐藏开关同时隐藏主机名/IP/地区/
-  运营商。本地 dev 无 cf 数据时卡片优雅降级为架构/主机名/规格行。
-- **终端**：服务端下发开启后 Agent 开 PTY shell，浏览器底部多标签直接敲命令；
-  同一台或不同服务器可多开（每台最多 4 个、总共最多 16 个），切换服务器/
-  收起面板/浏览器断开重连/Agent 连接掉线都不会中断会话，标签保留并显示
-  「重连中…」，恢复后自动接回并回放最近输出、发送断线期间排队的输入，
-  关闭标签才结束。默认关闭、逐台开启。终端 Dock/详情抽屉/弹窗打开时
-  锁定背景滚动并隔离滚轮链，滚轮只滚终端 scrollback，不带动上层页面。
-  默认彩色提示符形如 `🟢  root@Tokyo-01 : 🔵  /etc/nginx #`（用户@主机
-  绿色、目录蓝色，用户启动脚本可覆盖）；vi/vim 底部状态行完整显示，
-  打开 Dock/切换标签/缩放窗口时自动 fit 并同步 PTY 尺寸。
+[部署面板](server/README.md#首次安装与现有站点) · [添加服务器](#添加服务器) · [旧版兼容](#旧版兼容) · [插件商店](#插件商店) · [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases)
+
+## 主要功能
+
+- **轻量采集**　[Agent](agent/README.md) 是独立的 Rust 二进制文件，不需要额外的运行时。旧版实测 RSS 约 3.0 MB，开启终端时约 3.2 MB，不含插件进程。支持通过 HTTP CONNECT 代理出站。
+- **实时监控**　仪表盘展示节点分布、流量和近期告警。点击侧栏「快速访问」打开服务器概览，查看健康分、系统信息和过去 24 小时的 CPU、内存与网络趋势。上报间隔可选 2 秒或 5 秒。
+- **多标签终端**　逐台开启终端，使用验证器或 Telegram 授权。同一台服务器最多打开 4 个会话，整个面板最多 16 个。连接恢复后自动接回存活的会话并回放近期输出。
+- **按需检测和分享**　在目标节点运行插件，生成限时只读的检测报告。也可导出 1200 × 630 的服务器状态卡，选择隐藏主机名、IP、地区和运营商。
+- **Cloudflare 托管**　Worker 同源托管面板、API 和本地图表资源。Durable Object 使用 WebSocket Hibernation 管理连接，SQLite 保留 7 天的降采样指标。
+
+## 旧版兼容
+
+现有服务器可以沿用原面板地址、节点 ID 和令牌。仅更换面板品牌无需重装 Agent。
+
+- **节点配置**　保留 `nodepulse-agent.service`、`/etc/nodepulse/agent.env` 和 `/usr/local/libexec/nodepulse/`。现有 `NODEPULSE_*` 设置继续有效。Agent 0.8.1 和安装器支持 [`FEATHERPROBE_*` 别名](agent/README.md#运行)。旧版请继续使用 `NODEPULSE_*`。
+- **下载和更新**　插件 ID、版本标签和二进制文件名保留 `nodepulse-` 前缀。Agent 0.8.0 和同版安装脚本使用原仓库地址。若遇到额外的仓库重定向，它们会拒绝下载。请用更新后的面板重新复制安装命令，已有节点可先[升级 Agent](#升级-agent)，再安装或更新插件。
+- **自建面板**　升级时沿用原 Worker 名、域名及 Durable Object 绑定。默认部署名和测试环境名见 [Wrangler 配置](server/wrangler.toml)。
 
 ## 项目管理（可选）
+
+**[面板接入文档](docs/project-console.md)** · [插件目录接口](docs/project-console.md#插件目录接入) · [插件 JSON 示例](docs/project-plugins.example.json)
 
 项目维护者可独立部署[项目管理端](docs/project-console.md)，管理安装域名、定时广告、公告和面板 / Agent 版本。自建面板默认关闭接入，仅在配置管理端地址后获取内容。安装统计需另外开启，仅登记完整域名并去重。版本比较在面板本地完成，升级由管理员执行。
 
@@ -51,7 +41,7 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 | 添加服务器 → 指标上报间隔 | 跟随全局、2 秒、5 秒 | 生成安装命令时写入当前选定的秒数 |
 | 服务器详情 → 设置 → 指标上报间隔 | 跟随全局、2 秒、5 秒 | 单台固定值优先，切回「跟随全局」可取消固定值 |
 
-全局初始为「沿用本机」，已有节点继续使用自己的 `--interval` 或 `NODEPULSE_INTERVAL`，新安装默认 5 秒。在线切换不会改写 VPS 上的配置文件。若要恢复原有本地间隔，请将全局设为「沿用本机」并让该节点「跟随全局」。
+全局初始为「沿用本机」，已有节点继续使用自己的 `--interval` 或环境变量（`FEATHERPROBE_INTERVAL`、`NODEPULSE_INTERVAL`），新安装默认 5 秒。在线切换不会改写 VPS 上的配置文件。若要恢复原有本地间隔，请将全局设为「沿用本机」并让该节点「跟随全局」。
 
 保存后，在服务器详情查看 Agent 确认的实际秒数。离线节点重连时自动同步。旧版 Agent 可继续监控，在线切换需[升级至 0.4.0 或更高版本](#升级-agent)。
 
@@ -69,11 +59,15 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 
 [回程线路检测](plugins/backtrace/README.md) 从所选 VPS 逐跳探测到北京、上海、广州、成都三大运营商及成都教育网的 13 个固定目标。报告按目标汇总识别到的骨干线路，展开可查看逐跳 IP、AS 编号、延迟和超时情况。插件 0.2.0 需要 Agent 0.7.0 或更高版本。Linux 未允许插件运行组执行非特权 ping 时，已获本机插件管理授权的 Agent 可代测这 13 个固定目标。无需修改系统设置。若容器同时禁止 Agent 发送 ICMP，仍会显示「ICMP 受限」。
 
-Agent 0.5.0 起支持 v1.1 通用执行器，可安装[系统负载快照](plugins/load/README.md)和[路由跟踪工具](plugins/trace/README.md)。后者从所选节点跟踪到预设 HTTPS 端点的 IPv4 或 IPv6 路径，用表格和折线图展示每一跳的地址与往返延迟。Media 的签名安装兼容 Agent 0.3.0 起的版本。
+[系统性能诊断 0.2.0](plugins/load/README.md) 适合在 VPS 卡顿时按需运行。报告结合 CPU 忙碌度、虚拟化抢占、内存、Swap、磁盘读写和资源等待情况，提示可能的瓶颈并给出排查建议。已有「系统负载快照」的节点可在商店直接更新，插件 ID 仍为 `nodepulse-load`。
+
+默认采样 1 秒，列出可见进程中 CPU 和内存占用各前 10 名。进程短名称、PID 和占用量会随报告回传，登录后导出的 JSON 也包含这些数据。若只需系统指标，可在检测前将「进程采集」设为「仅系统指标」。公开分享会移除进程排行。
+
+系统性能诊断和[路由跟踪工具](plugins/trace/README.md) 都需要 Agent 0.5.0 或更高版本。路由跟踪工具从所选节点跟踪到预设 HTTPS 端点的 IPv4 或 IPv6 路径，用表格和折线图展示每一跳的地址与往返延迟。Media 的签名安装兼容 Agent 0.3.0 起的版本。
 
 在商店或插件详情中搜索服务器，按分组和状态筛选。选中一台后，核对目标名称和 ID 再确认安装或更新。新安装默认停用，更新保留原启停状态。运行页左上角可返回原服务器列表或当前服务器的「插件」标签。
 
-在服务器卡片或详情的「插件」标签中点击圆形插件图标，可查看版本和上报时间，启动、停用或卸载插件。选择「检测与报告」打开独立运行页。启动只开放按需检测，点「开始检测」才会读取负载或访问目标服务。Media 0.1.0 支持 10 个流媒体及 AI 服务的 IPv4 / IPv6 页面可达性检测和地区提示。插件权限与终端开关相互独立。
+在服务器卡片或详情的「插件」标签中点击圆形插件图标，可查看版本和上报时间，启动、停用或卸载插件。选择「检测与报告」打开独立运行页。启动只开放按需检测，点「开始检测」才会采集诊断数据或访问目标服务。Media 0.1.0 支持 10 个流媒体及 AI 服务的 IPv4 / IPv6 页面可达性检测和地区提示。插件权限与终端开关相互独立。
 
 在「检测报告」旁点「分享」，可为当前结果生成[限时只读链接](docs/plugin-store.md#分享检测报告)。默认 24 小时有效，隐藏节点身份和逐跳地址。持链接者无需登录，可筛选、展开明细或打印报告。
 
@@ -82,14 +76,15 @@ Agent 0.5.0 起支持 v1.1 通用执行器，可安装[系统负载快照](plugi
 ## 目录
 
 ```
-nodepulse/
+featherprobe/
 ├── agent/          Rust Agent（src/main.rs，构建见 agent/README.md）
-├── plugins/        Media、负载、路由跟踪与回程插件、签名发布工具、清单及测试
+├── plugins/        Media、系统性能诊断、路由跟踪与回程插件、签名发布工具、清单及测试
 ├── docs/           插件商店使用说明和插件标准
 ├── server/         Cloudflare Worker + Durable Object + 面板（public/）
 ├── install.sh      Agent 一键安装脚本（与 server/public/install.sh 保持同步）
 ├── scripts/        GitHub Releases 发布工具
 ├── tests/          全链路端到端测试（真 Agent + 本地服务端）
+├── REPORT.md       MVP 实测报告（RSS、二进制大小、测试结果、限制）
 └── README.md
 ```
 
@@ -115,9 +110,9 @@ nodepulse/
   使用口令登录或关闭验证器时需同时输入一组新的动态码。
 - **[Telegram 扫码登录和终端授权](docs/telegram-auth.md)** 在「设置 → Telegram」里复用通知机器人或配置独立 Bot，绑定个人账号后可在口令登录与扫码登录之间切换。开启终端必须验证 TOTP 或 Telegram。验证时可选 12 小时（默认）或 24 小时，授权仅限当前登录和目标节点。新建或重连终端不会延长授权，退出登录会撤销授权。
 
-## 部署到 Cloudflare
+## 部署到 Cloudflare（用户操作，约 5 分钟）
 
-首次部署需要自己的 Cloudflare 账号和管理口令。请为每个环境独立配置密钥。已有面板请先核对目标 Worker 名称、Durable Object 和绑定，保留原有密钥。从旧版面板升级后需重新登录，终端需通过 TOTP 或 Telegram 验证。请在更新前结束活动终端。
+首次部署可用[安装向导](server/README.md#首次安装与现有站点)设置密码，并选择验证器、Telegram 或跳过安全模式。已有站点保留原口令。以下命令适用于直接预设口令的部署方式。请为每个环境独立配置密钥。
 
 ```bash
 cd server
@@ -131,13 +126,13 @@ npm run deploy                           # wrangler deploy
 部署后拿到 `https://nodepulse.<你的子域>.workers.dev`（也可绑自己的域名）。
 打开面板，用 `ADMIN_PASSWORD` 登录。
 
-Agent 与插件通过 [GitHub Releases](https://github.com/milo-dev-tools/nodepulse/releases) 按版本独立发布。面板部署只需引用已验证的发布版本。维护者请先按[发布流程](docs/github-releases.md)上传并核对文件，再部署引用这些版本的面板。
+Agent 与插件通过 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 按版本独立发布。面板部署只需引用已验证的发布版本。维护者请先按[发布流程](docs/github-releases.md)上传并核对文件，再部署引用这些版本的面板。
 
 默认环境使用 `npm run deploy -- --name <已部署的脚本名> --keep-vars` 保留控制台中的用量变量。使用命名环境时请选中对应环境。现有测试站用 `npm run deploy:test`，保留用量变量和 R2 归档绑定。
 
 ## 升级 Agent
 
-[Agent 0.8.0](https://github.com/milo-dev-tools/nodepulse/releases/tag/nodepulse-agent-v0.8.0) 起，安装器和 Agent 直接从 GitHub Releases 拉取固定版本。监控、终端和插件管理仍通过原面板通信。发布新版本不会自动更改 VPS。
+[Agent 0.8.1](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.8.1) 和同版安装器直接从 `milo-dev-tools/featherprobe` 下载固定版本。监控、终端和插件管理仍通过原面板通信。管理员决定何时升级，发布新版本不会自动改动 VPS。
 
 1. 先结束目标服务器上的终端会话和检测任务。升级会重启 Agent。
 2. 用原脚本安装的 systemd 节点，打开「服务器详情 → 设置」，复制升级命令到该 VPS 执行。命令先校验 `install.sh` 的 SHA-256，再运行脚本。脚本固定两个 Linux 架构各自的 SHA-256，在校验通过前不会执行下载的程序。
@@ -150,16 +145,16 @@ Agent 与插件通过 [GitHub Releases](https://github.com/milo-dev-tools/nodepu
 ## 添加服务器
 
 1. 面板点「添加服务器」，填写名称。HTTPS 面板默认勾选「允许面板在此节点安装和管理签名插件」，可在生成命令前取消。勾选时命令包含 `--allow-plugin-install`。生成的命令包含只显示一次的 token，请勿分享。
-2. 在 VPS 执行该命令。校验通过后，脚本按 `uname -m` 选择对应架构的 GitHub 发布包，安装 Agent、写入 `/etc/nodepulse/agent.env`（权限 600），并启动 systemd 服务。
-   - 首次离线安装可将已核验的脚本和对应版本的程序复制到 VPS，设置 `NODEPULSE_BINARY=<本地程序路径>` 后运行该脚本。离线文件也必须匹配脚本内置摘要。`NODEPULSE_SHA256` 可用于附加校验，`NODEPULSE_DOWNLOAD_URL` 已停用。
+2. 在 VPS 执行该命令。校验通过后，脚本按 `uname -m` 选择对应架构的 GitHub 发布包，安装 Agent、写入 `/etc/nodepulse/agent.env`（权限 600），并启动 `nodepulse-agent.service`。若目标路径空闲，0.8.1 安装器还会尝试创建命令别名 `/usr/local/bin/featherprobe-agent`。
+   - 首次离线安装可将已核验的脚本和对应版本的程序复制到 VPS，设置 `FEATHERPROBE_BINARY=<本地程序路径>` 后运行该脚本。离线文件也必须匹配脚本内置摘要。`FEATHERPROBE_SHA256` 可用于附加校验。安装器拒绝自定义下载地址。
    - 下载需能通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载请求不携带面板令牌。旧 Agent 通过原路径访问已批准的插件文件时，由 Worker 兼容转发。
 3. 回到面板，卡片变在线即成功。终端需在详情页逐台手动开启。
 
-手动运行 Agent（不用 systemd 时）：
+手动运行 Agent 0.8.1 时可使用新变量。下载的文件按下方示例命名为 `nodepulse-agent`。
 
 ```bash
-NODEPULSE_SERVER=https://panel.example.com NODEPULSE_SERVER_ID='<id>' \
-NODEPULSE_TOKEN='<token>' NODEPULSE_INTERVAL=5 ./nodepulse-agent
+FEATHERPROBE_SERVER=https://panel.example.com FEATHERPROBE_SERVER_ID='<id>' \
+FEATHERPROBE_TOKEN='<token>' FEATHERPROBE_INTERVAL=5 ./nodepulse-agent
 # 也可通过参数运行
 # ./nodepulse-agent --server https://panel.example.com --id '<id>' --token '<token>' --interval 5
 ```
@@ -174,8 +169,8 @@ npm run dev                      # http://127.0.0.1:8787
 
 # Agent（另开终端；需要 Rust 工具链）
 cd agent && cargo build --release
-NODEPULSE_SERVER=http://127.0.0.1:8787 NODEPULSE_SERVER_ID=<id> \
-NODEPULSE_TOKEN=<token> ./target/release/nodepulse-agent
+FEATHERPROBE_SERVER=http://127.0.0.1:8787 FEATHERPROBE_SERVER_ID='<id>' \
+FEATHERPROBE_TOKEN='<token>' ./target/release/nodepulse-agent
 ```
 
 ## 测试
@@ -202,13 +197,13 @@ npm --prefix server run test:plugins
 (cd server && npm run test:audit)
 
 # 2) Agent 自测（本地 WS 测试服务端，含终端 echo / resize / 重连 / CONNECT 代理）
-python3 agent/tests/test_agent.py      # Linux x86_64，其他架构请指定匹配的测试程序路径
+python3 agent/tests/test_agent.py
 
 # 3) 全链路（真实 Agent + 本地服务端，含 RSS 实测）
 node tests/e2e-full.mjs         # 在 Linux 上使用隔离的本地 Worker
 ```
 
-完整发布流程、源码标签和校验方法见[发布维护文档](docs/github-releases.md)。
+两个架构的校验和及安装器固定版本见[发布清单](server/src/release-lock.json)。
 
 ## 安全说明
 

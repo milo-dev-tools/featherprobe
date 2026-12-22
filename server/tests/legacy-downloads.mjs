@@ -5,7 +5,7 @@ import { legacyDownload } from "../src/legacy-downloads.js";
 import { catalog } from "../src/plugins.js";
 import lock from "../src/release-lock.json" with { type:"json" };
 
-const prefix = "https://github.com/milo-dev-tools/nodepulse/releases/download/";
+const prefix = "https://github.com/milo-dev-tools/featherprobe/releases/download/";
 const agent = "/agent/nodepulse-agent-x86_64";
 const path = agent + ".sha256";
 const checksum = Buffer.from(lock.files[agent].sha256 + "  " + lock.files[agent].name + "\n");
@@ -91,6 +91,7 @@ test("direct GET and one-hop HEAD validate exact bytes without leaking client or
 
 test("reject dangerous redirects, duplicate Location values and a second hop", async t => {
   const bad = [
+    "https://github.com/milo-dev-tools/nodepulse/releases/download/"+lock.files[path].tag+"/"+lock.files[path].name,
     "http://release-assets.githubusercontent.com/file", "/relative", "//objects.githubusercontent.com/file",
     "https://example.invalid/file", "https://objects.githubusercontent.com.example.invalid/file",
     "https://objects.githubusercontent.com@host.invalid/file", "https://user:pw@objects.githubusercontent.com/file",

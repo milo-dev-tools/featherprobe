@@ -51,6 +51,12 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
     await share(node,plugin,width);
     if (plugin==="trace" || plugin==="backtrace") assert.equal(await page.isChecked("#rs-text"),false);
     else assert.equal(await page.locator("#rs-text").count(),0);
+    if (plugin==="load") {
+      const notice = await dialog.locator(".rs-notice").textContent();
+      assert.match(notice,/仅分享本次系统指标/);
+      assert.match(notice,/进程排行、进程名和 PID 不会公开/);
+      assert.doesNotMatch(notice,/完整报告/);
+    }
     assert.equal(await dialog.locator("li").count(),0);
     await page.check('[name=hours][value="'+hours+'"]');
     const response = page.waitForResponse(r=>r.url().includes("/plugin-shares") && r.request().method()==="POST");
@@ -86,6 +92,11 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
       assert.equal(await rows.count(),all);
     }
     if (plugin==="load") {
+      assert.equal(created.include_text,false);
+      const report = await publicPage.textContent("#report");
+      assert.match(report,/系统性能诊断/);
+      assert.match(report,/CPU 忙碌/);
+      assert.doesNotMatch(report,/cpu_top|rss_top/);
       // The printed URL must not act as a bearer token.
       await publicPage.evaluate(()=>window.dispatchEvent(new Event("beforeprint")));
       assert.equal(publicPage.url(),origin+"/share");

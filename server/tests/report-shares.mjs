@@ -6,11 +6,12 @@ import { test } from "node:test";
 import { PluginStore, normalize } from "../src/plugins.js";
 import { ReportShares, sharePolicy, shareSnapshot } from "../src/report-shares.js";
 import trace from "../../plugins/trace/report.example.json" with { type:"json" };
+import load from "../../plugins/load/report.example.json" with { type:"json" };
 
 const origin = "https://panel.invalid";
 const hour = 3600000;
 
-function fixture(t) {
+function fixture(t,report=trace) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   t.mock.timers.enable({apis:["Date"],now:Date.now()});
@@ -28,14 +29,14 @@ function fixture(t) {
   };
   hub.plugins = new PluginStore(hub);
   hub.plugins.registry = new Map(hub.plugins.registry);
-  const plugin = hub.plugins.registry.get(trace.plugin);
+  const plugin = hub.plugins.registry.get(report.plugin);
   const run_id = crypto.randomUUID();
   sql.exec(`INSERT INTO plugin_runs
     (run_id,server_id,connection,plugin,version,schema_version,params,status,actor,trigger,
      created_at,deadline,finished_at,report,descriptor_sha256)
     VALUES(?,'A','conn',?,?,1,?,'succeeded','admin','manual',?,?,?,?,?)`,
     run_id,plugin.id,plugin.version,JSON.stringify(normalize({},plugin)),Date.now()-1000,
-    Date.now()+5000,Date.now(),JSON.stringify(trace),plugin.descriptor_sha256);
+    Date.now()+5000,Date.now(),JSON.stringify(report),plugin.descriptor_sha256);
   const restart = () => hub.shares = new ReportShares(hub);
   restart();
   const manage = (method,body,id) => hub.shares.manage(new Request(origin + "/?plugin=" + plugin.id,{
@@ -94,6 +95,40 @@ test("only the redacted snapshot is persisted, tokens require current secret and
   assert.equal((await read(rotated.token)).status,200);
   assert.equal((await manage("DELETE",undefined,a.id)).status,200);
   assert.equal((await read(rotated.token)).status,404);
+});
+
+test("diagnostics never persist private rankings in a share, even with explicit text approval",async t => {
+  const sample = structuredClone(load);
+  const metrics = sample.results.slice(0,22);
+  const processes = sample.results.slice(22);
+  for (const kind of ["cpu_top","rss_top"]) assert(processes.some(row => row.kind === kind));
+  for (const row of processes) row.name = "private-worker";
+  const {plugin,db,events,add,read,restart} = fixture(t,sample);
+  assert.deepEqual(sharePolicy(plugin),{needs_review:false,text_fields:[],system_only:true});
+  const reviewed_fields = Object.keys(plugin.report.fields);
+  for (const opts of [{}, {include_text:true}, {include_text:true,reviewed_fields}]) {
+    const share = await add(opts);
+    assert.equal(share.include_text,false);
+    restart();
+    const snapshot = await (await read(share.token)).json();
+    assert.equal(snapshot.include_text,false);
+    assert.deepEqual(snapshot.hidden_fields,[]);
+    assert.deepEqual(snapshot.results,metrics);
+    assert(snapshot.results.every(r => r.name === null && r.pid === null && r.rank === 0));
+    assert.deepEqual(JSON.parse(db.prepare("SELECT snapshot FROM report_shares WHERE id=?").get(share.id).snapshot),snapshot);
+    assert.doesNotMatch(JSON.stringify([snapshot,events]),/private-worker/);
+  }
+  assert.deepEqual(JSON.parse(db.prepare("SELECT report FROM plugin_runs").get().report),sample);
+  const publish = results => shareSnapshot(plugin,{...sample,results},true,reviewed_fields);
+  assert.deepEqual(publish(metrics).results,metrics);
+  assert.equal(publish(metrics.slice(1)),null);
+  assert.equal(publish([processes[0],...sample.results]),null);
+  for (const bad of [{name:"private-worker"},{pid:999},{rank:1},{kind:"cpu_top"},{value:"secret"}]) {
+    assert.equal(publish([{...metrics[0],...bad},...metrics.slice(1)]),null);
+  }
+  const drift = structuredClone(plugin);
+  drift.report.fields.extra = {type:"string",label:"额外字段",max_length:32};
+  assert.equal(shareSnapshot(drift,sample,true,Object.keys(drift.report.fields)),null);
 });
 
 test("no extra links over the per-plugin quota, even under simultaneous creates",async t => {

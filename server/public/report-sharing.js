@@ -27,7 +27,10 @@ const reportSharing = (() => {
     const fields = plugin.report?.fields || {};
     const labels = keys => keys.map(key => fields[key].label).join("、");
     const text = policy.text_fields;
-    return `<p class="rs-notice">${icon("shield-check")}<span>持链接者可查看本次完整报告。分享页不附带服务器信息或运行参数，也不会随下次检测更新。</span></p>
+    const scope = policy.system_only
+      ? "仅分享本次系统指标和诊断建议。进程排行、进程名和 PID 不会公开。"
+      : "持链接者可查看本次报告。";
+    return `<p class="rs-notice">${icon("shield-check")}<span>${scope}分享页不附带服务器信息或运行参数，也不会随下次检测更新。</span></p>
       <fieldset class="rs-duration"><legend>链接有效期</legend>
         ${[[1,"1 小时"],[24,"24 小时"],[168,"7 天"]].map(([value,name]) =>
           `<label><input type="radio" name="hours" value="${value}"${value === 24 ? " checked" : ""}><span>${name}</span></label>`).join("")}
@@ -85,7 +88,7 @@ const reportSharing = (() => {
       run.descriptor_sha256 === plugin.descriptor_sha256 && (!!plugin.report || plugin.id === "nodepulse-media");
     const heading = plugin ? pluginName(plugin) : "全部插件";
     const duplicate = [...state.servers.values()].some(n => n.name === node.name && n.id !== id);
-    const context = shareable ? fmtDateTime(run.finished_at) + " 完成 · " + run.report.results.length + " 项"
+    const context = shareable ? fmtDateTime(run.finished_at) + " 完成 · 原报告 " + run.report.results.length + " 项"
       : !plugin ? "在插件的检测报告中生成新链接。" : run ? "请重新检测后再分享当前版本的报告。" : "完成检测后即可生成分享链接。";
     dialog.id = "report-sharing";
     dialog.setAttribute("aria-labelledby","rs-heading");
@@ -177,7 +180,7 @@ const reportSharing = (() => {
         shares = result.shares;
         render();
         if (shareable) {
-          policy = {text_fields:result.text_fields, needs_review:result.needs_review};
+          policy = {text_fields:result.text_fields, needs_review:result.needs_review, system_only:result.system_only};
           prepare();
         }
         feedback("");

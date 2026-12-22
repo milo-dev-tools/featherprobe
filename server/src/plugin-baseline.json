@@ -1,0 +1,101 @@
+[
+  {
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-media",
+      "name": "流媒体与 AI 服务检测",
+      "version": "0.1.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "network.https"
+      ],
+      "parameters": {
+        "ip": {
+          "type": "enum",
+          "choices": [
+            "4",
+            "6",
+            "both"
+          ],
+          "default": "both"
+        },
+        "services": {
+          "type": "enum_list",
+          "choices": [
+            "netflix",
+            "disneyplus",
+            "youtube_premium",
+            "prime_video",
+            "hbo_max",
+            "spotify",
+            "tiktok",
+            "chatgpt",
+            "claude",
+            "gemini"
+          ],
+          "default": [
+            "netflix",
+            "disneyplus",
+            "youtube_premium",
+            "prime_video",
+            "hbo_max",
+            "spotify",
+            "tiktok",
+            "chatgpt",
+            "claude",
+            "gemini"
+          ]
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 15,
+          "default": 8
+        },
+        "jobs": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "default": 3
+        }
+      },
+      "limits": {
+        "timeout_sec": 315,
+        "stdout_bytes": 65536,
+        "stderr_bytes": 4096,
+        "memory_mib": 40,
+        "min_interval_sec": 60
+      },
+      "cache_ttl_sec": 86400,
+      "artifacts": {
+        "linux-x86_64": {
+          "bytes": 1838144,
+          "sha256": "d1ea53f4ebafd22077733fe736f39ba8ce2e1a80995b6bad26b38e1e01da2be7",
+          "signature": "998209d774b2d4e5be2652e826ef57d5b7cfe81184bbc0790d9568769b6f2c40677c8634e0457e56305b7a46210ce2a1cf12b3fdd660bd63eca57ab3e3578f08"
+        },
+        "linux-aarch64": {
+          "bytes": 1557920,
+          "sha256": "a0f41629a36f00c8bc8406ebfd6600c82af353d5d075b9b8e818c2166288f3f3",
+          "signature": "769258c6ec053c43937d1912e3f4651a343ddf017e3c60dc3f89847bdd93f209d014fa6ef837df98711f294031d9a6c8ab83cbd35c4ed07c06fb88fcefe58405"
+        },
+        "macos-aarch64": {
+          "bytes": 1398368,
+          "sha256": "5b3e22ed7eb54e26788f01f2e04376490c0b0a1be00805bc366e63884964df42"
+        }
+      }
+    }
+  },
+  {
+    "descriptor_json": "{\n  \"standard_version\": \"1.1\",\n  \"manifest\": {\n    \"manifest_version\": 1,\n    \"id\": \"nodepulse-backtrace\",\n    \"name\": \"回程线路检测\",\n    \"version\": \"0.2.0\",\n    \"schema_version\": 1,\n    \"category\": \"network\",\n    \"permissions\": [\n      \"network.icmp\"\n    ],\n    \"parameters\": {\n      \"targets\": {\n        \"type\": \"enum_list\",\n        \"choices\": [\n          \"bj_ct\",\n          \"sh_ct\",\n          \"gz_ct\",\n          \"cd_ct\",\n          \"bj_cu\",\n          \"sh_cu\",\n          \"gz_cu\",\n          \"cd_cu\",\n          \"bj_cm\",\n          \"sh_cm\",\n          \"gz_cm\",\n          \"cd_cm\",\n          \"cd_edu\"\n        ],\n        \"default\": [\n          \"bj_ct\",\n          \"sh_ct\",\n          \"gz_ct\",\n          \"cd_ct\",\n          \"bj_cu\",\n          \"sh_cu\",\n          \"gz_cu\",\n          \"cd_cu\",\n          \"bj_cm\",\n          \"sh_cm\",\n          \"gz_cm\",\n          \"cd_cm\",\n          \"cd_edu\"\n        ]\n      },\n      \"max_hops\": {\n        \"type\": \"integer\",\n        \"minimum\": 1,\n        \"maximum\": 30,\n        \"default\": 30\n      },\n      \"timeout_ms\": {\n        \"type\": \"integer\",\n        \"minimum\": 100,\n        \"maximum\": 800,\n        \"default\": 600\n      }\n    },\n    \"limits\": {\n      \"timeout_sec\": 150,\n      \"stdout_bytes\": 65536,\n      \"stderr_bytes\": 1024,\n      \"memory_mib\": 32,\n      \"min_interval_sec\": 60\n    },\n    \"cache_ttl_sec\": 300,\n    \"artifacts\": {\n      \"linux-aarch64\": {\n        \"bytes\": 2560968,\n        \"sha256\": \"026111d6974ac2f267ab652fad605f9f613f10d2f02a80a6578659af662f4d9f\",\n        \"signature\": \"ec112d329fd643f50dcf15810ed0f4af92300d0f2e6cb00497488a8f4e3b8165a79cbb2b683923a1ba82e15857be1734e38de61d44127486d6114c37360a9d00\"\n      },\n      \"linux-x86_64\": {\n        \"bytes\": 2616496,\n        \"sha256\": \"0e18b889a19dbea47896ebc21dc95d9f69cb6370669f76ba1854e82fd615383e\",\n        \"signature\": \"acb110ac121dfc1312019129860636bb4f5c106b16e1472ab40042bba886fe568e1c04dc2cec9fa1fd20a93619b21d150085dc79eb8a5cec425d10cc58abff0c\"\n      }\n    }\n  },\n  \"metadata\": {\n    \"author\": \"NodePulse\",\n    \"description\": \"从本机检测到北京、上海、广州、成都三网和成都教育网的回程，按途经 AS 识别骨干线路。仅向所选固定目标发送 IPv4 ICMP，每跳一次，目标可见出口 IP。跳点 IP（可能含内网地址）和延迟只回传面板，离线匹配 AS。非特权 ping 受限时，已授权的 Agent 可代测。插件不获得原始套接字权限，无需修改系统设置。\",\n    \"icon\": \"network\",\n    \"min_agent_version\": \"0.7.0\"\n  },\n  \"report\": {\n    \"row_key\": [\n      \"target\",\n      \"hop\"\n    ],\n    \"min_rows\": 1,\n    \"max_rows\": 390,\n    \"fields\": {\n      \"target\": {\n        \"type\": \"enum\",\n        \"label\": \"回程目标\",\n        \"choices\": [\n          \"bj_ct\",\n          \"sh_ct\",\n          \"gz_ct\",\n          \"cd_ct\",\n          \"bj_cu\",\n          \"sh_cu\",\n          \"gz_cu\",\n          \"cd_cu\",\n          \"bj_cm\",\n          \"sh_cm\",\n          \"gz_cm\",\n          \"cd_cm\",\n          \"cd_edu\"\n        ]\n      },\n      \"hop\": {\n        \"type\": \"integer\",\n        \"label\": \"跳数\",\n        \"minimum\": 1,\n        \"maximum\": 30\n      },\n      \"address\": {\n        \"type\": \"string\",\n        \"label\": \"响应地址\",\n        \"max_length\": 15,\n        \"nullable\": true\n      },\n      \"rtt_ms\": {\n        \"type\": \"number\",\n        \"label\": \"往返延迟\",\n        \"minimum\": 0,\n        \"maximum\": 150000,\n        \"unit\": \"ms\",\n        \"nullable\": true\n      },\n      \"asn\": {\n        \"type\": \"integer\",\n        \"label\": \"AS 编号\",\n        \"minimum\": 1,\n        \"maximum\": 4294967295,\n        \"nullable\": true\n      },\n      \"country\": {\n        \"type\": \"string\",\n        \"label\": \"AS 登记地\",\n        \"max_length\": 2,\n        \"nullable\": true\n      },\n      \"status\": {\n        \"type\": \"enum\",\n        \"label\": \"状态\",\n        \"choices\": [\n          \"hop\",\n          \"reached\",\n          \"timeout\",\n          \"unreachable\",\n          \"unavailable\",\n          \"unknown\"\n        ]\n      },\n      \"line\": {\n        \"type\": \"enum\",\n        \"label\": \"途经网络\",\n        \"choices\": [\n          \"ct163\",\n          \"cn2\",\n          \"cu4837\",\n          \"cu9929\",\n          \"cug\",\n          \"cmi\",\n          \"cmin2\",\n          \"cmnet\",\n          \"cernet\",\n          \"unknown\"\n        ]\n      }\n    }\n  },\n  \"views\": [\n    {\n      \"type\": \"table\",\n      \"columns\": [\n        \"target\",\n        \"hop\",\n        \"address\",\n        \"asn\",\n        \"country\",\n        \"line\",\n        \"rtt_ms\",\n        \"status\"\n      ]\n    }\n  ]\n}\n",
+    "descriptor_signature": "bdb11800e0368b69c789fb5d88b8935b64587395e7cffeee1bb167b0a749014ad6697865472d90a86f6399689ec1aa797a860fd19ecf2c34fbf5230168794704"
+  },
+  {
+    "descriptor_json": "{\n  \"standard_version\": \"1.1\",\n  \"manifest\": {\n    \"manifest_version\": 1,\n    \"id\": \"nodepulse-trace\",\n    \"name\": \"路由跟踪工具\",\n    \"version\": \"0.1.0\",\n    \"schema_version\": 1,\n    \"category\": \"network\",\n    \"permissions\": [\n      \"network.https\"\n    ],\n    \"parameters\": {\n      \"target\": {\n        \"type\": \"enum\",\n        \"choices\": [\n          \"cloudflare\",\n          \"google\",\n          \"alidns\"\n        ],\n        \"default\": \"cloudflare\"\n      },\n      \"ip\": {\n        \"type\": \"enum\",\n        \"choices\": [\n          \"4\",\n          \"6\"\n        ],\n        \"default\": \"4\"\n      },\n      \"max_hops\": {\n        \"type\": \"integer\",\n        \"minimum\": 1,\n        \"maximum\": 32,\n        \"default\": 24\n      },\n      \"timeout_ms\": {\n        \"type\": \"integer\",\n        \"minimum\": 100,\n        \"maximum\": 1000,\n        \"default\": 800\n      }\n    },\n    \"limits\": {\n      \"timeout_sec\": 36,\n      \"stdout_bytes\": 8192,\n      \"stderr_bytes\": 1024,\n      \"memory_mib\": 16,\n      \"min_interval_sec\": 60\n    },\n    \"cache_ttl_sec\": 60,\n    \"artifacts\": {\n      \"linux-aarch64\": {\n        \"bytes\": 378856,\n        \"sha256\": \"095209aba354bd96b3025002046a643cb81476c2f00797f54afbe82e9199df65\",\n        \"signature\": \"e5e470a6a586807c734b79ed69f00569679dca56fded1a7d2c12a4ce12f341bf2c96d5f713d168cff59dba8abd4acfcc2921bae2ca2cd56bed135d78be1ecb0b\"\n      },\n      \"linux-x86_64\": {\n        \"bytes\": 424264,\n        \"sha256\": \"061f1c177bacc4f8eb4e45af11e2aa1e861fb604e79e336a19b16bd751d9e95d\",\n        \"signature\": \"8e6ca2df90d5deeb35010f20ec9b18e41d402b1323e12de6eeacd74071dfbf36e94735b2b17f6b948bf7c1d1d81c032bdbe958fd903de509b3561c0de047990c\"\n      }\n    }\n  },\n  \"metadata\": {\n    \"author\": \"NodePulse\",\n    \"description\": \"查看每一跳的 IP 和往返延迟。仅向所选的公共 DNS 服务（Cloudflare、Google 或阿里云）的 HTTPS 端口（TCP 443）发起握手。目标可见出口 IP，插件不发送应用数据。路由 IP（可能含内网地址）和延迟仅回传面板。建议使用 Linux 5.11 及以上。\",\n    \"icon\": \"network\",\n    \"min_agent_version\": \"0.5.0\"\n  },\n  \"report\": {\n    \"row_key\": [\n      \"hop\"\n    ],\n    \"min_rows\": 1,\n    \"max_rows\": 32,\n    \"fields\": {\n      \"hop\": {\n        \"type\": \"integer\",\n        \"label\": \"跳数\",\n        \"minimum\": 1,\n        \"maximum\": 32\n      },\n      \"address\": {\n        \"type\": \"string\",\n        \"label\": \"响应地址\",\n        \"max_length\": 45,\n        \"nullable\": true\n      },\n      \"rtt_ms\": {\n        \"type\": \"number\",\n        \"label\": \"往返延迟\",\n        \"minimum\": 0,\n        \"maximum\": 36000,\n        \"unit\": \"ms\",\n        \"nullable\": true\n      },\n      \"status\": {\n        \"type\": \"enum\",\n        \"label\": \"状态\",\n        \"choices\": [\n          \"hop\",\n          \"reached\",\n          \"timeout\",\n          \"unreachable\",\n          \"refused\",\n          \"unavailable\",\n          \"unknown\"\n        ]\n      },\n      \"destination\": {\n        \"type\": \"string\",\n        \"label\": \"目标地址\",\n        \"max_length\": 45\n      }\n    }\n  },\n  \"views\": [\n    {\n      \"type\": \"table\",\n      \"columns\": [\n        \"hop\",\n        \"address\",\n        \"rtt_ms\",\n        \"status\",\n        \"destination\"\n      ]\n    },\n    {\n      \"type\": \"chart\",\n      \"style\": \"line\",\n      \"x\": \"hop\",\n      \"y\": \"rtt_ms\"\n    }\n  ]\n}\n",
+    "descriptor_signature": "20a6706b954c09805a6c4176a8abcf1dce5a7a042ba904f6a738c2d57fda6f850d517faaef93416423a8c3fff743ab0919b00e62720f4a1449a49b76cbe24004"
+  },
+  {
+    "descriptor_json": "{\n  \"standard_version\": \"1.1\",\n  \"manifest\": {\n    \"manifest_version\": 1,\n    \"id\": \"nodepulse-load\",\n    \"name\": \"系统性能诊断\",\n    \"version\": \"0.2.0\",\n    \"schema_version\": 1,\n    \"category\": \"system\",\n    \"permissions\": [\n      \"system.read\"\n    ],\n    \"parameters\": {\n      \"seconds\": {\n        \"type\": \"integer\",\n        \"minimum\": 1,\n        \"maximum\": 2,\n        \"default\": 1\n      },\n      \"processes\": {\n        \"type\": \"enum\",\n        \"choices\": [\n          \"top\",\n          \"summary\"\n        ],\n        \"default\": \"top\"\n      }\n    },\n    \"limits\": {\n      \"timeout_sec\": 5,\n      \"stdout_bytes\": 4096,\n      \"stderr_bytes\": 1024,\n      \"memory_mib\": 16,\n      \"min_interval_sec\": 60\n    },\n    \"cache_ttl_sec\": 15,\n    \"artifacts\": {\n      \"linux-aarch64\": {\n        \"bytes\": 397920,\n        \"sha256\": \"6588a20ce7219dbcacb09bf1fb2d52842d38f3449033bcc44abf8cf8d919c870\",\n        \"signature\": \"679524e7bcb3a7081448d834fb6623d9070ad44b423fc58e3d56faa7453d7248e6e1e46ee22a314983a61116d03580119f49eb6deabb4340ec823b8575ce2300\"\n      },\n      \"linux-x86_64\": {\n        \"bytes\": 445256,\n        \"sha256\": \"2d0e40e7c9374a96471668a9fda2f8cc772ba81d22be949eec7fdbd554cdc802\",\n        \"signature\": \"1e3c4135b27f1bda4212706aa86779e8e62bdf54af2c41d32535ce7b4c419797874b7b9aa05b6166b001382fc9e78da89424a7ed47c77e0314b699736b875e0a\"\n      }\n    }\n  },\n  \"metadata\": {\n    \"author\": \"NodePulse\",\n    \"description\": \"采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，分析可能的瓶颈。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。\",\n    \"icon\": \"activity\",\n    \"min_agent_version\": \"0.5.0\"\n  },\n  \"report\": {\n    \"row_key\": [\n      \"kind\",\n      \"rank\"\n    ],\n    \"min_rows\": 22,\n    \"max_rows\": 42,\n    \"fields\": {\n      \"kind\": {\n        \"type\": \"enum\",\n        \"label\": \"指标\",\n        \"choices\": [\n          \"cores\",\n          \"load1\",\n          \"load5\",\n          \"load15\",\n          \"cpu_busy\",\n          \"iowait\",\n          \"steal\",\n          \"mem_total_mib\",\n          \"mem_available_mib\",\n          \"swap_total_mib\",\n          \"swap_free_mib\",\n          \"read_mib_s\",\n          \"write_mib_s\",\n          \"swap_in_mib_s\",\n          \"swap_out_mib_s\",\n          \"cpu_psi\",\n          \"io_psi\",\n          \"mem_psi\",\n          \"running\",\n          \"blocked\",\n          \"visible\",\n          \"truncated\",\n          \"cpu_top\",\n          \"rss_top\"\n        ]\n      },\n      \"rank\": {\n        \"type\": \"integer\",\n        \"label\": \"排名\",\n        \"minimum\": 0,\n        \"maximum\": 10\n      },\n      \"pid\": {\n        \"type\": \"integer\",\n        \"label\": \"PID\",\n        \"minimum\": 1,\n        \"maximum\": 2147483647,\n        \"nullable\": true\n      },\n      \"name\": {\n        \"type\": \"string\",\n        \"label\": \"进程名\",\n        \"max_length\": 32,\n        \"nullable\": true\n      },\n      \"value\": {\n        \"type\": \"number\",\n        \"label\": \"测量值\",\n        \"minimum\": 0,\n        \"maximum\": 1000000000000,\n        \"nullable\": true\n      }\n    }\n  },\n  \"views\": [\n    {\n      \"type\": \"table\",\n      \"columns\": [\n        \"kind\",\n        \"rank\",\n        \"pid\",\n        \"name\",\n        \"value\"\n      ]\n    }\n  ]\n}\n",
+    "descriptor_signature": "471c48223a54ae9265fd94e41dfe2a32dec2148c97f93a6496557f19554a934e23109993d4f83f3cc19a1de7628dd392d2eb2c7ffe9ef4dfb8ed1a108563b906"
+  }
+]

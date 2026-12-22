@@ -3,13 +3,22 @@
 // Only server-registered manifests supply capabilities. Never accept an icon
 // URL, script, command or install source from an Agent's hello.
 let pluginDirectory = new Map(), catalogRequest, supportedPlugins;
-function pluginCatalog() {
-  if (catalogRequest) return catalogRequest;
-  const request = api("/api/plugins").then(({plugins,supported}) => {
+// A null store index means the bundled catalog. An empty Map is a valid
+// project snapshot with no listings. Neither replaces the runner's manifests.
+let pluginListings = null, pluginListingStatus;
+const validPluginID = id => typeof id === "string" && id.length <= 48 && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id);
+function pluginCatalog(refresh = false) {
+  if (catalogRequest && !refresh) return catalogRequest;
+  const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project}) => {
     if (!Array.isArray(plugins)) throw new Error("invalid_report");
-    const list = plugins.filter(p => p && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(p.id) &&
-      p.id.length <= 48 && p.manifest_version === 1 && p.schema_version === 1);
+    const list = plugins.filter(p => validPluginID(p?.id) && p.manifest_version === 1 && p.schema_version === 1);
     if (state.loggedIn && request === catalogRequest) {
+      const listings = Array.isArray(project?.entries) ? project.entries
+        .filter(p => validPluginID(p?.id) && pluginAgentAtLeast(p.version,"0.0.0"))
+        .sort((a,b) => Number(b.featured === true) - Number(a.featured === true) ||
+          a.sort_order - b.sort_order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) : null;
+      pluginListings = listings && new Map(listings.map(p => [p.id,p]));
+      pluginListingStatus = project?.status;
       supportedPlugins = new Set(Array.isArray(supported) ? supported : ["nodepulse-media"]);
       pluginDirectory = new Map(list.map(p => [p.id,p]));
       scheduleRender();
@@ -28,9 +37,10 @@ const genericIcons = new Set(["activity","network","globe","cpu","hard-drive","s
 function pluginIcon(name, size = 18) {
   return `<svg aria-hidden="true" class="np-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><use href="/vendor/panel-icons.svg#i-${esc(name)}"/></svg>`;
 }
-function pluginLogo(p, size = 40) {
-  if (p.id === "nodepulse-media") return `<img alt="" class="np-logo" src="/plugins/media/icon.svg" width="${size}" height="${size}">`;
-  const symbol = p.standard_version === "1.1" ? (genericIcons.has(p.metadata?.icon) ? p.metadata.icon : "puzzle")
+function pluginLogo(p, size = 40, icon) {
+  if (!genericIcons.has(icon) && p.id === "nodepulse-media") return `<img alt="" class="np-logo" src="/plugins/media/icon.svg" width="${size}" height="${size}">`;
+  const symbol = genericIcons.has(icon) ? icon
+    : p.standard_version === "1.1" ? (genericIcons.has(p.metadata?.icon) ? p.metadata.icon : "puzzle")
     : p.id === "nodepulse-network" ? "network"
     : {network:"globe", system:"hard-drive", benchmark:"gauge"}[p.category] || "puzzle";
   return `<span class="np-logo np-${symbol}" style="width:${size}px;height:${size}px">${pluginIcon(symbol,Math.round(size*.56))}</span>`;
@@ -50,6 +60,17 @@ function pluginAgentAtLeast(version, minimum) {
   const v = version.split(".").map(Number), m = minimum.split(".").map(Number);
   return (v[0]-m[0] || v[1]-m[1] || v[2]-m[2]) >= 0;
 }
+
+function pluginListed(p) {
+  const listing = pluginListings?.get(p.id);
+  return !pluginListings || (listing?.compatible === true && listing.version === p.version);
+}
+function pluginMinimum(p) {
+  const local = p.metadata?.min_agent_version || (p.id === "nodepulse-media" ? "0.3.0" : null);
+  const listing = pluginListings?.get(p.id);
+  const floor = listing && listing.version !== p.version ? null : local;
+  return pluginAgentAtLeast(listing?.min_agent_version,floor || "0.0.0") ? listing.min_agent_version : floor;
+}
 const serviceSymbols = { netflix:"netflix", disneyplus:"disney", youtube_premium:"youtube",
   prime_video:"primevideo", hbo_max:"hbo", spotify:"spotify", tiktok:"tiktok", chatgpt:"openai",
   claude:"claude", gemini:"googlegemini" };
@@ -58,6 +79,12 @@ function pluginServiceLogo(id, size = 18) {
   if (!symbol) return pluginIcon("globe",size);
   return `<span class="service-logo ${symbol}" aria-hidden="true" style="width:${size}px;height:${size}px">${symbol === "disney"
     ? "<b>D+</b>" : `<svg viewBox="0 0 24 24"><use href="/vendor/panel-icons.svg#s-${symbol}"/></svg>`}</span>`;
+}
+
+// Keep signed plugin descriptors intact when presenting the former publisher name.
+function pluginAuthor(p) {
+  const author = p.metadata?.author;
+  return author === "NodePulse" ? "FeatherProbe" : author;
 }
 
 function installedPlugins(server) {
@@ -78,16 +105,21 @@ function pluginInfo(node, manifest) {
   const unsupported = !supportedPlugins?.has(manifest.id) || (manifest.standard_version != null && !generic) ||
     (generic && (!/^[a-f0-9]{64}$/.test(manifest.descriptor_sha256) || !manifest.metadata ||
       !manifest.permissions.every(p => ["system.read","network.https","network.icmp"].includes(p))));
-  const needsUpgrade = !!(hello && !waiting && (!supported || (generic &&
+  const agentUnsupported = !!(hello && !waiting && (!supported || (generic &&
     (!hello.capabilities.includes("plugin_generic_v1") ||
      !pluginAgentAtLeast(hello.agent_version,manifest.metadata?.min_agent_version)))));
   const validArch = ["x86_64","aarch64"].includes(hello?.arch);
   const badArch = generic && reported && !validArch;
   const mismatch = !!(generic && entry && (!/^[a-f0-9]{64}$/.test(entry.descriptor_sha256) ||
     (entry.version === manifest.version && entry.descriptor_sha256 !== manifest.descriptor_sha256)));
-  const compatible = !unsupported && !needsUpgrade && !badArch && !mismatch;
+  const compatible = !unsupported && !agentUnsupported && !badArch && !mismatch;
   const current = compatible && entry?.version === manifest.version &&
     !entry.update_available && entry.schema_version === manifest.schema_version;
+  // Store restrictions gate downloads only. Previously installed plugins
+  // keep the same runtime, management and removal checks after delisting.
+  const listed = pluginListed(manifest);
+  const minimum = pluginListings && listed && (!entry || entry.update_available) && pluginMinimum(manifest);
+  const needsUpgrade = agentUnsupported || !!(hello && !waiting && minimum && !pluginAgentAtLeast(hello.agent_version,minimum));
   let label;
   if (unsupported) label = "暂未适配";
   else if (!node) label = "暂无节点";
@@ -111,12 +143,22 @@ function pluginInfo(node, manifest) {
   const managed = generic ? authorized : canManage;
   let action = null;
   const artifact = manifest.artifacts?.["linux-" + hello?.arch];
-  if (authorized && validArch && /^[0-9a-f]{128}$/.test(artifact?.signature)) {
+  if (listed && !needsUpgrade && authorized && validArch && /^[0-9a-f]{128}$/.test(artifact?.signature)) {
     if (!entry) action = "install";
     else if (entry.update_available && entry.version !== manifest.version) action = "update";
   }
   return { unsupported, needsUpgrade, badArch, mismatch, current, label, display, ready, entry, time,
     managed, authorized, action, reported, waiting:waiting || (supported && !reported && !needsUpgrade) };
+}
+
+// The store, node menu and runner present the same inventory state.
+function pluginStateTone(info) {
+  if (info.unsupported) return "neutral";
+  if (info.needsUpgrade || info.badArch || info.mismatch) return "warning";
+  if (info.ready) return "success";
+  if (info.entry?.update_available) return "info";
+  if (info.entry?.version && !info.current) return "warning";
+  return "neutral";
 }
 
 const managedMarker = "/usr/local/libexec/nodepulse/.media-managed";
@@ -395,7 +437,7 @@ function showPluginMenu(button, id, pid) {
   el.setAttribute("role","group");
   el.setAttribute("aria-label","管理 " + pluginName(plugin));
   el.innerHTML = `<div class="np-menu-top"><b>${esc(pluginName(plugin))}</b>${info.entry?.version ? "v"+esc(info.entry.version) : ""}
-      <span class="${info.ready?"ready":""}">${esc(info.display.replace("已安装 · ",""))}</span></div>
+      <span data-pill="${node.online ? pluginStateTone(info) : "neutral"}">${esc(info.display.replace("已安装 · ",""))}</span></div>
       <p>${esc(node.name)}${info.time ? " · " + fmtDateTime(info.time) + " 上报" : ""}</p><hr>`;
   const add = (icon, text, callback, manages = false, danger = false) => {
     const b = document.createElement("button");

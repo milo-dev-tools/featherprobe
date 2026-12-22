@@ -3,38 +3,37 @@
   "manifest": {
     "manifest_version": 1,
     "id": "nodepulse-load",
-    "name": "系统负载快照",
-    "version": "0.1.0",
+    "name": "系统性能诊断",
+    "version": "0.2.0",
     "schema_version": 1,
     "category": "system",
     "permissions": ["system.read"],
     "parameters": {
-      "windows": {"type": "enum_list", "choices": ["1", "5", "15"], "default": ["1", "5", "15"]}
+      "seconds": {"type": "integer", "minimum": 1, "maximum": 2, "default": 1},
+      "processes": {"type": "enum", "choices": ["top", "summary"], "default": "top"}
     },
     "limits": {"timeout_sec": 5, "stdout_bytes": 4096, "stderr_bytes": 1024, "memory_mib": 16, "min_interval_sec": 60},
     "cache_ttl_sec": 15
   },
   "metadata": {
     "author": "NodePulse",
-    "description": "读取 Linux 系统在不同时间窗口的平均负载，数值越大表示等待或执行中的任务越多。",
+    "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，分析可能的瓶颈。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
     "icon": "activity",
     "min_agent_version": "0.5.0"
   },
   "report": {
-    "row_key": ["window_min"],
-    "min_rows": 1,
-    "max_rows": 3,
-    "coverage": {"parameter": "windows", "field": "window_min"},
+    "row_key": ["kind", "rank"],
+    "min_rows": 22,
+    "max_rows": 42,
     "fields": {
-      "window_min": {"type": "integer", "label": "统计窗口", "minimum": 1, "maximum": 15, "unit": "min"},
-      "load": {"type": "number", "label": "平均负载", "minimum": 0, "maximum": 1000000, "nullable": true},
-      "status": {"type": "enum", "label": "读取状态", "choices": ["ok", "unavailable"]}
+      "kind": {"type": "enum", "label": "指标", "choices": ["cores", "load1", "load5", "load15", "cpu_busy", "iowait", "steal", "mem_total_mib", "mem_available_mib", "swap_total_mib", "swap_free_mib", "read_mib_s", "write_mib_s", "swap_in_mib_s", "swap_out_mib_s", "cpu_psi", "io_psi", "mem_psi", "running", "blocked", "visible", "truncated", "cpu_top", "rss_top"]},
+      "rank": {"type": "integer", "label": "排名", "minimum": 0, "maximum": 10},
+      "pid": {"type": "integer", "label": "PID", "minimum": 1, "maximum": 2147483647, "nullable": true},
+      "name": {"type": "string", "label": "进程名", "max_length": 32, "nullable": true},
+      "value": {"type": "number", "label": "测量值", "minimum": 0, "maximum": 1000000000000, "nullable": true}
     }
   },
   "views": [
-    {"type": "table", "columns": ["window_min", "load", "status"]},
-    {"type": "metric", "field": "load"},
-    {"type": "status", "field": "status", "positive": ["ok"], "negative": ["unavailable"]},
-    {"type": "chart", "style": "bar", "x": "window_min", "y": "load"}
+    {"type": "table", "columns": ["kind", "rank", "pid", "name", "value"]}
   ]
 }

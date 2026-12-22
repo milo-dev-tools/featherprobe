@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "draft.schema.json",
-  "title": "NodePulse v1.1 本地开发草稿，禁止用于上架",
+  "title": "FeatherProbe v1.1 本地开发草稿，禁止用于上架",
   "type": "object",
   "additionalProperties": false,
   "required": ["standard_version", "manifest", "metadata", "report", "views"],

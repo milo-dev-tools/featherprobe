@@ -1,10 +1,11 @@
 import lock from "./release-lock.json" with { type:"json" };
+import { LEGACY_REPO, REPO } from "./plugin-release.js";
 
 const { version, installer_sha256: digest } = lock.agent;
-if (lock.repository!=="milo-dev-tools/nodepulse" || !/^\d+\.\d+\.\d+$/.test(version) ||
+if (![REPO,LEGACY_REPO].includes(lock.repository) || !/^\d+\.\d+\.\d+$/.test(version) ||
     !/^[a-f0-9]{64}$/.test(digest)) throw Error("Invalid Agent release");
 const tag = "nodepulse-agent-v" + version;
-const root = "https://github.com/" + lock.repository + "/releases/";
+const root = "https://github.com/" + REPO + "/releases/";
 
 // Do not pipe an unchecked response into a privileged shell. The node's
 // enrollment arguments go only to the verified local installer.

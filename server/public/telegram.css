@@ -32,12 +32,12 @@
 #login-methods{display:flex;background:var(--tint);border-radius:12px;padding:4px;gap:4px;margin-bottom:24px}
 #login-methods button{
   display:flex;align-items:center;justify-content:center;gap:7px;flex:1;white-space:nowrap;padding:0 5px;min-width:0;
-  border:0;background:transparent;border-radius:9px;font-size:14px;font-weight:550;min-height:40px;color:var(--sub)
+  border:0;background:var(--pill-idle-bg);border-radius:9px;font-size:14px;font-weight:550;min-height:40px;color:var(--pill-idle-fg)
 }
-#login-methods button[aria-selected=true]{background:var(--surface);box-shadow:0 1px 5px #1925461a;color:var(--link)}
-#login-methods button:disabled{color:var(--dim);font-weight:400}
+#login-methods button[aria-selected=true]{background:var(--pill-selected-bg);box-shadow:0 1px 5px #1925461a;color:var(--pill-selected-fg)}
+#login-methods button:disabled{color:var(--pill-neutral-fg);background:var(--pill-neutral-bg);font-weight:400}
 #login-methods #login-method-telegram:disabled{font-size:13px;gap:4px}
-#login-methods button:enabled:hover{color:var(--link)}
+#login-methods button[aria-selected=false]:enabled:hover{color:var(--pill-accent-fg);background:var(--pill-accent-bg)}
 #login-form{padding:0;width:100%}
 #login-form label{margin:12px 0 8px;font-size:14px}
 #login-form #login-password{margin:0;padding-right:48px}
@@ -112,10 +112,10 @@
 :is(#settings-modal,#drawer,#add-modal) .report-picker input[type=radio]{
   position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;padding:0;opacity:0;cursor:pointer
 }
-.report-picker span{display:flex;align-items:center;justify-content:center;min-height:34px;border-radius:8px;color:var(--sub);white-space:nowrap}
-.report-picker input:checked+span{background:var(--surface);color:var(--link);box-shadow:0 1px 4px #18294b16}
+.report-picker span{display:flex;align-items:center;justify-content:center;min-height:34px;border-radius:8px;color:var(--pill-idle-fg);background:var(--pill-idle-bg);white-space:nowrap}
+.report-picker input:checked+span{background:var(--pill-selected-bg);color:var(--pill-selected-fg);box-shadow:0 1px 4px #18294b16}
 .report-picker input:focus-visible+span{outline:2px solid var(--accent);outline-offset:1px}
-.report-picker input:enabled:hover+span{color:var(--link)}
+.report-picker input:enabled:not(:checked):hover+span{color:var(--pill-accent-fg);background:var(--pill-accent-bg)}
 #add-report-title{font-size:13px;color:var(--muted);margin:12px 0 6px}
 #add-report-info,#d-report-status{margin:6px 0 10px;line-height:1.6}
 #d-report-status.is-on{color:var(--green)}
@@ -142,11 +142,11 @@
 .tg-plane svg{width:26px;height:26px}
 .tg-bot strong{font-size:16px;overflow-wrap:anywhere}
 #tg-bot-description{margin:4px 0 0}
-.pref-badge{margin-left:auto;white-space:nowrap;padding:5px 10px;background:var(--tint);color:var(--sub);font-size:12px;border-radius:7px}
-.pref-badge.is-on{background:var(--green-bg);color:var(--green)}
+.pref-badge{margin-left:auto;white-space:nowrap;padding:5px 10px;background:var(--pill-neutral-bg);color:var(--pill-neutral-fg);font-size:12px;border-radius:7px}
+.pref-badge.is-on{background:var(--pill-success-bg);color:var(--pill-success-fg)}
 .pref-flag{display:inline-flex;align-items:center;font-size:12px;font-weight:500;color:var(--dim);white-space:nowrap}
 .pref-flag:not(:empty)::before{content:"";margin-right:5px;display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--weak)}
-.pref-flag.is-on{color:var(--green)}
+.pref-flag.is-on{color:var(--pill-success-fg)}
 .pref-flag.is-on::before{background:currentColor}
 .pref-row{padding:26px 0;display:grid;align-items:center;grid-template-columns:auto minmax(0,1fr) auto;gap:14px;border-bottom:1px solid var(--edge)}
 .pref-icon{width:38px;height:38px;background:var(--light);border:1px solid var(--line);border-radius:11px;color:var(--sub);justify-content:center}
@@ -239,7 +239,9 @@
 .usage-tools h2{font-size:21px;margin-right:auto;letter-spacing:-.025em}
 .usage-tools [role=group]{padding:3px;gap:2px;background:var(--tint);border-radius:10px}
 .usage-tools button{border:0;border-radius:8px;color:var(--sub);background:none;min-height:31px;padding:0 14px;font-size:13px}
-.usage-tools button[aria-pressed=true]{color:var(--link);font-weight:600;background:var(--surface);box-shadow:0 1px 3px #1622401c}
+.usage-tools button[aria-pressed=false]{color:var(--pill-idle-fg);background:var(--pill-idle-bg)}
+.usage-tools button[aria-pressed=false]:hover{color:var(--pill-accent-fg);background:var(--pill-accent-bg)}
+.usage-tools button[aria-pressed=true]{color:var(--pill-selected-fg);font-weight:600;background:var(--pill-selected-bg);box-shadow:0 1px 3px #1622401c}
 #usage-refresh{display:grid;place-items:center;color:var(--sub);padding:0;width:36px;height:36px}
 #usage-refresh:hover{color:var(--link);background:var(--light)}
 #usage-refresh:disabled{opacity:.45}

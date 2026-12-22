@@ -1,4 +1,4 @@
-# NodePulse Media 0.1.0
+# FeatherProbe Media 0.1.0
 
 按需运行的独立 Rust 命令行插件。一次执行完成所选检测，标准输出为一行 JSON，随后进程退出。无需 root、curl、Python、Node.js 或额外的 TLS 动态库。不会启动后台服务，不改写 Agent 配置。
 
@@ -8,7 +8,7 @@
 
 ## 直接运行
 
-从 [Media 0.1.0 发布页](https://github.com/milo-dev-tools/nodepulse/releases/tag/nodepulse-media-v0.1.0) 下载对应的 Linux 程序和 `SHA256SUMS` 到同一目录。执行下面的命令验证文件并启动检测。校验和只检查文件一致性，请从可信渠道取得程序和校验文件。
+Linux 上将 dist 中对应架构的文件与 SHA256SUMS 复制到同一目录。执行下面的命令验证文件并启动检测。校验和只检查文件一致性，请从可信渠道取得程序和校验文件。
 
 ```sh
 case "$(uname -m)" in
@@ -23,7 +23,7 @@ chmod +x "./$bin"
 
 旧版 Media 0.1.0 也可离线接入 Agent，须与 Agent 内置摘要一致。查看[本地管理](../../docs/plugin-store.md#media-本地管理)了解固定目录安装、启用和停用方式。已有程序请使用商店更新。
 
-在 Mac 的 `plugins/media/` 目录可执行 `cargo run --release --locked -- --pretty`，结果代表 Mac 自身的网络出口。
+Apple Silicon Mac 本地试跑可执行 `./dist/nodepulse-media-macos-aarch64 --pretty`，结果代表 Mac 自身的网络出口。
 
 ## 命令与参数
 
@@ -94,7 +94,7 @@ Linux 静态发布可使用 x86_64-unknown-linux-musl 或 aarch64-unknown-linux-
 
 新版本由持有发布私钥的维护者完成以下步骤。
 
-1. 更新插件版本与 `plugins/media/manifest.json`，构建 Linux x86_64 和 aarch64 程序。将每份程序按 `nodepulse-media-linux-<架构>` 命名，同步到 `plugins/media/dist/` 和 `server/public/plugins/media/`。更新清单内对应的 `bytes` 和 `sha256`。打包工具会生成 `SHA256SUMS`。
+1. 更新插件版本与 `plugins/media/manifest.json`，构建 Linux x86_64 和 aarch64 程序。将每份程序按 `nodepulse-media-linux-<架构>` 命名，同步到 `plugins/media/dist/` 和 `server/public/plugins/media/`。更新 `dist/SHA256SUMS` 及清单内对应的 `bytes` 和 `sha256`。
 2. 在发布者本地执行下面的命令。`--sign` 核对两份程序、大小与摘要，按平台写入清单签名。`--verify` 独立复核。签名覆盖插件 ID、版本、报告协议版本、平台、字节数和摘要，编码见[插件标准](../../docs/plugin-standard.md#发布包与签名)。
 
    ```sh

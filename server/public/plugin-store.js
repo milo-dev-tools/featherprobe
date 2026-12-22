@@ -1,7 +1,7 @@
 "use strict";
 
 const pluginServersPerPage = 8;
-const githubReleases = "https://github.com/milo-dev-tools/nodepulse/releases";
+const githubReleases = "https://github.com/milo-dev-tools/featherprobe/releases";
 function pluginReleaseTag(plugin) {
   if (!/^nodepulse-[a-z][a-z0-9-]*$/.test(plugin.id) || !/^\d+\.\d+\.\d+$/.test(plugin.version)) return null;
   return plugin.id + "-v" + plugin.version;
@@ -36,14 +36,23 @@ function pluginServerPage(servers,product,{query = "",group = "",filter = "all",
 // particular server; it never adds an unlisted product or supplies an action.
 const pluginStore = (() => {
   const panel = () => $("plugins-panel");
-  const categories = { all:"全部", network:"网络检测", system:"系统工具", benchmark:"性能测试" };
+  const categories = { all:"全部", network:"网络检测", system:"系统工具", media:"流媒体", tools:"实用工具", benchmark:"性能测试" };
   const statuses = { all:"全部状态", online:"在线", available:"可安装", installed:"已安装", missing:"未安装", off:"已停用", old:"可更新", down:"离线" };
   const platforms = { "linux-x86_64":"x86_64", "linux-aarch64":"ARM64" };
   const linux = p => Object.keys(platforms).filter(k => p.artifacts[k]);
   const signed = p => linux(p).length && linux(p).every(k => /^[0-9a-f]{128}$/.test(p.artifacts[k].signature));
-  const intro = p => p.id === "nodepulse-media" && p.parameters.services?.choices
+  const listing = p => pluginListings?.get(p.id);
+  const displayName = p => listing(p)?.name || pluginName(p);
+  const displayVersion = p => listing(p)?.version || p.version;
+  const type = p => {
+    const key = listing(p)?.category || p.category;
+    return Object.hasOwn(categories,key) && key !== "all" ? key : "tools";
+  };
+  const intro = p => listing(p)?.description || (p.id === "nodepulse-media" && p.parameters?.services?.choices
     ? `检测 ${p.parameters.services.choices.length} 个流媒体与 AI 服务的可达性及地区提示。`
-    : p.metadata?.description || p.name;
+    : p.metadata?.description || p.name);
+  const minimum = p => pluginMinimum(p) ? `<span>Agent ≥ v${esc(pluginMinimum(p))}</span>` : "";
+  const available = p => pluginListed(p) && !pluginInfo(null,p).unsupported;
   const icon = (name, size = 16) => pluginIcon(name, size);
   const button = (action, text, cls = "", attrs = "") =>
     `<button type="button" class="ps-button ${cls}" data-ps="${action}" ${attrs}>${text}</button>`;
@@ -65,9 +74,17 @@ const pluginStore = (() => {
 
   function close() {
     generation++;
+    panel().inert = false;
     products = product = target = dialogServer = signature = null;
     $("ps-dialog")?.close();
     panel().replaceChildren();
+  }
+
+  function readProducts(entries) {
+    // Unknown IDs are display-only placeholders. Never turn project metadata
+    // into a manifest or use it to provide parameters or download URLs.
+    products = pluginListings ? [...pluginListings.keys()].map(id => pluginDirectory.get(id) || {id}) : entries;
+    if (category !== "all" && !products.some(p => type(p) === category)) category = "all";
   }
 
   async function open() {
@@ -81,9 +98,9 @@ const pluginStore = (() => {
     try {
       const entries = await pluginCatalog();
       if (generation !== key) return;
-      products = entries;
+      readProducts(entries);
       target = initial?.serverId;
-      product = products.find(p => p.id === initial?.pluginId);
+      product = products.find(p => p.id === initial?.pluginId && available(p));
       page();
       if (initial?.help && product && state.servers.has(target)) nodeHelp(state.servers.get(target));
     } catch {
@@ -94,10 +111,34 @@ const pluginStore = (() => {
     }
   }
 
+  async function refresh(btn) {
+    const key = generation;
+    panel().inert = true;
+    btn.disabled = true;
+    btn.textContent = "刷新中…";
+    try {
+      const entries = await pluginCatalog(true);
+      if (generation !== key) return;
+      readProducts(entries);
+      page();
+      if (pluginListingStatus === "ok") toast("插件目录已刷新");
+    } catch {
+      if (generation !== key) return;
+      btn.innerHTML = icon("refresh-cw")+"刷新目录";
+      btn.disabled = false;
+      toast("刷新失败，已保留当前目录");
+    } finally {
+      if (generation === key) {
+        panel().inert = false;
+        panel().querySelector("[data-ps=refresh]")?.focus({preventScroll:true});
+      }
+    }
+  }
+
   function page() {
     signature = dialogServer = null;
     const node = state.servers.get(target);
-    if (product) setWorkspaceTrail("插件商店",pluginName(product),toCatalog);
+    if (product) setWorkspaceTrail("插件商店",displayName(product),toCatalog);
     else setWorkspaceTrail("工作空间","插件商店");
     panel().innerHTML = (product ? detailPage() : catalogPage(node)) +
       `<dialog id="ps-dialog" aria-labelledby="ps-dialog-title"></dialog>`;
@@ -119,12 +160,17 @@ const pluginStore = (() => {
   }
 
   function catalogPage(node) {
+    const notice = pluginListingStatus === "stale" ? "同步暂时失败，正在使用上次验证的目录。"
+      : pluginListingStatus === "failed" ? "项目目录暂不可用，正在使用面板内置目录。" : "";
     return `<header class="ps-heading"><h1>插件商店</h1>
-        <div class="ps-heading-actions">${!node ? '<div id="ps-destination"></div>' : ""}${guide()}</div></header>
+        <div class="ps-heading-actions">${!node ? '<div id="ps-destination"></div>' : ""}
+          ${pluginListingStatus ? button("refresh",icon("refresh-cw")+"刷新目录","ps-border") : ""}${guide()}</div></header>
+      ${notice ? `<p role="status" class="ps-catalog-notice">${icon("info")}${notice}</p>` : ""}
       ${node ? '<section id="ps-destination" class="ps-target-note" aria-label="目标服务器"></section>' : ""}
       <div class="ps-catalog-tools">
         <div class="ps-categories" role="group" aria-label="插件分类">${Object.entries(categories).map(([key, label]) => {
-          const count = products.filter(p => key === "all" || p.category === key).length;
+          const count = products.filter(p => key === "all" || type(p) === key).length;
+          if (!count && key !== "all") return "";
           return button("category", label+`<small>${count}</small>`, "",
             `data-category="${key}" aria-pressed="${category === key}"`);
         }).join("")}</div>${search("插件", query)}
@@ -134,32 +180,46 @@ const pluginStore = (() => {
 
   function renderCards() {
     const q = query.trim().toLowerCase();
-    const visible = products.filter(p => (category === "all" || p.category === category)
-      && [pluginName(p),p.name,p.id,categories[p.category],p.metadata?.author,intro(p)].join(" ").toLowerCase().includes(q));
+    const visible = products.filter(p => (category === "all" || type(p) === category)
+      && [displayName(p),p.name,p.id,categories[type(p)],pluginAuthor(p),p.metadata?.author,intro(p)].join(" ").toLowerCase().includes(q));
     const node = state.servers.get(target);
     const servers = node ? [] : [...state.servers.values()].filter(s => s.online);
     const list = $("ps-list");
-    list.className = products.length === 1 ? "ps-single" : "ps-grid";
+    const single = products.length === 1 && available(products[0]);
+    list.className = single ? "ps-single" : "ps-grid";
     if (!visible.length) {
       list.innerHTML = `<div class="ps-empty">${icon("package-open", 36)}
         ${!products.length ? "暂时没有上架的插件" : "没有匹配的插件" + button("reset", "查看全部", "ps-link")}</div>`;
       return;
     }
     list.innerHTML = visible.map(p => {
+      const banner = single ? "" : `<div class="ps-banner" data-category="${esc(type(p))}" data-plugin="${esc(p.id)}">
+          ${illustration(p)}<span>${esc(categories[type(p)])}</span>
+        </div>`;
+      if (!available(p)) {
+        return `<article class="ps-card ps-box">${banner}
+          <div class="ps-card-body">
+            ${title(p)}<p>${esc(intro(p))}</p>
+            <div class="ps-meta">${minimum(p)}<span>当前面板暂不支持此版本，请升级面板。</span></div>
+            <footer><span class="ps-badge" data-pill="neutral">待面板支持</span>
+              ${button("unavailable","暂不可安装","ps-border","disabled")}</footer>
+          </div>
+        </article>`;
+      }
       const infos = servers.map(s => pluginInfo(s,p));
       const installed = infos.filter(i => i.entry).length;
       const updates = infos.filter(i => i.entry?.update_available && !i.needsUpgrade && !i.mismatch && !i.badArch).length;
       const meta = `<div class="ps-meta">
         <span>${icon("shield-check")}${esc(pluginPermissionText(p))}</span>
         <span>${icon("cpu")}${esc(linux(p).map(k => platforms[k]).join(" / ") || "暂无 Linux 包")}</span>
+        ${minimum(p)}
       </div>`;
-      const details = button("detail", "查看详情"+icon("chevron-right"), products.length === 1 ? "ps-primary" : "ps-link",
-        `data-id="${esc(p.id)}" aria-label="查看 ${esc(pluginName(p))} 详情"`);
+      const details = button("detail", "查看详情"+icon("chevron-right"), single ? "ps-primary" : "ps-link",
+        `data-id="${esc(p.id)}" aria-label="查看 ${esc(displayName(p))} 详情"`);
       const count = node ? statusBadge(node,pluginInfo(node,p),pluginChange(node.id,p.id)) :
-        pluginInfo(null,p).unsupported ? '<span class="ps-badge">暂未适配</span>'
-        : updates ? `<span class="ps-badge ps-amber">${icon("arrow-up",14)}${updates} 台可更新</span>`
+        updates ? `<span class="ps-badge" data-pill="info">${icon("arrow-up",14)}${updates} 台可更新</span>`
         : `<span class="ps-count">${icon("server")} 在线节点已安装 <strong>${installed}</strong> / ${servers.length}</span>`;
-      if (products.length === 1) {
+      if (single) {
         return `<article class="ps-box ps-card">
           <div class="ps-hero">
             ${illustration(p)}
@@ -168,7 +228,7 @@ const pluginStore = (() => {
             </div>
           </div>
           <div class="ps-facts">
-            <span>${icon("puzzle",20)}<span>插件分类<b>${esc(categories[p.category] || p.category)}</b></span></span>
+            <span>${icon("puzzle",20)}<span>插件分类<b>${esc(categories[type(p)])}</b></span></span>
             <span>${icon("hard-drive",20)}<span>内存预算<b>${esc(p.limits.memory_mib)} MiB</b></span></span>
             <span>${icon("clock-3",20)}<span>最短运行间隔<b>${esc(p.limits.min_interval_sec)} 秒</b></span></span>
             <span>${icon("shield-check",20)}<span>发布校验<b>${signed(p) ? "签名 + SHA-256" : "SHA-256"}</b></span></span>
@@ -176,9 +236,7 @@ const pluginStore = (() => {
         </article>`;
       }
       return `<article class="ps-card ps-box">
-        <div class="ps-banner" data-category="${esc(p.category)}" data-plugin="${esc(p.id)}">
-          ${illustration(p)}<span>${esc(categories[p.category] || p.category)}</span>
-        </div>
+        ${banner}
         <div class="ps-card-body">
           ${title(p)}
           <p>${esc(intro(p))}</p>
@@ -190,16 +248,17 @@ const pluginStore = (() => {
   }
 
   function title(p) {
-    return `<div class="ps-title"><h2>${esc(pluginName(p))}</h2>
-      ${signed(p) ? `<span class="ps-signed" title="发布包包含签名" aria-label="发布包包含签名">${icon("shield-check",19)}</span>` : ""}
-      <span class="ps-version">v${esc(p.version)}</span></div>`;
+    return `<div class="ps-title"><h2>${esc(displayName(p))}</h2>
+      ${available(p) && signed(p) ? `<span class="ps-signed" title="发布包包含签名" aria-label="发布包包含签名">${icon("shield-check",19)}</span>` : ""}
+      <span class="ps-version">v${esc(displayVersion(p))}</span>
+      ${listing(p)?.featured === true ? '<span class="ps-featured">推荐</span>' : ""}</div>`;
   }
 
   function detailPage() {
     return `<header class="ps-heading">
       ${button("back",icon("arrow-left",18)+"返回商店","ps-back")}${pluginInfo(null,product).unsupported ? "" : guide()}
       </header>
-      <section class="ps-hero" data-category="${esc(product.category)}">
+      <section class="ps-hero" data-category="${esc(type(product))}">
         ${illustration(product)}
         <div class="ps-copy">
           ${title(product)}
@@ -207,7 +266,7 @@ const pluginStore = (() => {
           <div class="ps-meta">
             <span>${icon("shield-check")}${signed(product) ? "发布签名" : "SHA-256"}</span>
             <span>${icon("cpu")}${esc(linux(product).map(k => platforms[k]).join(" / ") || "暂无 Linux 包")}</span>
-            ${product.metadata ? `<span>Agent ≥ v${esc(product.metadata.min_agent_version)}</span>` : ""}
+            ${minimum(product)}
             ${button("about","插件详情"+icon("chevron-right",14),"ps-link")}
           </div>
         </div>
@@ -389,16 +448,13 @@ const pluginStore = (() => {
   }
 
   function statusBadge(n, info, task) {
-    const badge = (text, tone = "", glyph) => `<span class="ps-badge ${tone}">${glyph ? icon(glyph,14) : ""}${esc(text)}</span>`;
+    const badge = (text, tone = "neutral", glyph) => `<span class="ps-badge" data-pill="${tone}">${glyph ? icon(glyph,14) : ""}${esc(text)}</span>`;
     if (info.unsupported) return badge("暂未适配");
     if (!n.online) return badge(info.entry ? "上次已安装" : info.reported ? "上次未安装" : "暂无上报");
-    if (task?.pending) return badge("正在"+mediaVerbs[task.action],"ps-purple");
-    if (info.needsUpgrade || info.badArch || info.mismatch) return badge(info.label,"ps-amber");
-    if (info.ready) return badge("已启用","ps-green","circle-check");
-    if (info.entry?.update_available) return badge("可更新","ps-amber","arrow-up");
-    if (info.current) return badge("已停用","ps-amber","circle-pause");
-    if (info.entry) return badge(info.entry.version ? "版本不兼容" : "版本未知","ps-amber");
-    return badge(info.label);
+    if (task?.pending) return badge("正在"+mediaVerbs[task.action],"info");
+    const tone = pluginStateTone(info);
+    const glyph = info.ready ? "circle-check" : tone === "info" ? "arrow-up" : info.current ? "circle-pause" : "";
+    return badge(info.label.replace("已安装 · ",""),tone,glyph);
   }
 
   function canOpenRunner(info) {
@@ -439,6 +495,7 @@ const pluginStore = (() => {
     const action = btn.dataset.ps;
     const node = state.servers.get(btn.closest("[data-install-node]")?.dataset.installNode);
     switch (action) {
+      case "refresh": await refresh(btn); break;
       case "category":
         category = btn.dataset.category;
         panel().querySelectorAll("[data-category][data-ps]").forEach(b => b.setAttribute("aria-pressed",b === btn));
@@ -474,7 +531,8 @@ const pluginStore = (() => {
       case "reset": category = "all"; query = ""; page(); break;
       case "back": toCatalog(); break;
       case "detail":
-        product = products.find(p => p.id === btn.dataset.id);
+        product = products.find(p => p.id === btn.dataset.id && available(p));
+        if (!product) return;
         page();
         panel().querySelector("[data-ps=back]").focus({preventScroll:true});
         window.scrollTo(0,0);
@@ -514,8 +572,8 @@ const pluginStore = (() => {
   function upgradeInstructions() {
     const command = state.agentRelease?.authorize;
     if (!command) return "<p>正在等待已核验的 Agent 发布信息，请刷新面板后重试。</p>";
-    const version = product?.metadata?.min_agent_version;
-    const required = version ? `此插件需要 Agent v${esc(version)} 或更高版本，并支持通用插件。`
+    const version = product && pluginMinimum(product);
+    const required = version ? `此插件需要 Agent v${esc(version)} 或更高版本${product.metadata ? "，并支持通用插件" : ""}。`
       : "Media 至少需要 Agent v0.3.0。通用插件请核对商店详情中的最低版本及节点能力。";
     return `<p>${required} 一键安装要求 Agent 以 root 身份连接 WSS 面板并获得本机授权。</p>
       <p>通过 GitHub Releases 下载并校验安装脚本和 Agent。适用于通过脚本安装的节点。先结束终端会话和检测任务，再到目标 VPS 执行。连接配置会保留，Agent 将重启。</p>
@@ -533,9 +591,10 @@ const pluginStore = (() => {
   function about() {
     const p = product;
     const row = (k,v) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
-    dialog(pluginName(p)+" · v"+p.version,`<p>${esc(p.metadata?.description || p.name)}</p><dl>
-      ${p.metadata ? row("作者",p.metadata.author) + row("接入标准","v"+p.standard_version) +
-        row("最低 Agent 版本","v"+p.metadata.min_agent_version) : ""}
+    dialog(displayName(p)+" · v"+p.version,`<p>${esc(p.metadata?.description || p.name)}</p><dl>
+      ${displayName(p) !== pluginName(p) ? row("原始名称",pluginName(p)) : ""}
+      ${p.metadata ? row("作者",pluginAuthor(p)) + row("接入标准","v"+p.standard_version) : ""}
+      ${pluginMinimum(p) ? row("最低 Agent 版本","v"+pluginMinimum(p)) : ""}
       ${signed(p) && pluginReleaseTag(p) ? `<dt>发布来源</dt><dd><a href="${githubReleases}/tag/${pluginReleaseTag(p)}" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a></dd>` : ""}
       ${row("权限",pluginPermissionText(p))}
       ${linux(p).map(k => row("Linux "+platforms[k],fmtBytes(p.artifacts[k].bytes))).join("")}
@@ -550,6 +609,7 @@ const pluginStore = (() => {
   }
 
   function nodeHelp(n) {
+    if (!product || !available(product)) return;
     const info = pluginInfo(n,product);
     const arch = n.hello?.arch;
     if (info.unsupported) return;
@@ -563,15 +623,15 @@ const pluginStore = (() => {
       infoOnly("此插件暂不支持该节点的架构。");
     } else if (info.entry && !info.needsUpgrade && !info.current && !info.entry.update_available) {
       infoOnly("此节点的插件版本不兼容，请核对本地文件与版本。面板不会覆盖未知文件或安装较低版本。");
-    } else if (info.authorized) {
+    } else if (info.authorized && !info.needsUpgrade) {
       infoOnly("此版本缺少可用于一键安装的签名发布包。");
     } else if (location.protocol !== "https:") {
-      infoOnly((product.metadata ? `此插件需要 Agent v${esc(product.metadata.min_agent_version)} 或更高版本，且节点须支持通用插件。` : "") +
+      infoOnly((pluginMinimum(product) ? `此插件需要 Agent v${esc(pluginMinimum(product))} 或更高版本。` : "") +
         "请通过 HTTPS 打开面板，获取升级和授权命令。");
     } else {
       dialog(n.name+" · 升级并授权",upgradeInstructions(),n);
       // The original local fallback is specific to the Media release layout.
-      if (product.id === "nodepulse-media" && info.reported && !info.entry && artifact &&
+      if (product.id === "nodepulse-media" && info.reported && !info.needsUpgrade && !info.entry && artifact &&
           ["x86_64","aarch64"].includes(arch) && /^[0-9a-f]{64}$/.test(artifact.sha256)) manualInstall(n,artifact);
     }
   }
@@ -612,8 +672,9 @@ const pluginStore = (() => {
   }
 
   function illustration(p) {
-    if (p.id !== "nodepulse-media") {
-      return `<div class="ps-orbit" aria-hidden="true"><i></i>${pluginLogo(p,72)}</div>`;
+    const symbol = listing(p)?.icon;
+    if (symbol !== "media" && (p.id !== "nodepulse-media" || genericIcons.has(symbol))) {
+      return `<div class="ps-orbit" aria-hidden="true"><i></i>${pluginLogo(p,72,symbol)}</div>`;
     }
     return `<div class="ps-art" aria-hidden="true">
     <svg viewBox="0 0 520 210" xmlns="http://www.w3.org/2000/svg">

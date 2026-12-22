@@ -23,7 +23,7 @@ export function auditCSV(category, events) {
   const date = new Date().toISOString().slice(0, 10);
   return new Response("\ufeff" + lines.join("\r\n") + "\r\n", { headers: {
     "Content-Type": "text/csv; charset=utf-8",
-    "Content-Disposition": 'attachment; filename="NodePulse-' + category + '-' + date + '.csv"',
+    "Content-Disposition": 'attachment; filename="FeatherProbe-' + category + '-' + date + '.csv"',
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
   } });

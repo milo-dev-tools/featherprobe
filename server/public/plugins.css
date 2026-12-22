@@ -22,16 +22,15 @@ span.np-gauge{background:linear-gradient(145deg,#ffbb64,#cd4917)}
 .np-add{color:var(--sub);background:var(--light);border:1px dashed var(--line);width:29px;height:29px;font-size:11px}
 .np-add:hover{color:var(--link);border-color:currentColor}
 .np-avatar:is(:hover,[aria-expanded=true]) .np-logo{outline:2px solid #958dfd;outline-offset:2px}
-.np-avatar i{position:absolute;width:11px;height:11px;border-radius:50%;border:2px solid var(--surface);bottom:1px;right:2px;background:var(--weak)}
-.np-avatar[data-mode=enabled] i{background:#18be81}
-.np-avatar[data-mode=disabled] i{background:#f6a530}
-.np-avatar[data-mode=update] i{background:#5088ff}
+.np-avatar i{position:absolute;width:11px;height:11px;border-radius:50%;border:2px solid var(--surface);bottom:1px;right:2px;background:var(--pill-neutral-fg)}
+.np-avatar[data-mode=enabled] i{background:var(--pill-success-fg)}
+.np-avatar[data-mode=offline] i{background:var(--pill-danger-fg)}
+.np-avatar[data-mode=update] i{background:var(--pill-info-fg)}
 .np-avatar[data-mode=offline] .np-logo{filter:grayscale(.8)}
 .np-menu{position:fixed;width:min(272px,calc(100vw - 32px));max-height:calc(100dvh - 20px);overflow:auto;overscroll-behavior:contain;z-index:38;background:var(--surface);border:1px solid var(--line);box-shadow:var(--pop-shadow);border-radius:14px;padding:12px 9px 8px;overflow-wrap:anywhere;font-size:13px}
 .np-menu-top{display:flex;align-items:center;gap:7px;color:var(--sub);font-size:12px;padding:4px 7px 0}
 .np-menu-top b{font-size:15px;color:var(--ink)}
-.np-menu-top span{margin-left:auto;font-weight:550;background:var(--tint);border-radius:6px;padding:4px 7px;text-align:center}
-.np-menu-top span.ready{background:var(--green-bg);color:var(--green)}
+.np-menu-top span{margin-left:auto;font-weight:550;border-radius:6px;padding:4px 7px;text-align:center}
 .np-menu p,.np-menu details{font-size:12px;color:var(--sub);margin:7px;line-height:1.6}
 .np-menu summary{cursor:pointer;color:var(--link)}
 .np-menu code{display:block;padding:8px;background:var(--light);border-radius:6px;overflow-wrap:anywhere}

@@ -21,12 +21,16 @@ new_sqlite_classes = ["Hub"]
 # Secrets are NOT set here. Set them with:
 #   npx wrangler secret put ADMIN_PASSWORD
 #   npx wrangler secret put SESSION_SECRET
+# New installation wizard: set SETUP_TOKEN instead of ADMIN_PASSWORD.
+# Use two distinct random secrets. See README.md before configuring a new site.
 # For local dev, copy .dev.vars.example to .dev.vars and fill in local values.
 
 # Only the test deployment uses this private bucket. The normal deployment and
 # local dev work without it. Bind a separate bucket for each environment.
 [env.test]
 name = "nodepulse-test"
+# The test panel and its console use the same workers.dev subdomain.
+compatibility_flags = ["global_fetch_strictly_public"]
 
 [[env.test.durable_objects.bindings]]
 name = "HUB"

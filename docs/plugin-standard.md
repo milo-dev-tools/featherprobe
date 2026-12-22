@@ -1,8 +1,8 @@
-# NodePulse 插件开发与接入标准 v1.1
+# FeatherProbe 插件开发与接入标准 v1.1
 
 **插件作者从这里开始**　复制 [Rust 模板](plugin-v1.1/template/README.md)，修改[开发草稿](plugin-v1.1/template/plugin.draft.json)和[报告样本](plugin-v1.1/template/report.example.json)，按第 1 节本地校验。商店负责安装与更新。服务器页按节点展示插件图标，提供启停、卸载、运行与报告入口。
 
-**已实现范围**　Agent 0.5.0 起支持通用执行器，可安装[系统负载快照](../plugins/load/README.md)和 [HTTPS 路由跟踪工具](../plugins/trace/README.md)。0.6.0 起支持非特权 ICMP。当前[回程线路检测 0.2.0](../plugins/backtrace/README.md) 要求 Agent 0.7.0 或更高版本，支持受限节点代测。Agent 0.8.0 起从 [GitHub Releases](https://github.com/milo-dev-tools/nodepulse/releases) 直接下载签名插件，旧节点通过原面板路径获取兼容转发的文件。0.3.0、0.4.0 节点仍可按既有协议安装 [Media](plugin-store.md)。使用现有权限和声明式视图的插件只需发布签名包和目录。
+**已实现范围**　Agent 0.5.0 起支持通用执行器，可安装[系统性能诊断 0.2.0](../plugins/load/README.md)和 [HTTPS 路由跟踪工具](../plugins/trace/README.md)。0.6.0 起支持非特权 ICMP。当前[回程线路检测 0.2.0](../plugins/backtrace/README.md) 要求 Agent 0.7.0 或更高版本，支持受限节点代测。Agent 0.8.0 起从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 直接下载签名插件，旧节点通过原面板路径获取兼容转发的文件。0.3.0、0.4.0 节点仍可按既有协议安装 [Media](plugin-store.md)。使用现有权限和声明式视图的插件只需发布签名包和目录。
 
 | 环节 | 通用执行器 | 边界 |
 |---|---|---|
@@ -32,11 +32,14 @@ cargo run --offline --quiet --locked --manifest-path "$p/template/Cargo.toml" --
   --json --windows 15,5 > "$work/report.json"
 "$py" "$p/check.py" --draft "$p/template/plugin.draft.json" \
   --params '{"windows":["15","5"]}' --report "$work/report.json"
-# 签名包测试使用通过 GitHub Releases 恢复的双架构文件
 "$py" -B -m unittest discover -s "$p"
 ```
 
-示例 `nodepulse-load` 只读取一次 Linux 的 `/proc/loadavg`。这里应按顺序返回 15、5 分钟两行。非 Linux 或读不到数据时，`load` 为 `null`，`status` 为 `unavailable`。调换、漏掉或重复任意一行都会导致校验失败。草稿校验不授予发布、安装或执行权限。
+上面的[教学模板](plugin-v1.1/template/plugin.draft.json)保留 `nodepulse-load` 0.1.0 的 `windows` 列表参数，用来演示单列行键和 `coverage` 校验。它只读取一次 Linux 的 `/proc/loadavg`。这里应按顺序返回 15、5 分钟两行。非 Linux 或读不到数据时，`load` 为 `null`，`status` 为 `unavailable`。调换、漏掉或重复任意一行都会导致校验失败。草稿校验不授予发布、安装或执行权限。
+
+商店中的[系统性能诊断 0.2.0](../plugins/load/plugin.draft.json) 沿用此 ID，已改用 `seconds`（整数 1 或 2，默认 1）和 `processes`（默认 `top`，可选 `summary`）。旧参数 `windows` 只适用于模板和历史版本。新版只需 `system.read`，最低 Agent 版本为 0.5.0。
+
+[新版报告](../plugins/load/report.example.json) 使用 `kind` 和 `rank` 作为复合行键。前 22 行固定为系统指标，`rank` 为 0，`pid` 和 `name` 均为 `null`。`top` 模式随后按占用量降序列出 `cpu_top` 和 `rss_top`，每组最多 10 行，排名从 1 开始。`summary` 跳过进程采集，不得附加排行，`visible` 和 `truncated` 两项也留空。Hub 在通用校验之后检查指标顺序、排名和每组 PID 的唯一性。
 
 ### 1.2 注册与上架
 
@@ -327,9 +330,10 @@ Media 成功报告最多缓存 24 小时。含 `unknown` 或 `network_error` 时
 **字段审核**
 
 - Hub 从 `plugin_runs` 读取报告，复查服务器、插件、版本、协议、描述摘要、参数和结果。浏览器只指定任务和分享选项，不能提交报告正文或替换视图。
-- 公开授权独立于 `views`。Media 采用固定公开列，未识别的原因码清空。通用插件按插件 ID、结果协议版本、列名全集及类型匹配[内置审核表](../server/src/report-shares.js)。系统负载、路由跟踪和回程线路检测已完成字段审核。
+- 公开授权独立于 `views`。Media 采用固定公开列，未识别的原因码清空。通用插件按插件 ID、结果协议版本、列名全集及类型匹配[内置审核表](../server/src/report-shares.js)。系统性能诊断、路由跟踪和回程线路检测已完成字段审核。
+- `nodepulse-load` 的两个版本共用 `schema_version: 1`，分享时还须区分插件版本。0.2.0 的公开快照只保留固定的 22 行指标，Hub 在写入前移除两组进程排行，包括 PID、名称和占用量。允许显示文本也不会公开这些行。登录后导出的原始 JSON 仍包含本次实际采集的排行。
 - 新插件或列集变更时，管理员须逐次核对字段。Hub 要求 `reviewed_fields` 与已验证的描述字段名集合完全一致。缺少确认、少列、多列或重复均拒绝。审核仅适用于本次分享，不能写入永久白名单。
-- 未授权显示文本时，Hub 在保存快照前将所有非空 `string` 值替换为「已隐藏」。已审核且经过格式验证的回程 AS 登记地两字母代码可展示。枚举、数值及布尔结果保留，首次接入应检查这些字段是否会暴露身份或内部信息。不要在结果或描述中放入密钥、路径、进程明细或原始错误。
+- 未授权显示文本时，Hub 在保存快照前将所有非空 `string` 值替换为「已隐藏」。已审核且经过格式验证的回程 AS 登记地两字母代码可展示。枚举、数值及布尔结果保留，首次接入应检查这些字段是否会暴露身份或内部信息。不要在公开结果或描述中放入密钥、路径、进程明细或原始错误。
 - 公开响应只保留展示所需的插件名称、ID、版本、通用结果定义和视图、审核后的结果行、时间及隐藏信息。排除节点元数据、任务号、执行参数值、连接、下载包、鉴权和审计数据。公开页将字段和值按纯文本处理。即使隐藏后的行键相同也按原顺序保留独立记录。
 
 **接口与生命周期**
@@ -372,7 +376,7 @@ Media 的插件 ID 为 `nodepulse-media`，报告版本为整数 `1`，平台为
 
 ### GitHub 下载约定
 
-- 由 Agent 0.8.0 及以上版本拼接固定路径 `https://github.com/milo-dev-tools/nodepulse/releases/download/<完整插件 ID>-v<版本>/<文件名>`。完整 ID 包含 `nodepulse-` 前缀，例如 `nodepulse-load-v0.1.0`。禁止使用 `latest`、浮动分支或面板下发的 URL。WSS 消息和签名格式保持不变。
+- Agent 0.8.1 起使用固定路径 `https://github.com/milo-dev-tools/featherprobe/releases/download/<完整插件 ID>-v<版本>/<文件名>`。完整 ID 包含 `nodepulse-` 前缀，例如 `nodepulse-load-v0.2.0`。禁止使用 `latest`、浮动分支或面板下发的 URL。WSS 消息和签名格式保持不变。0.8.0 使用原仓库地址，遇到额外重定向请按[仓库迁移说明](github-releases.md#仓库迁移)处理。
 - 使用 HTTPS，接受直接返回的 200，或者一次 301、302、303、307、308 跳转后返回 200。跳转只允许 `release-assets.githubusercontent.com` 或 `objects.githubusercontent.com`，拒绝用户信息、自定义端口、片段和多重跳转。请求不携带节点令牌、面板地址或 Cookie。下载失败不得降级到其他来源。
 - `server/public/plugins/` 和 `server/public/agent/` 供本地构建校验和历史记录使用。`.assetsignore` 排除二进制。旧版 Agent 仍请求面板的 `/plugins/<slug>/<version>/` 或 `/plugins/media/`，Worker 只转发已批准的固定文件，不能指定任意上游地址。
 
@@ -385,7 +389,7 @@ Media 的插件 ID 为 `nodepulse-media`，报告版本为整数 `1`，平台为
 以下为 Media v1 路径。
 
 1. Agent 使用构建时固定的公钥和本机架构验证签名，拒绝未知版本、错误架构、降级和超限文件。旧版 Media 0.1.0 可继续根据内置摘要识别。
-2. Agent 0.8.0 起按上方约定从 `nodepulse-media-v<版本>` 标签下载 `nodepulse-media-linux-<架构>`，边下载边验证长度与 SHA-256。校验失败时不能执行或替换程序。
+2. Agent 0.8.0 起直接从 `nodepulse-media-v<版本>` 标签下载 `nodepulse-media-linux-<架构>`，边下载边验证长度与 SHA-256。校验失败时不能执行或替换程序。
 3. 临时文件和目标文件在同一目录。提交前复查目录和旧文件状态，保存与摘要绑定的签名记录，再原子发布程序文件。首次安装禁止覆盖既有文件，更新保留启停状态。后续同协议更新仍需使用受信任发布公钥并满足本机参数约束。
 4. 卸载只清理 Media 程序、对应的签名记录及旧管理标记，保留 Agent 配置、节点级安装权限、其他插件和历史审计。完全撤销权限的操作见[商店使用说明](plugin-store.md)。
 

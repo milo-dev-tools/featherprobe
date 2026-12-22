@@ -194,7 +194,7 @@ test("CSV uses the masked projection, filters and spreadsheet-safe quoting", asy
   assert.equal(res.status,200);
   assert.equal(res.headers.get("cache-control"),"no-store");
   assert.equal(res.headers.get("x-content-type-options"),"nosniff");
-  assert.match(res.headers.get("content-disposition"),/^attachment; filename="NodePulse-operation-\d{4}-\d\d-\d\d\.csv"$/);
+  assert.match(res.headers.get("content-disposition"),/^attachment; filename="FeatherProbe-operation-\d{4}-\d\d-\d\d\.csv"$/);
   const bytes = Buffer.from(await res.arrayBuffer());
   assert.equal(bytes.subarray(0,3).toString("hex"),"efbbbf");
   const text = bytes.toString("utf8");

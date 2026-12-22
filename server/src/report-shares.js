@@ -1,12 +1,13 @@
 // Snapshots are detached from the run cache. No Agent connection or panel
 // session is involved in resolving a link, even if a visitor has a cookie.
 import { json, randomToken, reportShareToken, safeEqual } from "./auth.js";
-import { normalize, readPluginBody, validReport } from "./plugins.js";
+import { diagnosticMetrics, normalize, readPluginBody, validReport } from "./plugins.js";
 
 const HOUR = 3_600_000;
 const MAX_PER_PLUGIN = 10;
 const MAX_TOTAL = 200;
 const MEDIA = "nodepulse-media";
+const LOAD = "nodepulse-load";
 const mediaColumns = ["service","ip_version","status","reason","region_hint","region_source","http_status","elapsed_ms","truncated"];
 const reasonCodes = new Set([
   "title_metadata","premium_page","login_page","public_page","no_address","timeout","tls_error",
@@ -20,6 +21,7 @@ const reasonCodes = new Set([
 // requires explicit approval for that snapshot, including a removed column.
 const reviewed = new Map([
   ["nodepulse-load@1", {window_min:"integer",load:"number",status:"enum"}],
+  ["nodepulse-load@1:diagnostics", {kind:"enum",rank:"integer",pid:"integer",name:"string",value:"number"}],
   ["nodepulse-trace@1", {hop:"integer",address:"string",rtt_ms:"number",status:"enum",destination:"string"}],
   ["nodepulse-backtrace@1", {target:"enum",hop:"integer",address:"string",rtt_ms:"number",asn:"integer",
     country:"string",status:"enum",line:"enum"}],
@@ -34,10 +36,14 @@ export function sharePolicy(manifest) {
   if (!manifest || manifest.id === MEDIA) return { needs_review:false, text_fields:[] };
   const fields = manifest.report.fields;
   const columns = Object.keys(fields);
-  const key = manifest.id + "@" + manifest.schema_version;
+  // Load 0.1.0 and diagnostics 0.2.0 use the same envelope version. Only
+  // the original release lacks private process rows.
+  const systemOnly = manifest.id === LOAD && manifest.version !== "0.1.0";
+  const key = manifest.id + "@" + manifest.schema_version + (systemOnly ? ":diagnostics" : "");
   const types = reviewed.get(key);
   const approved = types && columns.length === Object.keys(types).length &&
     columns.every(k => types[k] === fields[k].type);
+  if (systemOnly) return { needs_review:!approved, text_fields:[], system_only:true };
   // validReturnPaths also enforces the two-letter AS registration country.
   const text_fields = columns.filter(k => fields[k].type === "string" &&
     !(approved && key === "nodepulse-backtrace@1" && k === "country"));
@@ -52,12 +58,23 @@ export function shareSnapshot(manifest, report, includeText, reviewedFields) {
   const media = id === MEDIA;
   if (media && manifest.schema_version !== 1) return null;
   const columns = media ? mediaColumns : Object.keys(manifest.report.fields);
-  const { text_fields, needs_review } = sharePolicy(manifest);
+  const { text_fields, needs_review, system_only } = sharePolicy(manifest);
   if ((needs_review || reviewedFields !== undefined) && !exactFields(reviewedFields,columns)) return null;
+  // Discard the entire ranking, including its per-process numeric values,
+  // before persistence. Neither a text opt-in nor field review can restore it.
+  let rows = report.results;
+  if (system_only) {
+    rows = rows.slice(0,diagnosticMetrics.length);
+    if (needs_review || diagnosticMetrics.some((kind,i) => {
+      const row = rows[i];
+      return row?.kind !== kind || row.rank !== 0 || row.pid !== null || row.name !== null ||
+        (row.value !== null && (!Number.isFinite(row.value) || row.value < 0));
+    })) return null;
+  }
   const include_text = includeText === true && text_fields.length > 0;
   const hidden_fields = include_text ? [] : text_fields;
   if (!media) Object.assign(plugin, { report:manifest.report, views:manifest.views });
-  const results = report.results.map(row => {
+  const results = rows.map(row => {
     const out = {};
     for (const key of columns) {
       const value = row[key];

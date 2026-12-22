@@ -1,4 +1,4 @@
-//! NodePulse Agent: outbound-only WSS probe.
+//! FeatherProbe Agent: outbound-only WSS probe.
 //! No async runtime: main thread owns the WebSocket (polling read with a
 //! short socket timeout), a PTY reader thread forwards terminal output
 //! over an mpsc channel. Metrics are collected on the main loop.
@@ -71,45 +71,56 @@ struct Config {
     interval: u64,
 }
 
+// The installed service can keep its original EnvironmentFile. Prefer all
+// current names (including SERVER_ID) over any of the legacy aliases.
+const CONFIG_PREFIXES: [&str; 2] = ["FEATHERPROBE_", "NODEPULSE_"];
+
+fn setting(names: &[&str]) -> Option<String> {
+    CONFIG_PREFIXES.iter().find_map(|prefix| {
+        names.iter().find_map(|name| {
+            std::env::var_os(format!("{prefix}{name}"))
+                // Invalid text must never fall back to a privileged default.
+                .map(|value| value.into_string().unwrap_or_default())
+        })
+    })
+}
+
 fn print_help() {
     println!(
-        "nodepulse-agent {AGENT_VERSION} - NodePulse server probe agent\n\
+        "FeatherProbe Agent {AGENT_VERSION} - 羽毛探针\n\
          \n\
-         USAGE:\n    nodepulse-agent --server <ws://host:port|wss://host> --id <server_id> --token <token> [--interval <secs>]\n\
+         USAGE:\n    featherprobe-agent --server <ws://host:port|wss://host> --id <server_id> --token <token> [--interval <secs>]\n\
          \n\
          OPTIONS:\n\
          \x20   --server <url>    Server base URL without path, ws/wss or http/https\n\
-         \x20                     (env: NODEPULSE_SERVER)\n\
-         \x20   --id <id>         Server id (env: NODEPULSE_ID or NODEPULSE_SERVER_ID)\n\
-         \x20   --token <token>   Bearer token (env: NODEPULSE_TOKEN)\n\
-         \x20   --interval <secs> Metrics interval in seconds, default 5 (env: NODEPULSE_INTERVAL)\n\
-         \x20   NODEPULSE_PLUGIN_INSTALL=1    Allow signed plugin installation (root, WSS)\n\
+         \x20                     (env: FEATHERPROBE_SERVER)\n\
+         \x20   --id <id>         Server id (env: FEATHERPROBE_ID or FEATHERPROBE_SERVER_ID)\n\
+         \x20   --token <token>   Bearer token (env: FEATHERPROBE_TOKEN)\n\
+         \x20   --interval <secs> Metrics interval in seconds, default 5 (env: FEATHERPROBE_INTERVAL)\n\
+         \x20   FEATHERPROBE_PLUGIN_INSTALL=1    Allow signed plugin installation (root, WSS)\n\
          \x20   --help            Show this help\n\
          \n\
          Proxy: HTTPS_PROXY/https_proxy (wss) or HTTP_PROXY/http_proxy (ws),\n\
          falling back to ALL_PROXY/all_proxy, are honoured via HTTP CONNECT\n\
          (http://[user:pass@]host[:port]); NO_PROXY/no_proxy bypasses hosts.\n\
          \n\
-         Command line arguments take precedence over environment variables."
+         The nodepulse-agent command remains supported.\n\
+         Precedence: command line, FEATHERPROBE_*, NODEPULSE_*."
     );
 }
 
 fn parse_config() -> Result<Config, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let mut server = std::env::var("NODEPULSE_SERVER").ok();
-    // NODEPULSE_SERVER_ID is an alias used by panel-generated commands
-    let mut id = std::env::var("NODEPULSE_ID")
-        .ok()
-        .or_else(|| std::env::var("NODEPULSE_SERVER_ID").ok());
-    let mut token = std::env::var("NODEPULSE_TOKEN").ok();
+    let mut server = setting(&["SERVER"]);
+    let mut id = setting(&["ID", "SERVER_ID"]);
+    let mut token = setting(&["TOKEN"]);
     // Keepalive tuning (env-only; defaults are the production values).
     // Tests shorten these to exercise dead-connection detection quickly.
-    let ws_ping_secs: u64 = std::env::var("NODEPULSE_WS_PING_SECS")
-        .ok().and_then(|v| v.parse().ok()).filter(|v| *v >= 1).unwrap_or(20);
-    let dead_after_secs: u64 = std::env::var("NODEPULSE_DEAD_AFTER_SECS")
-        .ok().and_then(|v| v.parse().ok()).filter(|v| *v >= 2).unwrap_or(60);
-    let mut interval: u64 = std::env::var("NODEPULSE_INTERVAL")
-        .ok()
+    let ws_ping_secs: u64 = setting(&["WS_PING_SECS"])
+        .and_then(|v| v.parse().ok()).filter(|v| *v >= 1).unwrap_or(20);
+    let dead_after_secs: u64 = setting(&["DEAD_AFTER_SECS"])
+        .and_then(|v| v.parse().ok()).filter(|v| *v >= 2).unwrap_or(60);
+    let mut interval: u64 = setting(&["INTERVAL"])
         .and_then(|v| v.parse().ok())
         .unwrap_or(5);
     let mut i = 0;
@@ -148,11 +159,11 @@ fn parse_config() -> Result<Config, String> {
         return Err("--interval must be >= 1".into());
     }
     Ok(Config {
-        server: server.ok_or("--server (or NODEPULSE_SERVER) is required")?,
-        id: id.ok_or("--id (or NODEPULSE_ID) is required")?,
+        server: server.ok_or("--server (or FEATHERPROBE_SERVER) is required")?,
+        id: id.ok_or("--id (or FEATHERPROBE_ID) is required")?,
         ws_ping_secs,
         dead_after_secs,
-        token: token.ok_or("--token (or NODEPULSE_TOKEN) is required")?,
+        token: token.ok_or("--token (or FEATHERPROBE_TOKEN) is required")?,
         interval,
     })
 }
@@ -524,7 +535,7 @@ fn hostname() -> String {
 
 /// Build the PTY child's argv/envp before fork. The child therefore only
 /// performs async-signal-safe setup and execve; the agent's own environment
-/// is never modified. Service configuration (NODEPULSE_*) is deliberately
+/// is never modified. Service configuration under either prefix is deliberately
 /// excluded so terminal users cannot read the agent token from `env`.
 const BASH_RCFILE_WRAPPER: &str = r#"
 [ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
@@ -560,7 +571,9 @@ fn terminal_exec_spec(shell: &str) -> io::Result<(Vec<CString>, Vec<CString>, bo
     let mut env: HashMap<String, std::ffi::OsString> = HashMap::new();
     for (key, value) in std::env::vars_os() {
         let key = key.to_string_lossy().into_owned();
-        if key.starts_with("NODEPULSE_") || matches!(key.as_str(), "PWD" | "OLDPWD" | "SHLVL" | "_") {
+        if CONFIG_PREFIXES.iter().any(|prefix| key.starts_with(*prefix))
+            || matches!(key.as_str(), "PWD" | "OLDPWD" | "SHLVL" | "_")
+        {
             continue;
         }
         env.insert(key, value);
@@ -1614,7 +1627,7 @@ fn main() {
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
 
     log(&format!(
-        "nodepulse-agent {AGENT_VERSION} starting (server={}, id={}, interval={}s)",
+        "FeatherProbe Agent {AGENT_VERSION} starting (server={}, id={}, interval={}s)",
         cfg.server, cfg.id, cfg.interval
     ));
 

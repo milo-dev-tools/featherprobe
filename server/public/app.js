@@ -1,5 +1,5 @@
 "use strict";
-/* NodePulse panel — vanilla JS, no build step.
+/* FeatherProbe panel — vanilla JS, no build step.
    Data: GET /api/servers + history API for first paint, then /ws/browser
    pushes snapshot / metrics / online / offline / term_closed in real time.
    Terminals are multi-session tabs in a bottom dock: switching servers or
@@ -100,8 +100,9 @@ function isAlert(server) {
   if (!m) return false;
   return (m.cpu_pct || 0) > 85 || pct(m.mem_used, m.mem_total) > 85 || pct(m.disk_used, m.disk_total) > 85;
 }
-const healthColor = (s) => (s == null ? "#9aa3b8" : s >= 80 ? "#16a34a" : s >= 55 ? "#d97706" : "#dc2626");
-const healthTone = s => s == null ? "var(--weak)" : s >= 80 ? "var(--green)" : s >= 55 ? "var(--gold)" : "var(--red)";
+const healthState = s => s == null ? "neutral" : s >= 80 ? "success" : s >= 55 ? "warning" : "danger";
+const healthTone = s => `var(--pill-${healthState(s)}-fg)`;
+const nodeDot = server => !server.online ? "off" : isAlert(server) ? "warn" : "on";
 
 // ---------------------------------------------------------------------------
 // State + API
@@ -196,7 +197,7 @@ function cardHtml(server) {
   const chip = net ? net.chip : (hello.arch || "—");
   return `<article class="glass card ${server.online ? "" : "offline"} ${state.detailId === server.id ? "selected" : ""}" data-id="${esc(server.id)}" tabindex="0">
     <div class="card-head">
-      <span class="dot ${server.online ? "on" : status[0] === "alert" ? "on" : "off"}" ${status[0] === "alert" ? 'style="background:var(--amber);box-shadow:0 0 8px rgba(217,119,6,.7)"' : ""}></span>
+      <span class="dot ${nodeDot(server)}"></span>
       <span class="card-name">${esc(server.name)}</span>
       <span class="status ${status[0]}">${status[1]}</span>
       <span class="card-health"><b style="color:${healthTone(score)}">${score ?? "–"}</b><small>健康分</small></span>
@@ -339,6 +340,7 @@ function render() {
   const version = online.find((s) => s.hello?.agent_version)?.hello.agent_version;
   $("agent-version").textContent = version ? `v${version}` : "–";
   renderSidebar(all,online.length);
+  dashboard.render(all,online,alerts.length);
   projectUI.render();
   document.querySelectorAll("#filter-pills .pill").forEach((el) =>
     el.classList.toggle("active", el.dataset.filter === state.filter));
@@ -347,6 +349,7 @@ function render() {
   const q = $("search").value.trim().toLowerCase();
   const filter = state.filter;
   const visible = all.filter((s) => {
+    if (!dashboard.includes(s)) return false;
     if (q && !`${s.name} ${s.group || ""} ${s.hello?.hostname || ""} ${s.hello?.os || ""} ${s.id} ${s.net?.ip || ""} ${s.net?.city || ""} ${s.net?.country || ""} ${s.net?.as_org || ""} ${s.net?.asn ? "as" + s.net.asn : ""}`.toLowerCase().includes(q)) return false;
     if (filter === "online" && !s.online) return false;
     if (filter === "offline" && s.online) return false;
@@ -491,24 +494,24 @@ function showView(view) {
   if (state.view === "audit") auditUI.close();
   state.runnerServer = null;
   state.view = view;
+  dashboard.view();
   projectUI.render();
   const runner = view === "runner";
   $("plugin-runner-panel").classList.toggle("hidden", !runner);
   const audit = view === "audit";
   $("audit-panel").classList.toggle("hidden", !audit);
   document.querySelector(".page-head").classList.toggle("hidden", runner || view === "plugins" || audit);
-  setWorkspaceTrail(audit ? "分享与管理" : "工作空间", ({overview:"总览",servers:"服务器",plugins:"插件商店",alerts:"告警",audit:"日志审计"})[view] || "插件");
+  setWorkspaceTrail(audit ? "分享与管理" : "工作空间", ({overview:"仪表盘",servers:"服务器",plugins:"插件商店",alerts:"告警",audit:"日志审计"})[view] || "插件");
   const alerts = view === "alerts";
   const store = view === "plugins";
   $("plugins-panel").classList.toggle("hidden", !store);
   if (store) pluginStore.open(); else pluginStore.close();
   $("alerts-panel").classList.toggle("hidden", !alerts);
   $("nodes-panel").classList.toggle("hidden", alerts || store || runner || audit);
-  document.querySelector(".stat-grid").classList.toggle("hidden", view !== "overview");
   document.querySelector(".head-actions")?.classList.toggle("hidden", alerts || store || runner || audit);
   const title = document.querySelector(".page-title h1");
   const subtitle = document.querySelector(".page-title p");
-  if (title) title.textContent = alerts ? "告警中心" : view === "overview" ? "服务器总览" : "服务器";
+  if (title) title.textContent = alerts ? "告警中心" : view === "overview" ? "运行概览" : "服务器";
   if (subtitle) {
     subtitle.innerHTML = alerts
       ? "离线、超阈值与恢复消息 · 每条告警一张卡片 · 保留最近 200 条"
@@ -611,7 +614,7 @@ function renderDetailLite() {
     (server.last_seen ? ` · 最后上报 ${new Date(server.last_seen).toLocaleString("zh-CN", { hour12: false })}` : "");
   const badge = $("d-health");
   badge.innerHTML = `${score ?? "–"}<small>健康分</small>`;
-  badge.style.color = healthTone(score);
+  badge.dataset.pill = healthState(score);
   $("d-metrics").innerHTML = detailTiles(server);
   renderSysinfo(server);
   document.querySelectorAll(".d-term-toggle").forEach((el) => {
@@ -1236,10 +1239,7 @@ function updateTermHint(server) {
 function setWsStatus(on) {
   $("np-connection").textContent = on ? "已连接" : "正在重连";
   $("np-connection").classList.toggle("connected",on);
-  $("ws-dot").className = `dot ${on ? "on" : "off"}`;
-  $("ws-label").textContent = on ? "运行中" : "已断开";
-  $("ws-sub").textContent = on ? "Worker + DO 长连接 · 边缘节点"
-    : "连接断开，数据可能过期，自动重连中…";
+  $("np-connection").title = on ? "已连接 Cloudflare" : "连接断开，数据可能过期，自动重连中…";
 }
 
 function connectWs() {
@@ -1308,6 +1308,7 @@ async function refreshServers() {
     const data = await api("/api/servers");
     syncAgentRelease(data.agent_release);
     syncReporting(data.reporting);
+    dashboard.ready();
     for (const s of data.servers) upsertServer(s);
     scheduleRender();
   } catch { /* ws snapshot will catch up */ }
@@ -1316,6 +1317,7 @@ async function refreshServers() {
 function handleWsMessage(msg) {
   switch (msg.type) {
     case "snapshot":
+      dashboard.ready();
       state.lastUpdate = Date.now();
       syncAgentRelease(msg.agent_release);
       syncReporting(msg.reporting);
@@ -1399,6 +1401,7 @@ function handleWsMessage(msg) {
       if (msg.server) { upsertServer(msg.server); scheduleRender(); }
       break;
     case "server_deleted":
+      dashboard.reload();
       for (const t of termTabs.values()) {
         if (t.server_id === msg.server_id) markTermClosed(t.session_id, "closed");
       }
@@ -1495,7 +1498,7 @@ const nodeReport = reportPicker("d-report", "跟随全局", () => renderReportSt
 const defaultReport = reportPicker("setting-report", "沿用本机", showDefaultInterval);
 function syncAgentRelease(release) {
   if (!release || !/^\d+\.\d+\.\d+$/.test(release.version) ||
-      release.page !== "https://github.com/milo-dev-tools/nodepulse/releases/tag/nodepulse-agent-v"+release.version) return;
+      release.page !== "https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v"+release.version) return;
   state.agentRelease = release;
   $("bundled-agent-version").textContent = release.version;
   $("agent-release-page").href = release.page;
@@ -1672,30 +1675,35 @@ function drawShareCard() {
   ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.stroke();
 
   // --- header: brand left, status pill + time right ---
-  ctx.beginPath(); ctx.arc(L + 11, 84, 11, 0, Math.PI * 2);
-  ctx.fillStyle = INK; ctx.fill();
-  ctx.beginPath(); ctx.arc(L + 11, 84, 4.5, 0, Math.PI * 2);
-  ctx.fillStyle = "#fff"; ctx.fill();
+  const mark = document.querySelector(".side-brand img");
+  if (mark.complete && mark.naturalWidth) ctx.drawImage(mark, L, 63, 42, 42);
+  const brandX = L + 55;
   ctx.font = `700 30px ${FONT}`; ctx.fillStyle = INK; ctx.textAlign = "left";
-  ctx.fillText("NodePulse", L + 34, 95);
-  const brandW = ctx.measureText("NodePulse").width;
-  ctx.font = `400 20px ${FONT}`; ctx.fillStyle = FAINT;
-  ctx.fillText("节点脉冲", L + 34 + brandW + 12, 95);
+  ctx.fillText("FeatherProbe", brandX, 95);
+  const brandW = ctx.measureText("FeatherProbe").width;
+  ctx.font = `500 20px ${FONT}`; ctx.fillStyle = MUTED;
+  ctx.fillText("羽毛探针", brandX + brandW + 14, 94);
 
   const online = !!server?.online;
   const statusText = server ? (online ? "在线" : "离线") : "无数据";
+  // Exports always have a light background. Read the resolved CSS pair from
+  // the canvas so the PNG uses the same colors even in the dark workspace.
+  canvas.dataset.pill = server ? (online ? "success" : "danger") : "neutral";
+  const pill = getComputedStyle(canvas);
   ctx.font = `600 20px ${FONT}`;
   const pillText = `${statusText} · ${timeText}`;
   const pillW = ctx.measureText(pillText).width + 52;
   roundRect(ctx, R - pillW, 62, pillW, 44, 22);
-  ctx.fillStyle = online ? "rgba(22,163,74,.10)" : "rgba(100,116,139,.10)"; ctx.fill();
+  ctx.fillStyle = pill.backgroundColor; ctx.fill();
   ctx.beginPath(); ctx.arc(R - pillW + 24, 84, 7, 0, Math.PI * 2);
-  ctx.fillStyle = online ? "#16a34a" : "#94a3b8"; ctx.fill();
+  ctx.fillStyle = pill.color; ctx.fill();
   if (online) {
     ctx.beginPath(); ctx.arc(R - pillW + 24, 84, 12, 0, Math.PI * 2);
-    ctx.strokeStyle = "rgba(22,163,74,.35)"; ctx.lineWidth = 3; ctx.stroke();
+    ctx.save();
+    ctx.strokeStyle = pill.color; ctx.globalAlpha = .35; ctx.lineWidth = 3; ctx.stroke();
+    ctx.restore();
   }
-  ctx.fillStyle = online ? "#15803d" : MUTED;
+  ctx.fillStyle = pill.color;
   ctx.fillText(pillText, R - pillW + 42, 92);
 
   ctx.fillStyle = LINE; ctx.fillRect(L, 126, R - L, 1);
@@ -1704,7 +1712,7 @@ function drawShareCard() {
     ctx.font = `400 28px ${FONT}`; ctx.fillStyle = MUTED;
     ctx.fillText("暂无服务器数据", L, 220);
     ctx.font = `400 20px ${FONT}`; ctx.fillStyle = FAINT;
-    ctx.fillText(`NodePulse · 生成于 ${timeText}`, L, 586);
+    ctx.fillText(`FeatherProbe · 生成于 ${timeText}`, L, 586);
     return;
   }
 
@@ -1725,10 +1733,11 @@ function drawShareCard() {
   ctx.fillText(fit(sub, boxX - L - 36), L, 234);
 
   roundRect(ctx, boxX, boxY, boxW, boxH, 20);
-  ctx.fillStyle = "rgba(15,23,42,.04)"; ctx.fill();
+  canvas.dataset.pill = healthState(score);
+  ctx.fillStyle = pill.backgroundColor; ctx.fill();
   ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.stroke();
   ctx.textAlign = "center";
-  ctx.font = `800 54px ${FONT}`; ctx.fillStyle = healthColor(score);
+  ctx.font = `800 54px ${FONT}`; ctx.fillStyle = pill.color;
   ctx.fillText(score ?? "–", boxX + boxW / 2, boxY + 58);
   ctx.font = `400 19px ${FONT}`; ctx.fillStyle = MUTED;
   ctx.fillText("健康分", boxX + boxW / 2, boxY + 84);
@@ -1834,9 +1843,9 @@ function drawShareCard() {
   // --- footer ---
   ctx.fillStyle = LINE; ctx.fillRect(L, 562, R - L, 1);
   ctx.font = `400 18px ${FONT}`; ctx.fillStyle = FAINT;
-  ctx.fillText(`NodePulse · 生成于 ${timeText}`, L, 586);
+  ctx.fillText(`FeatherProbe · 生成于 ${timeText}`, L, 586);
   ctx.textAlign = "right";
-  ctx.fillText("服务器探针 · 实时健康监控", R, 586);
+  ctx.fillText("轻量部署，随时掌握服务器状态。", R, 586);
   ctx.textAlign = "left";
 }
 
@@ -1862,10 +1871,12 @@ function openShareModal(preselectId) {
 // ---------------------------------------------------------------------------
 
 function showLogin(telegramEnabled, expired = false) {
+  setupUI.stop();
   loginGeneration++;
   state.loggedIn = false;
   reportSharing.close();
   projectUI.stop();
+  dashboard.stop();
   clearTimeout(toast._t);
   $("toast").classList.add("hidden");
   state.ws?.close();
@@ -1891,12 +1902,16 @@ function showLogin(telegramEnabled, expired = false) {
   if (state.view !== "overview") { showView("overview"); setNavActive("overview"); }
   pluginChanges.clear();
   pluginDirectory.clear();
+  pluginListings = null;
+  pluginListingStatus = supportedPlugins = undefined;
   catalogRequest = null;
   dismissPluginMenu();
   state.servers.clear();
   state.alerts = [];
   state.detailHistory = [];
   state.activeAlertCount = state.lastUpdate = state.reportSeconds = null;
+  state.filter = "all";
+  setPanelPaused(false);
   detailChart?.destroy();
   detailChart = null;
   for (const id of ["toast","install-cmd","manual-cmd","share-select","term-auth-name","term-auth-id",
@@ -1923,6 +1938,7 @@ function showApp() {
   if (state.loggedIn) return;
   state.loggedIn = true;
   projectUI.load();
+  dashboard.start();
   pluginCatalog().catch(() => toast("插件目录加载失败，可前往插件商店重试"));
   $("login-view").classList.add("hidden");
   $("app-view").classList.remove("hidden");
@@ -1975,13 +1991,16 @@ $("filter-pills").addEventListener("click", (e) => {
 });
 $("sort").addEventListener("change", (e) => { state.sort = e.target.value; render(); });
 $("pause-btn").addEventListener("click", () => {
-  state.paused = !state.paused;
-  document.body.classList.toggle("paused", state.paused);
-  $("pause-btn").setAttribute("aria-pressed", String(state.paused));
-  $("pause-btn").textContent = state.paused ? "▶ 继续刷新" : "❚❚ 暂停刷新";
+  setPanelPaused(!state.paused);
   if (!state.paused) render();
   toast(state.paused ? "已暂停面板刷新（终端不受影响）" : "已恢复刷新");
 });
+function setPanelPaused(paused) {
+  state.paused = paused;
+  document.body.classList.toggle("paused", state.paused);
+  $("pause-btn").setAttribute("aria-pressed", String(state.paused));
+  $("pause-btn").textContent = state.paused ? "▶ 继续刷新" : "❚❚ 暂停刷新";
+}
 function setWorkspaceTrail(parent, current, back) {
   const root = $("np-trail");
   root.innerHTML = (back ? `<button type="button">${esc(parent)}</button>` : `<span>${esc(parent)}</span>`)
@@ -2000,8 +2019,8 @@ function renderSidebar(servers, online) {
   $("np-online").value = online;
   const box = $("side-shortcuts");
   const html = servers.length ? '<p class="nav-sec">快速访问</p>' + servers.slice(0,3).map(s =>
-    `<button data-quick="${esc(s.id)}" title="${esc(s.name)}"><span>${esc(countryFlag(s.net?.country)) || pluginIcon("server",16)}</span>
-      <b>${esc(s.name)}</b><i class="dot ${s.online?"on":"off"}"></i></button>`).join("") : "";
+    `<button type="button" data-quick="${esc(s.id)}" title="查看 ${esc(s.name)} 的概览" aria-controls="drawer"><span>${esc(countryFlag(s.net?.country)) || pluginIcon("server",16)}</span>
+      <b>${esc(s.name)}</b><i class="dot ${nodeDot(s)}"></i></button>`).join("") : "";
   if (html !== box.dataset.key) {
     box.dataset.key = html;
     box.innerHTML = html;
@@ -2021,10 +2040,7 @@ $("side-shortcuts").onclick = e => {
   const id = e.target.closest("[data-quick]")?.dataset.quick;
   if (!id) return;
   setMobileSidebar(false);
-  const node = state.servers.get(id);
-  const plugins = installedPlugins(node);
-  if (plugins.length === 1) openPluginRunner(id,plugins[0].id);
-  else openDetail(id,"plugins");
+  openDetail(id);
 };
 $("np-scrim").onclick = () => setMobileSidebar(false);
 $("np-toggle").innerHTML = pluginIcon("panel-left");
@@ -2041,7 +2057,7 @@ document.querySelectorAll("#sidebar [data-nav]").forEach(b => {
 });
 $("logout-btn").insertAdjacentHTML("afterbegin",pluginIcon("log-out",17));
 applyWorkspaceTheme(localStorage.getItem("np-theme") === "dark");
-setWorkspaceTrail("工作空间","总览");
+setWorkspaceTrail("工作空间","仪表盘");
 setMobileSidebar(false);
 
 
@@ -2055,7 +2071,7 @@ document.querySelectorAll("[data-nav]").forEach((el) =>
     const nav = el.dataset.nav;
     if (nav === "overview" || nav === "servers") {
       if (state.view === "runner" && runnerVisit?.view === nav && !runnerReturnsToDrawer()) return returnToServers();
-      state.filter = "all"; setNavActive(nav); showView(nav); render();
+      dashboard.clearRegion(); state.filter = "all"; setNavActive(nav); showView(nav); render();
       window.scrollTo(0,0);
     } else if (nav === "plugins" || nav === "alerts" || nav === "audit") {
       setNavActive(nav); showView(nav);
@@ -2122,7 +2138,7 @@ $("grid").addEventListener("keydown", (e) => {
   if (card && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openDetail(card.dataset.id); }
 });
 $("clear-search").addEventListener("click", () => {
-  $("search").value = ""; state.filter = "all"; setNavActive("servers"); showView("servers"); render();
+  dashboard.clearRegion(); $("search").value = ""; state.filter = "all"; setNavActive("servers"); showView("servers"); render();
 });
 
 $("add-btn").addEventListener("click", openAddModal);
@@ -2133,10 +2149,11 @@ $("d-share-btn").addEventListener("click", () => openShareModal(state.detailId))
 $("share-select").addEventListener("change", drawShareCard);
 $("rs-manage").addEventListener("click", () => reportSharing.open($("share-select").value));
 $("share-hide").addEventListener("change", drawShareCard);
-$("share-download").addEventListener("click", () => {
+$("share-download").addEventListener("click", async () => {
+  await document.querySelector(".side-brand img").decode().catch(() => {});
   drawShareCard();
   const a = document.createElement("a");
-  a.download = `nodepulse-share-${Date.now()}.png`;
+  a.download = `featherprobe-share-${Date.now()}.png`;
   a.href = $("share-canvas").toDataURL("image/png");
   a.click();
 });
@@ -2570,6 +2587,8 @@ $("d-group-save").addEventListener("click", async () => {
 (async function boot() {
   try {
     const me = await fetch("/api/me").then((r) => r.json());
-    if (me.logged_in) showApp(); else showLogin(me.telegram_enabled);
+    if (me.logged_in) showApp();
+    else if (me.setup_required === true) await setupUI.start();
+    else showLogin(me.telegram_enabled);
   } catch { showLogin(); }
 })();

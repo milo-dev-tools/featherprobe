@@ -1,8 +1,9 @@
 // Older Agents and installers require an exact 200 from their panel. Only
 // paths pinned at build time are eligible. Never expose GitHub's signed URL.
 import lock from "./release-lock.json" with { type:"json" };
+import { REPO } from "./plugin-release.js";
 
-const releases = "https://github.com/milo-dev-tools/nodepulse/releases/download/";
+const releases = "https://github.com/" + REPO + "/releases/download/";
 const cdn = /^https:\/\/(?:release-assets|objects)\.githubusercontent\.com\/[^\s\\#,]+$/;
 const redirect = new Set([301,302,303,307,308]);
 
@@ -20,7 +21,7 @@ async function download(file) {
   const signal = AbortSignal.timeout(max <= 32768 ? 7000 : 25000);
   const get = url => fetch(url, {
     method:"GET", redirect:"manual", signal,
-    headers:{"Accept-Encoding":"identity","User-Agent":"NodePulse-Release-Bridge"},
+    headers:{"Accept-Encoding":"identity","User-Agent":"FeatherProbe-Release-Bridge"},
   });
   let response = await get(releases + tag + "/" + name);
   if (redirect.has(response.status)) {

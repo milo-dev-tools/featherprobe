@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>胶囊配色 · FeatherProbe</title>
+<link rel="stylesheet" href="../server/public/capsules.css">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#192137;background:#f6f7fc}
+  main{max-width:1080px;margin:auto;padding:38px 32px}
+  header,.brand,h2,.examples,li,footer{display:flex;align-items:center}
+  header,footer{justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .brand{font-weight:700;font-size:19px;letter-spacing:-.6px;gap:9px}
+  .brand img{width:30px;height:30px}
+  a{color:#5146c7;text-decoration:none}a:hover{text-decoration:underline}
+  h1{margin:30px 0 6px;font-size:27px}
+  p,footer{margin:0;color:#54627b;font-size:13px}
+  .themes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin:23px 0 17px}
+  section{padding:0 22px 8px;border:1px solid #e0e4ef;border-radius:18px;box-shadow:0 3px 8px #24305a06;color-scheme:light;background:white}
+  section.dark{background:#191d2b;color:#f6f8ff;border-color:#2b3142;color-scheme:dark}
+  h2{gap:10px;margin:0;height:66px;font-size:17px}
+  h2:before{content:"";width:13px;height:13px;border:2px solid currentColor;border-radius:50%;background:linear-gradient(90deg,transparent 50%,currentColor 50%)}
+  ul{padding:0;margin:0;list-style:none}
+  li{justify-content:space-between;gap:6px;min-height:66px;border-top:1px solid #818bad33}
+  .examples{flex-wrap:wrap;gap:7px;padding:8px 0}
+  [data-pill]{font-size:13px;font-weight:550;border-radius:7px;padding:4px 9px;white-space:nowrap}
+  [data-pill]:first-child{border-radius:99px}
+  [data-pill]:first-child:before{content:"";display:inline-block;width:6px;height:6px;margin-right:6px;border-radius:50%;background:currentColor;vertical-align:2px}
+  :is([data-pill=selected],[data-pill=idle]):first-child:before{display:none}
+  [data-pill=idle]{box-shadow:inset 0 0 0 1px var(--pill-idle-border)}
+  code{font:12px/1.5 ui-monospace,monospace;white-space:nowrap}
+  li code{color:#566581;text-align:right}
+  li code small{display:block;font:inherit;font-size:11px;color:#62708a}
+  .dark code,.dark code small{color:#b7c0d5}
+  .low{outline:2px solid var(--pill-danger-fg)}
+  @media(max-width:860px){.themes{grid-template-columns:1fr}main{max-width:560px;padding:24px 14px}}
+  @media(max-width:495px){section{padding:0 14px 6px}.examples{gap:4px}.examples span:nth-child(n+3){display:none}li code,li code small{font-size:10px}li{min-height:58px}[data-pill]{padding:4px 7px;font-size:12px}}
+  @media(max-width:370px){.examples span:nth-child(n+2){display:none}}
+</style>
+</head>
+<body>
+<main>
+  <header><div class="brand"><img src="../server/public/mark.svg" alt="">FeatherProbe</div>
+  <a href="../server/public/capsules.css">查看配色文件 ↗</a></header>
+  <h1>胶囊配色</h1>
+  <p>状态标签按含义着色。筛选按钮用实心紫色标记当前选择，保留文字区分各个状态。</p>
+  <div class="themes">
+    <section><h2>浅色模式</h2><ul></ul></section>
+    <section class="dark"><h2>深色模式</h2><ul></ul></section>
+  </div>
+  <footer><span>右侧依次显示文字色、背景色和对比度。</span><strong id="summary"></strong></footer>
+</main>
+<script>
+const samples = {
+  success:["在线","已启用","已恢复"], warning:["告警","待审核","受限"],
+  danger:["离线","失败","不可达"], info:["检测中","可更新","公告"],
+  neutral:["已停用","未配置","未知"], accent:["推荐","广告","教育网"],
+  selected:["全部","今天","近 24 小时"], idle:["服务器","昨天","近 7 天"],
+};
+const rgb = value => value.match(/[0-9]+/g).slice(0,3).map(Number);
+const hex = a => "#"+a.map(n=>n.toString(16).padStart(2,"0")).join("").toUpperCase();
+function luminance(rgb) {
+  const [r,g,b]=rgb.map(n=>n/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4);
+  return .2126*r+.7152*g+.0722*b;
+}
+let low=0;
+for(const list of document.querySelectorAll("ul")) {
+  for(const [tone,labels] of Object.entries(samples)){
+    const row=document.createElement("li");
+    row.innerHTML='<div class="examples">'+labels.map(text=>'<span data-pill="'+tone+'">'+text+'</span>').join("")+'</div>';
+    list.append(row);
+    const style=getComputedStyle(row.querySelector("span"));
+    const fg=rgb(style.color), bg=rgb(style.backgroundColor);
+    const a=luminance(fg), b=luminance(bg), ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05);
+    if(!style.backgroundColor.startsWith("rgb(") || ratio<4.5){low++;row.className="low"}
+    const code=document.createElement("code");
+    code.innerHTML=tone+"<small>"+hex(fg)+" / "+hex(bg)+" · "+ratio.toFixed(1)+":1</small>";
+    row.append(code);
+  }
+}
+document.getElementById("summary").textContent=low?low+" 组配色需检查":"所有组合的文字对比度均达到 4.5:1";
+</script>
+</body>
+</html>

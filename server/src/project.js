@@ -1,4 +1,5 @@
-import {content, domainName, published, readJson, validKey} from "./project-contract.js";
+import {active, domainName, readJson, validKey} from "./project-contract.js";
+import {downloadImage, imagePath, parseFeed, visibleFeed} from "./project-ads.js";
 
 // Kept in sync with server/package.json by tests/project.mjs.
 export const PANEL_VERSION = "0.1.0";
@@ -15,9 +16,16 @@ function projectOrigin(value) {
 }
 
 async function fetchJson(url, init) {
-  const res = await fetch(url, {...init, redirect:"error", signal:AbortSignal.timeout(4000)});
-  if (!res.ok) throw Error("project unavailable");
-  return readJson(res, 32768);
+  // Older Workers compatibility dates support "manual" but not "error".
+  // Select the redirect mode before sending anything, never replay a POST.
+  let redirect = "manual";
+  try { if (new Request(url, {redirect:"error"}).redirect === "error") redirect = "error"; } catch {}
+  const res = await fetch(url, {...init, redirect, signal:AbortSignal.timeout(4000)});
+  if (res.status !== 200 || res.redirected) {
+    await res.body?.cancel();
+    throw Error("project unavailable");
+  }
+  return readJson(res, 65536);
 }
 
 export class PanelProject {
@@ -46,30 +54,51 @@ export class PanelProject {
     return "registered";
   }
 
-  async entries() {
-    const feed = await fetchJson(this.origin + "/api/feed", {method:"GET"});
-    if (!Array.isArray(feed?.entries) || feed.entries.length > 5) throw Error("invalid feed");
-    return feed.entries.map(raw => {
-      if (typeof raw?.revision !== "string" || !/^[a-f0-9-]{36}$/.test(raw.revision)) throw Error("invalid revision");
-      return {...content(raw), revision:raw.revision, enabled:true};
-    });
+  async entries(refresh = false) {
+    if (!this.loading && (refresh || !this.cache || this.cache.expires <= Date.now())) {
+      this.loading = fetchJson(this.origin + "/api/feed", {method:"GET"})
+        .then(parseFeed).catch(() => null)
+        .then(entries => {
+          const now = Date.now();
+          const changes = (entries || []).flatMap(e => [e.start, e.end]).filter(t => t > now);
+          this.cache = {entries, expires:Math.min(now + (entries ? TTL : 30000), ...changes)};
+        }).finally(() => { this.loading = null; });
+    }
+    if (this.loading) await this.loading;
+    return this.cache.entries;
   }
 
   async read(refresh = false) {
     const base = {panel:PANEL_VERSION, entries:[], registration:"off"};
     if (!this.origin) return {...base, status:this.env.PROJECT_URL ? "invalid" : "off"};
-    if (!this.pending && (refresh || !this.cache || Date.now() >= this.cache.expires)) {
-      this.pending = Promise.all([this.register().catch(() => "failed"), this.entries().catch(() => null)])
-        .then(([registration, entries]) => {
-          const expires = Date.now() + (entries ? TTL : 30000);
-          this.cache = {registration, entries,
-            expires:Math.min(expires, ...(entries || []).map(i => i.end || expires))};
-        }).finally(() => { this.pending = null; });
+    // Only the signed-in project check may opt in to domain registration.
+    if (!this.pending && (refresh || !this.registration || Date.now() >= this.registration.expires)) {
+      this.pending = this.register().catch(() => "failed").then(value => {
+        this.registration = {value, expires:Date.now() + TTL};
+      }).finally(() => { this.pending = null; });
     }
-    if (this.pending) await this.pending;
-    const {registration, entries} = this.cache;
+    const [entries] = await Promise.all([this.entries(refresh), this.pending]);
     const now = Date.now();
-    return {...base, status:entries ? "ok" : "failed", registration, now,
-      entries:published(entries || [], now)};
+    return {...base, status:entries ? "ok" : "failed", registration:this.registration.value, now,
+      entries:visibleFeed(entries || [], now)};
+  }
+
+  async image(revision) {
+    const headers = {"cache-control":"private, no-store", "x-content-type-options":"nosniff",
+      "cross-origin-resource-policy":"same-origin"};
+    const missing = () => new Response(null, {status:404, headers});
+    const path = imagePath(revision);
+    if (!path || !this.origin) return missing();
+    const current = () => this.cache?.entries?.some(item => item.kind === "ad" &&
+      item.image === path && item.revision === revision && active(item, Date.now()));
+    try {
+      // The Hub can wake with no in-memory cache. Fetch only the public feed.
+      await this.entries();
+      if (!current()) return missing();
+      const image = await downloadImage(this.origin, revision);
+      // A concurrent refresh, withdrawal or deadline can invalidate this request.
+      if (!image || !current()) return missing();
+      return new Response(image, {headers:{...headers,"content-type":"image/jpeg"}});
+    } catch { return missing(); }
   }
 }

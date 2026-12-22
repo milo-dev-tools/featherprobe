@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "media.report.schema.json",
-  "title": "NodePulse Media 报告 v1",
+  "title": "FeatherProbe Media 报告 v1",
   "allOf": [
     { "$ref": "report.schema.json" },
     {

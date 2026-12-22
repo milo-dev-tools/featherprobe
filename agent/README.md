@@ -1,16 +1,16 @@
-# NodePulse Agent
+# FeatherProbe 羽毛探针 · Agent
 
-装在 VPS 上的探针：只出站连接 NodePulse 服务端（Cloudflare），上报健康指标，
-并提供服务端下发的 PTY 命令终端。Rust 单二进制，无 async 运行时，
-实测 RSS 约 3.1 MB（目标 < 8 MB；经 HTTP 代理连接时约 3.9 MB）。
+Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指标并提供可选的 PTY 终端。它是一个独立的 Rust 二进制文件，无需异步运行时。旧版实测 RSS 约 3.1 MB，经 HTTP 代理连接时约 3.9 MB。
 
 ## 安装和升级
 
-[Agent 0.8.0](https://github.com/milo-dev-tools/nodepulse/releases/tag/nodepulse-agent-v0.8.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
+[Agent 0.8.1](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.8.1) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
+
+0.8.1 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
 
 ## 插件
 
-Agent 0.8.0 起，插件直接从 [GitHub Releases](https://github.com/milo-dev-tools/nodepulse/releases) 的 `<完整插件 ID>-v<版本>` 标签下载。下载请求不带面板地址、节点 ID 或令牌。请确保 VPS 能通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载失败不会改用其他镜像或覆盖原插件。旧版 Agent 仍通过面板的兼容路径下载。
+从 0.8.0 起，Agent 直接从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 的 `<完整插件 ID>-v<版本>` 标签下载插件。下载请求不带面板地址、节点 ID 或令牌。请确保 VPS 能通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载失败不会改用其他镜像或覆盖原插件。旧版 Agent 仍通过面板的兼容路径下载。
 
 Agent 0.7.0 为[回程线路检测 0.2.0](../plugins/backtrace/README.md)增加受限节点的 ICMP 代测。请先升级 Agent，再通过插件商店更新回程插件。已有 0.1.0 不会自动得到代测能力。
 
@@ -24,7 +24,7 @@ Agent 自 0.3.0 起支持从[插件商店](../docs/plugin-store.md)安装和更�
 
 - **节点授权**　Agent 以 root 运行，通过 WSS 连接面板，并设置 `NODEPULSE_PLUGIN_INSTALL=1`。安装目录 `/usr/local/libexec/nodepulse` 及其上级路径须由 root 拥有，组和其他用户不可写，且不经过符号链接。安装脚本接受 `--allow-plugin-install` 和 `--disable-plugin-install`，Agent 本身通过环境变量读取授权。
 - **安装和更新**　Agent 先用编译时内置的 Ed25519 公钥校验签名，再从固定的发布地址下载。校验大小和 SHA-256 后，在同一目录原子提交。新装默认停用，更新保留启停状态。构建时请保留仓库中的 `plugins/media/release-key.hex` 与 `plugins/generic-release-key.hex` 及其相对路径。构建 Agent 还需保留[回程目标表](../plugins/backtrace/src/targets.rs)。通用插件另检查描述签名和本机已安装记录，旧 Media 授权不会扩展到其他插件。Agent 仍可通过内置摘要识别旧版 Media 0.1.0。
-- **撤销授权**　将 `NODEPULSE_PLUGIN_INSTALL` 设为 `0`。旧版授权标记 `/usr/local/libexec/nodepulse/.media-managed` 只允许启动、停用和卸载 Media。完全撤销管理权限还需删除旧标记。结束终端会话和检测任务后重启 Agent。已启用的兼容插件仍可按需运行，如需禁止检测请先停用插件。
+- **撤销授权**　将 `NODEPULSE_PLUGIN_INSTALL` 设为 `0`，并检查是否有优先级更高的 `FEATHERPROBE_PLUGIN_INSTALL` 覆盖此值。旧版授权标记 `/usr/local/libexec/nodepulse/.media-managed` 只允许启动、停用和卸载 Media。完全撤销管理权限还需删除旧标记。结束终端会话和检测任务后重启 Agent。已启用的兼容插件仍可按需运行，如需禁止检测请先停用插件。
 
 ## 构建
 
@@ -45,7 +45,7 @@ serde / serde_json、libc、nix、ring、ureq。
 
 ## 回程检测回归测试
 
-先从仓库根目录[恢复测试文件](../docs/github-releases.md#恢复测试文件)，以便编译时读取已签名的 Load 测试程序。然后在 Linux 的 `agent/` 目录运行 `cargo test --locked` 可检查代测的签名摘要、版本、固定目标和参数预算，以及沙箱的套接字限制。以上测试无需向外部地址发包。
+在 Linux 上运行 `cargo test --locked` 可检查代测的签名摘要、版本、固定目标和参数预算，以及沙箱的套接字限制。以上测试无需向外部地址发包。
 
 端到端测试 `signed_backtrace_in_offline_vm` 默认跳过。只在没有外网接口和默认路由的隔离虚拟机内运行。准备好已启用的签名插件及对应的 `.v11` 安装记录，将固定目标 `bj_ct` 映射到虚拟机内部的测试端点。以 root 运行，设置 `NODEPULSE_PLUGIN_INSTALL=1`，然后用 `NP_OFFLINE_ICMP_TEST=broker cargo test --locked signed_backtrace_in_offline_vm -- --ignored --nocapture` 验证。其他场景由下表指定，均需独立进程。
 
@@ -60,19 +60,24 @@ serde / serde_json、libc、nix、ring、ureq。
 
 ## 运行
 
+从 0.8.1 起，Agent 依次采用命令行参数、`FEATHERPROBE_*`、`NODEPULSE_*`。同一前缀下，`ID` 优先于 `SERVER_ID`。旧版只识别旧前缀。建议每项只配置一次，尤其是插件安装权限。
+
 ```sh
-./nodepulse-agent --server wss://panel.example.com --id <server_id> --token <token> [--interval 5]
+./nodepulse-agent --server wss://panel.example.com --id '<server_id>' --token '<token>' --interval 5
 ```
 
-| 参数 | 环境变量 | 说明 |
-| --- | --- | --- |
-| `--server` | `NODEPULSE_SERVER` | 面板 origin，不带路径；接受 `ws://`、`wss://`、`http://`（→ws）、`https://`（→wss），末尾斜杠自动去掉，Agent 自行拼 `/ws/agent` |
-| `--id` | `NODEPULSE_ID` 或别名 `NODEPULSE_SERVER_ID` | 服务器 ID，作为 `X-Server-Id` 请求头 |
-| `--token` | `NODEPULSE_TOKEN` | 作为 `Authorization: Bearer <token>` 请求头；不会打印到日志 |
-| `--interval` | `NODEPULSE_INTERVAL` | 本地指标上报间隔，正整数秒，默认 5 |
-| 仅环境变量 | `NODEPULSE_PLUGIN_INSTALL` | 设为 `1` 允许面板安装、更新、启动、停用和卸载签名插件，默认关闭 |
+| 参数 | 环境变量（0.8.1 起） | 兼容变量 | 说明 |
+| --- | --- | --- | --- |
+| `--server` | `FEATHERPROBE_SERVER` | `NODEPULSE_SERVER` | 面板地址，不含路径。接受 `ws://`、`wss://`、`http://`、`https://`。Agent 使用对应的 WebSocket 协议连接 `/ws/agent` |
+| `--id` | `FEATHERPROBE_ID` 或 `FEATHERPROBE_SERVER_ID` | `NODEPULSE_ID` 或 `NODEPULSE_SERVER_ID` | 服务器 ID，作为 `X-Server-Id` 请求头 |
+| `--token` | `FEATHERPROBE_TOKEN` | `NODEPULSE_TOKEN` | 作为 `Authorization: Bearer <token>` 请求头，不会打印到日志 |
+| `--interval` | `FEATHERPROBE_INTERVAL` | `NODEPULSE_INTERVAL` | 本地上报间隔，正整数秒，默认 5 |
+| 仅环境变量 | `FEATHERPROBE_PLUGIN_INSTALL` | `NODEPULSE_PLUGIN_INSTALL` | 设为 `1` 允许面板安装、更新、启动、停用和卸载签名插件，默认关闭 |
+| 仅环境变量 | `FEATHERPROBE_ICMP_BROKER` | `NODEPULSE_ICMP_BROKER` | 设为 `0` 可关闭受限节点的 ICMP 代测 |
 
-命令行参数优先于环境变量。`--help` 输出用法。日志打到 stderr，带 UTC 时间戳。
+例如，`FEATHERPROBE_INTERVAL=2` 与 `NODEPULSE_INTERVAL=2` 均可指定 2 秒上报。0.8.1 安装脚本另支持 `FEATHERPROBE_USER`、`FEATHERPROBE_BINARY`、`FEATHERPROBE_SHA256`，与同名的旧前缀变量对应。为便于回退，脚本生成的服务配置沿用 `NODEPULSE_*`。安装时用 `--allow-plugin-install` 或 `--disable-plugin-install` 明确设置插件授权。
+
+`--help` 输出用法。日志打到 stderr，带 UTC 时间戳。
 
 ### 在线切换上报间隔
 
@@ -115,7 +120,7 @@ TLS+WebSocket（ws 明文目标同样走隧道）：
 - 终端多会话：服务端发 `term_open{session_id,cols,rows}` 开 PTY（shell 取
   `$SHELL`，否则 `/bin/bash`、`/bin/sh`；`TERM=xterm-256color`）。已知
   shell 以真实名称交互启动（Bash 不以 `sh` 名义启动）；子进程环境在 fork
-  前构造并以 `execve` 传入，排除 `NODEPULSE_*` 服务凭据。默认彩色提示符
+  前构造并以 `execve` 传入，排除 `FEATHERPROBE_*` 和 `NODEPULSE_*` 服务凭据。默认彩色提示符
   `🟢  用户@主机 : 🔵  当前目录 #/$`：Bash 的 ANSI 用 `\[ \]` 包裹，
   系统 bashrc 覆盖继承 PS1 时经 memfd rcfile wrapper 区分系统默认与用户
   `~/.bashrc` 自定义（自定义优先）；`/bin/sh` 用 POSIX `${PWD}` 展开。
@@ -142,7 +147,7 @@ TLS+WebSocket（ws 明文目标同样走隧道）：
   （idle 60s、间隔 15s、4 次）+ `TCP_USER_TIMEOUT` 120s 为兜底。断线后
   指数退避重连（1s→2s→…→60s 上限，加随机抖动），重连后重发 hello；
   连接存活超过 60 秒后退避重置。调参（测试用）：
-  `NODEPULSE_WS_PING_SECS` / `NODEPULSE_DEAD_AFTER_SECS`。
+  `FEATHERPROBE_WS_PING_SECS` 和 `FEATHERPROBE_DEAD_AFTER_SECS`，旧名 `NODEPULSE_WS_PING_SECS` 和 `NODEPULSE_DEAD_AFTER_SECS` 继续有效。
 
 ## 测试
 
@@ -156,4 +161,4 @@ python3 tests/test_agent.py <binary>   # 或指定二进制路径
 多终端路由隔离与限额、回放 attach、resize、term_close、
 shell 退出通知、断线重连后会话存活与回放、带认证的 HTTP CONNECT 代理
 穿越（校验 CONNECT 目标与 Proxy-Authorization、日志无代理凭据），并打印
-3 个终端同时运行时的 VmRSS。
+3 终端时 VmRSS。最近一次输出见 `TEST-OUTPUT.txt`。

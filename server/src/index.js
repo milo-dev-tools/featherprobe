@@ -1,4 +1,4 @@
-// NodePulse server — Cloudflare Worker + single Hub Durable Object.
+// FeatherProbe server — Cloudflare Worker + single Hub Durable Object.
 //
 // Architecture (single-user MVP):
 //   Browser panel ──HTTPS/WS──▶ Worker ──▶ Hub DO (idFromName("hub"))
@@ -36,6 +36,7 @@ import { agentRelease, installCommand } from "./releases.js";
 import { ReportShares } from "./report-shares.js";
 import { strictTokens } from "./plugin-contract.js";
 import { PanelProject } from "./project.js";
+import { ProjectCatalog } from "./project-catalog.js";
 import { CloudflareUsage } from "./usage.js";
 import { Audit, edgeAuditSource } from "./audit.js";
 import { AuditArchive } from "./archive.js";
@@ -113,6 +114,18 @@ function num(v, fallback = 0) {
 // Worker entry: route API/WS to the Hub DO, everything else to static assets.
 // ---------------------------------------------------------------------------
 
+// Keep only coarse edge coordinates for the authenticated overview. Never
+// interpret absent, malformed or empty values as a location in the Gulf of Guinea.
+function edgeCoordinates(source) {
+  const parse = (v, max) => {
+    if (typeof v !== "number" && !(typeof v === "string" && /^-?\d{1,3}(?:\.\d+)?$/.test(v))) return null;
+    const n = Number(v);
+    return Number.isFinite(n) && Math.abs(n) <= max ? Math.round(n * 10) / 10 : null;
+  };
+  const latitude = parse(source.latitude, 90), longitude = parse(source.longitude, 180);
+  return latitude == null || longitude == null ? {} : {latitude, longitude};
+}
+
 // Real network identity of an agent connection, from Cloudflare's edge:
 // request.cf (country/city/region/colo/asn/asOrganization) + CF-Connecting-IP.
 // NP_SIMULATE_NET (JSON, local dev / tests only) stands in for request.cf
@@ -130,6 +143,7 @@ function netInfoFromRequest(request, env) {
   const str = (v, n = 80) => (typeof v === "string" && v ? v.slice(0, n) : "");
   const net = {
     ip: str((sim && sim.ip) || request.headers.get("cf-connecting-ip") || "", 64),
+    ...edgeCoordinates(src),
     country: str(src.country, 8),
     city: str(src.city),
     region: str(src.region),
@@ -161,7 +175,8 @@ export default {
       }
       if (path === "/ws/agent") {
         const net = netInfoFromRequest(request, env);
-        if (net) headers.set("x-np-net", JSON.stringify(net));
+        if (net) headers.set("x-np-net", JSON.stringify(net).replace(/[^\x20-\x7e]/g,
+          c => "\\u" + c.charCodeAt(0).toString(16).padStart(4,"0")));
       }
       return stub.fetch(new Request(request, { headers }));
     }
@@ -203,6 +218,7 @@ export class Hub {
     this.archive = new AuditArchive(this);
     this.usage = new CloudflareUsage(this);
     this.project = new PanelProject(ctx, env);
+    this.projectCatalog = new ProjectCatalog(this.project.origin);
     // In-memory latest metrics per server. Lost on hibernation by design:
     // snapshot falls back to the newest SQLite row until the agent's next
     // metrics frame (<=5s after wake) repopulates it.
@@ -275,7 +291,7 @@ export class Hub {
     // Migrations for already-deployed databases.
     try { this.sql.exec("ALTER TABLE servers ADD COLUMN group_name TEXT NOT NULL DEFAULT ''"); }
     catch { /* column already exists */ }
-    // net_json: {ip,country,city,region,colo,asn,as_org} from request.cf.
+    // net_json: {ip,country,city,latitude,longitude,region,colo,asn,as_org} from request.cf.
     try { this.sql.exec("ALTER TABLE servers ADD COLUMN net_json TEXT"); }
     catch { /* column already exists */ }
     try { this.sql.exec("ALTER TABLE servers ADD COLUMN report_interval INTEGER CHECK(report_interval IN (2,5))"); }
@@ -397,9 +413,11 @@ export class Hub {
     if (path === "/api/audit/export.csv" && ["cross-site","same-site"].includes(request.headers.get("sec-fetch-site")))
       return json({ error: "invalid origin" }, 403);
     if (path === PUBLIC_REPORT) return this.reportShares.read(request);
+    if (path === "/api/setup") return this.auth.setup(request, url);
     const session = await this.auth.session(request);
     if (path === "/api/me" && method === "GET") {
-      return json({ logged_in: !!session, telegram_enabled: this.auth.telegramEnabled(url) });
+      return json({ logged_in: !!session, telegram_enabled: this.auth.telegramEnabled(url),
+        ...(!session && this.auth.requiresSetup() && {setup_required:true}) });
     }
     if (path === "/api/login" && method === "POST") return this.auth.login(request, url);
     if (path === "/api/logout" && method === "POST") return this.auth.logout(session, url, request);
@@ -418,10 +436,16 @@ export class Hub {
     if (path.startsWith("/api/settings/telegram") || path.startsWith("/api/settings/totp") ||
         path === "/api/terminal/authorize") return this.auth.settings(request, url, session);
 
+    if (path.startsWith("/api/ad-images/") && method === "GET")
+      return this.project.image(path.slice("/api/ad-images/".length));
+    if (path === "/api/overview" && method === "GET") return this.overviewHistory();
     if (path === "/api/project" && method === "GET") {
       return json(await this.project.read(url.searchParams.get("refresh") === "1"));
     }
-    if (path === "/api/plugins" && method === "GET") return catalog();
+    if (path === "/api/plugins" && method === "GET") {
+      const listing = await this.projectCatalog.read(url.searchParams.get("refresh") === "1");
+      return catalog(this.plugins.registry, listing);
+    }
     const shares = path.match(/^\/api\/servers\/([^/]+)\/plugin-shares(?:\/([^/]+))?$/);
     if (shares) return this.reportShares.manage(request,shares[1],shares[2],session);
     const manage = path.match(/^\/api\/servers\/([^/]+)\/plugins\/([^/]+)\/manage(?:\/([^/]+))?$/);
@@ -802,7 +826,7 @@ export class Hub {
     const results = await this.sendAlert({
       event: "test", server_id: null, server_name: null, metric: null,
       value: null, threshold: c.threshold, ts: Date.now(),
-      message: "✅ NodePulse 测试通知：告警通道配置正常。",
+      message: "✅ FeatherProbe 测试通知：告警通道配置正常。",
     }, body.channel);
     for (const [channel,result] of Object.entries(results)) {
       this.audit.record(ctx,"operation","alerts.test",result === "ok" ? "success" : "failed",{detail:{channel}});
@@ -838,7 +862,7 @@ export class Hub {
     for (const [type, label, value] of checks) {
       const rounded = Math.round(value * 10) / 10;
       if (value > c.threshold) {
-        const message = `⚠️ NodePulse 告警：${row.name} ${label} ${value.toFixed(1)}% 超过阈值 ${c.threshold}%`;
+        const message = `⚠️ FeatherProbe 告警：${row.name} ${label} ${value.toFixed(1)}% 超过阈值 ${c.threshold}%`;
         this.ensureActiveAlert(row, type, {
           metric: type, value: rounded, threshold: c.threshold, message,
         });
@@ -854,7 +878,7 @@ export class Hub {
           "UPDATE alert_state SET active = 0 WHERE server_id = ? AND type = ?", serverId, type);
         this.resolveActiveAlert(row, type, {
           value: rounded,
-          recoveryMessage: `🟢 NodePulse 恢复：${row.name} ${label} 已降至 ${value.toFixed(1)}%（阈值 ${c.threshold}%）`,
+          recoveryMessage: `🟢 FeatherProbe 恢复：${row.name} ${label} 已降至 ${value.toFixed(1)}%（阈值 ${c.threshold}%）`,
         });
       }
     }
@@ -897,7 +921,7 @@ export class Hub {
         "SELECT * FROM alert_state WHERE server_id = ? AND type = 'offline'", row.id,
       ).toArray()[0];
       if (row.last_seen && now - row.last_seen >= this.offlineDelayMs()) {
-        const message = `🔴 NodePulse 告警：${row.name} 已离线（最后上报 ${new Date(row.last_seen).toISOString()}）`;
+        const message = `🔴 FeatherProbe 告警：${row.name} 已离线（最后上报 ${new Date(row.last_seen).toISOString()}）`;
         this.ensureActiveAlert(row, "offline", {
           metric: null, severity: "critical", message, started_at: row.last_seen,
         });
@@ -926,7 +950,7 @@ export class Hub {
     if (!state?.active && !hadActiveEvent) return;
     this.sql.exec(
       "UPDATE alert_state SET active = 0 WHERE server_id = ? AND type = 'offline'", serverId);
-    const message = `🟢 NodePulse 恢复：${row.name} 已重新上线`;
+    const message = `🟢 FeatherProbe 恢复：${row.name} 已重新上线`;
     if (hadActiveEvent) {
       this.resolveActiveAlert(row, "offline", { recoveryMessage: message });
     } else {
@@ -988,7 +1012,7 @@ export class Hub {
       created_at: now,
       install_command: installCommand(origin,id,token,report.report_effective,allowInstall),
       manual_command:
-        `NODEPULSE_SERVER=${origin} NODEPULSE_SERVER_ID=${id} NODEPULSE_TOKEN=${token} NODEPULSE_INTERVAL=${report.report_effective} ${allowInstall ? "NODEPULSE_PLUGIN_INSTALL=1 " : ""}./nodepulse-agent`,
+        `FEATHERPROBE_SERVER=${origin} FEATHERPROBE_SERVER_ID=${id} FEATHERPROBE_TOKEN=${token} FEATHERPROBE_INTERVAL=${report.report_effective} ${allowInstall ? "FEATHERPROBE_PLUGIN_INSTALL=1 " : ""}./nodepulse-agent`,
     }, 201);
   }
 
@@ -1050,6 +1074,7 @@ export class Hub {
     const agent = this.agentSocket(id);
     if (agent) { try { agent.close(4001, "server deleted"); } catch { /* ignore */ } }
     this.sql.exec("DELETE FROM metrics WHERE server_id = ?", id);
+    this.overviewCache = null;
     this.sql.exec("DELETE FROM alert_state WHERE server_id = ?", id);
     this.sql.exec(
       "UPDATE alert_events SET status = 'recovered', recovered_at = ?, " +
@@ -1065,6 +1090,30 @@ export class Hub {
     this.broadcastToBrowsers({ type: "server_deleted", server_id: id });
     this.broadcastToBrowsers({ type: "server_offline", server_id: id });
     return json({ ok: true });
+  }
+
+  // One bounded history request for the whole dashboard. Each 30s sample
+  // represents one interval only, never interpolate across an offline gap.
+  overviewHistory() {
+    const now = Date.now();
+    if (!this.overviewCache || now - this.overviewCache.now >= 300000) {
+      const points = this.sql.exec(`
+        SELECT minute * 60000 AS ts, COUNT(*) AS reporting,
+          ROUND(AVG(cpu),1) AS cpu, ROUND(AVG(mem),1) AS mem,
+          ROUND(SUM(rx)) AS rx, ROUND(SUM(tx)) AS tx, ROUND(SUM(volume)) AS bytes
+        FROM (
+          SELECT CAST(ts / 60000 AS INTEGER) AS minute, server_id,
+            AVG(cpu_pct) AS cpu, AVG(mem_used*100.0/NULLIF(mem_total,0)) AS mem,
+            AVG(MAX(0,net_rx_bps)) AS rx, AVG(MAX(0,net_tx_bps)) AS tx,
+            SUM(MAX(0,net_rx_bps)+MAX(0,net_tx_bps)) * ? AS volume
+          FROM metrics
+          WHERE server_id IN (SELECT id FROM servers) AND ts >= ? AND ts <= ?
+          GROUP BY server_id, minute
+        ) GROUP BY minute ORDER BY minute LIMIT 1441`,
+        METRICS_STORE_INTERVAL_MS / 1000, now - 86400000, now).toArray();
+      this.overviewCache = {now, points};
+    }
+    return json(this.overviewCache);
   }
 
   handleHistory(id, url) {
@@ -1104,12 +1153,13 @@ export class Hub {
     if (net && typeof net === "object") {
       const str = (v, n = 80) => (typeof v === "string" && v ? v.slice(0, n) : "");
       net = {
+        ...edgeCoordinates(net),
         ip: str(net.ip, 64), country: str(net.country, 8), city: str(net.city),
         region: str(net.region), colo: str(net.colo, 8),
         asn: Number.isFinite(Number(net.asn)) && Number(net.asn) > 0 ? Number(net.asn) : null,
         as_org: str(net.as_org, 120), updated_at: Date.now(),
       };
-      if (!net.ip && !net.country && !net.city && !net.asn && !net.as_org) net = null;
+      if (!net.ip && !net.country && !net.city && !net.asn && !net.as_org && net.latitude == null) net = null;
     } else net = null;
 
     const pair = new WebSocketPair();
@@ -1636,6 +1686,7 @@ export class Hub {
         data.disk_used, data.disk_total, data.net_rx_bps, data.net_tx_bps, data.load1,
         data.latency_ms,
       );
+      if (this.overviewCache && !this.overviewCache.points.length) this.overviewCache = null;
       this.lastStoredAt.set(serverId, receivedAt);
       // Once per Hub per hour, including after hibernation. Constrain the
       // leading column of idx_metrics_server_ts for offline servers too.

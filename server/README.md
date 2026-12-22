@@ -1,11 +1,11 @@
-# NodePulse 服务端 + 面板
+# FeatherProbe 羽毛探针 · 服务端与面板
 
 Cloudflare Worker + 单个 Durable Object（`Hub`，`idFromName("hub")`，单用户 MVP）
 + 同源静态面板（`public/`，vanilla JS，无构建步骤；xterm.js 本地 vendored 在
 `public/vendor/`，无 CDN 依赖）。
 
 Agent 出站 WSS 连 `/ws/agent` 上报指标；浏览器面板经 `/ws/browser` 实时看
-卡片/详情曲线/终端/分享卡。协议细节见仓库根 README与
+卡片/详情曲线/终端/分享卡。协议细节见仓库根 README（coordinator 整合）与
 `src/index.js` 头部注释。
 
 ## 本地开发
@@ -20,9 +20,46 @@ npm run dev                      # wrangler dev --local，http://127.0.0.1:8787
 打开面板，用 `.dev.vars` 里的 `ADMIN_PASSWORD` 登录 → 添加服务器 →
 复制一键安装命令到 VPS 执行（或手动运行 Agent）。
 
+## 首次安装与现有站点
+
+
+新站可使用安装向导。在空实例上保留 `ADMIN_PASSWORD` 未设置，分别生成两个不同的随机串，例如独立运行两次 `openssl rand -hex 32`。将第一个保存为 `SESSION_SECRET`，第二个保存为 `SETUP_TOKEN`。会话密钥至少 32 个字符，安装码为 32 至 256 个可见 ASCII 字符，不含空格。线上用 Wrangler 交互录入，本地用 `.dev.vars`。
+
+```bash
+npx wrangler secret put SESSION_SECRET
+npx wrangler secret put SETUP_TOKEN
+npm run deploy
+```
+
+使用 HTTPS 打开面板（本机调试可用 localhost 或 127.0.0.1），输入安装码并设置 15 至 128 个字符的管理员密码。密码不可与密钥或安装码相同。面板只保留加盐的密码校验值。首次设置成功后，安装入口关闭，可移除 `SETUP_TOKEN`。安全模式可绑定验证器（TOTP）或 Telegram，也可跳过，日后从设置补充。跳过时仍需完成二次验证才能授权终端。
+
+已有站点继续按原方式登录。配置了 `ADMIN_PASSWORD` 时优先使用该口令，安装向导不会出现。请保留原有密钥，删除口令不会让已有站点再次开放安装。
+
+## 仪表盘
+
+- 运行 `npm run preview:atlas` 打开本地演示，包含 16 台模拟服务器、10 个地区和示例广告。数据仅用于预览。使用 `npm run dev` 才会连接本地 Hub。
+- 在线服务器的平均 CPU、平均内存和上下行速率由实时快照计算。已登录接口 `GET /api/overview` 将现有 24 小时样本按分钟汇总，Hub 最多缓存 5 分钟。流量按每条速率样本覆盖 30 秒估算，缺失时段不补算，不能作为运营商账单。图表可切换 1、6 或 24 小时。
+- 地球使用 Agent 连接的出口网络位置，将 [Cloudflare 位置字段](https://developers.cloudflare.com/workers/runtime-apis/request/) 中的经纬度取到小数点后一位。仅有国家或地区时使用该地区的代表点，未知位置可从位置列表查看。旧节点下次重连时更新位置。地图数据随面板加载，无需向第三方地图服务发送 IP。
+- 地球约 90 秒自转一圈。悬停、拖动时暂停，可手动暂停、复位或放大。系统开启减少动态效果时默认静止。点击标记可查看同一位置的服务器、打开详情或筛选列表。
+
+## 胶囊配色
+
+只在 [public/capsules.css](public/capsules.css) 修改颜色。[明暗对照表](../docs/capsules.html) 可在本地浏览器直接打开，读取同一份样式，显示实际色值并标出对比度低于 4.5∶1 的组合。
+
+- `--pill-<用途>-fg` 和 `--pill-<用途>-bg` 分别控制文字与背景。`light-dark()` 中第一个值用于浅色，第二个用于深色。导出的分享卡固定使用浅色。
+- 在线、成功和已恢复用 `success`，离线和失败用 `danger`，告警、受限和待处理用 `warning`，进行中和可更新用 `info`。停用、未配置、版本和计数用 `neutral`，推荐和广告用 `accent`。筛选项分别用 `selected` 和 `idle` 表示选中与未选中。
+- 新标签可写成 `<span data-pill="success">已启用</span>`，组件自行设置间距和圆角。保留文字或图标，让用户能直接识别含义。
+
+本地运行 `npm run test:capsules` 检查三个页面入口和构建结果。安装 Chrome 与 `playwright-core` 后还会校验明暗主题的实际渲染颜色。
+
 ## 项目管理（可选）
 
+**[面板接入文档](../docs/project-console.md)** · [插件目录接口](../docs/project-console.md#插件目录接入) · [插件 JSON 示例](../docs/project-plugins.example.json)
+
 项目维护者可独立部署[项目管理端](../docs/project-console.md)，管理安装域名、定时广告、公告和面板 / Agent 版本。自建面板默认关闭接入，仅在配置管理端地址后获取内容。安装统计需另外开启，仅登记完整域名并去重。版本比较在面板本地完成，升级由管理员执行。
+
+
+真实面板配置 `PROJECT_URL` 后，仪表盘、插件商店可分别展示最多 5 条轮播广告。插件商店同步已验证的上架目录，点击「刷新目录」可立即同步。安装或更新仍须匹配面板内置的已审核版本及产物，项目管理端无法通过展示字段增加执行权限。下架会隐藏商店条目，节点上的插件仍可管理和卸载。
 
 
 ## 指标上报间隔（心跳）
@@ -46,7 +83,9 @@ Hub 通过 `set_report_interval` 下发需要改变的秒数，显式 `seconds: 
 
 通用插件需要 Agent 0.5.0 或更高版本和 `plugin_generic_v1`。正式目录由[通用插件发布工具](../docs/plugin-standard.md#通用插件上架命令)离线生成。请先按[GitHub 发布流程](../docs/github-releases.md)上传、核验对应版本，再部署新的 Worker 目录。
 
-[回程线路检测](../plugins/backtrace/README.md) 由所选 Linux 节点执行。插件 0.2.0 需要 Agent 0.7.0 或更高版本。非特权 ping 不可用时，仅已审核并固定摘要的回程版本可由已授权 Agent 代测。Agent 保留固定目标列表，面板不能指定任意地址。原有 HTTPS 路由跟踪、负载快照和 Media 继续按各自的版本要求运行。
+[回程线路检测](../plugins/backtrace/README.md) 由所选 Linux 节点执行。插件 0.2.0 需要 Agent 0.7.0 或更高版本。非特权 ping 不可用时，仅已审核并固定摘要的回程版本可由已授权 Agent 代测。Agent 保留固定目标列表，面板不能指定任意地址。HTTPS 路由跟踪和 Media 继续按各自的版本要求运行。
+
+[系统性能诊断 0.2.0](../plugins/load/README.md) 沿用 `nodepulse-load`，最低需要 Agent 0.5.0。默认请求为 `{"seconds":1,"processes":"top"}`。若无需进程排行，选择「仅系统指标」（`processes=summary`），插件会跳过进程采集。登录后的报告与 JSON 导出可包含进程短名称、PID 和占用量。Hub 在保存公开快照前移除两组进程排行。
 
 ## 日志审计
 
@@ -61,6 +100,8 @@ Hub 在现有 DO SQLite 上自动迁移。登录设备管理、Telegram 私聊�
 下列命令默认使用临时本地 Worker，无需配置真实的管理员口令、Bot 或 VPS。
 
 ```bash
+npm run test:setup
+npm run test:project
 npm run test:telegram
 npm run test:features
 npm run test:interval
@@ -69,11 +110,13 @@ npm run test:usage
 EXPECT_NET=1 npm run test:e2e
 ```
 
+浏览器回归使用 Chrome 和 `playwright-core`，分别运行 `npm run test:setup:ui`、`npm run test:dashboard` 和 `npm run test:project:ui`。
+
 终端回归测试会等待真实 TOTP 轮换，耗时约两分钟。指定已有本地实例运行 features 或 e2e 时，请使用一次性空环境，显式设置 `BASE_URL`、`ADMIN_PASSWORD` 和 `NP_TEST_ISOLATED=1`。
 
 ## 部署到 Cloudflare
 
-需要自己的 Cloudflare 账号（免费计划即可，DO SQLite 免费层可用）：
+以下示例直接预设管理员口令。新站如需在浏览器中设置密码，请在 Wrangler 登录后改用[安装向导的配置](#首次安装与现有站点)。
 
 ```bash
 cd server
@@ -91,8 +134,8 @@ Worker（或用 `*.workers.dev`），Agent 的 `--server` 地址即该域名。
 注意：
 
 - secrets 只用 `wrangler secret put` 设置，不要写进 `wrangler.toml` 或提交 `.dev.vars`（已 gitignore）。
-- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/nodepulse/releases) 获取 `nodepulse-agent-v0.8.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时对应 `NODEPULSE_INTERVAL`。
-- Agent 0.8.0 起直接从相应插件的版本标签下载发布件。需要插件端到端测试时先[恢复测试文件](../docs/github-releases.md#恢复测试文件)。`.assetsignore` 将二进制排除在静态资源部署之外。旧版 Agent 使用原同源地址时，Worker 仅为批准的文件转发下载。`public/install.sh` 和仓库根脚本保持同步。
+- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `nodepulse-agent-v0.8.1/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `NODEPULSE_INTERVAL` 仍有效。
+- Agent 0.8.0 起直接从相应插件的版本标签下载发布件。保留 `public/agent/`、`public/plugins/` 中的本地核验文件和历史记录，`.assetsignore` 将二进制排除在静态资源部署之外。旧版 Agent 使用原同源地址时，Worker 仅为批准的文件转发下载。`public/install.sh` 和仓库根脚本保持同步。
 - 每台服务器的 token 只在创建时明文返回一次，服务端仅存 SHA-256 hash；丢了只能删掉重建。
 - 终端默认逐台关闭，在详情页通过 TOTP 或 Telegram 授权后才能新建；多开上限每台
   4 个、总共 16 个，超限面板有中文提示。关权限/删服务器会关掉该台全部会话。

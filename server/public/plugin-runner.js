@@ -10,7 +10,7 @@ const nodePlugins = (() => {
   // Unrecognized fields stay visible with their original identifiers.
   const fieldLabels = {
     ip:"网络协议", services:"检测服务", timeout:"单项超时（秒）", jobs:"并发数", targets:"目标地区",
-    max_hops:"最大跳数", timeout_ms:"每跳超时（毫秒）",
+    processes:"进程采集", max_hops:"最大跳数", timeout_ms:"每跳超时（毫秒）",
     metrics:"采集指标", threads:"线程数", seconds:"时长（秒）", attempts:"尝试次数", ip_version:"IP 版本",
     country:"国家或地区", address:"出口地址", provider:"网络运营商", target:"目标", metric:"指标",
     latency_ms:"延迟（ms）", duration_ms:"耗时（ms）", success_pct:"成功率（%）",
@@ -19,6 +19,7 @@ const nodePlugins = (() => {
   const optionLabels = {
     target:{cloudflare:"Cloudflare",google:"Google",alidns:"阿里云公共 DNS"},
     targets:{tokyo:"东京",singapore:"新加坡",frankfurt:"法兰克福"},
+    processes:{top:"CPU 和内存占用前 10",summary:"仅系统指标"},
     metrics:{cpu:"CPU",memory:"内存",disk:"磁盘"},
   };
   const label = (dict, key) => Object.hasOwn(dict,key) ? dict[key] : key;
@@ -148,7 +149,7 @@ const nodePlugins = (() => {
       const coverage = v.generic && v.plugin.report.coverage;
       const dimension = coverage && coverage.parameter === key ? v.plugin.report.fields[coverage.field] : null;
       const routes = v.plugin.id === "nodepulse-backtrace" && key === "targets";
-      const title = routes ? "回程目标" : esc(dimension?.label || label(fieldLabels,key));
+      const title = routes ? "回程目标" : v.plugin.id === "nodepulse-load" && key === "seconds" ? "采样间隔（秒）" : esc(dimension?.label || label(fieldLabels,key));
       const id = "pr-param-" + esc(key);
       const options = routes ? Object.fromEntries(Object.entries(returnDestinations).map(([id,[name]]) => [id,name])) :
         Object.hasOwn(optionLabels,key) ? optionLabels[key] : {};
@@ -189,8 +190,10 @@ const nodePlugins = (() => {
     if (v.media) tips.push("含无法确认或网络异常的报告最多缓存 5 分钟");
     tips.push(`新检测间隔至少 ${limits.min_interval_sec} 秒`, `内存预算 ${limits.memory_mib} MiB`, `总超时上限 ${limits.timeout_sec} 秒`);
     const el = $("pr-fields");
-    el.innerHTML = `${v.generic ? `<p class="pr-note">${icon("shield-check",15)}${esc(pluginPermissionText(v.plugin))} · ${esc(v.plugin.metadata.author)}</p>` : ""}
+    el.innerHTML = `${v.generic ? `<p class="pr-note">${icon("shield-check",15)}${esc(pluginPermissionText(v.plugin))} · ${esc(pluginAuthor(v.plugin))}</p>` : ""}
       ${fields.join("")}
+      ${parameters.processes && v.plugin.id === "nodepulse-load" ?
+        '<p class="pr-note">进程排行会将短名称、PID 和资源用量回传面板。选择「仅系统指标」可跳过进程采集。公开分享不包含排行。</p>' : ""}
       <details><summary>${icon("sliders-horizontal")}高级设置${icon("chevron-down")}</summary>
         <div class="pr-advanced">${advanced.join("")}
           ${cache_ttl_sec ? '<label><input type="checkbox" id="pr-refresh">跳过缓存，重新检测</label>' : ""}
@@ -331,7 +334,8 @@ const nodePlugins = (() => {
     const badge = $("pr-state");
     badge.textContent = changing ? "正在" + mediaVerbs[task.action] : !node.online ? "离线" :
       v.active ? "检测中" : ready ? "已启用" : v.info.entry ? v.info.display.replace("已安装 · ","") : v.info.label;
-    badge.className = !node.online ? "" : changing || v.active ? "pr-running" : ready ? "pr-ok" : "pr-paused";
+    const tone = changing ? "info" : !node.online ? "danger" : v.active ? "info" : pluginStateTone(v.info);
+    badge.dataset.pill = tone;
     $("pr-form").hidden = !enabled;
     $("pr-not-ready").hidden = enabled;
     if (!enabled) notReady(v,node);
@@ -437,7 +441,7 @@ const nodePlugins = (() => {
     const cell = r => {
       const [name,symbol] = statuses[r.status];
       const place = r.region_hint ? `<b title="${esc(label(sources,r.region_source))}">${esc(r.region_hint)}</b>` : "";
-      return `<span class="pr-result pr-${esc(r.status)}">${icon(symbol,15)}${name}${place}<small>${esc(r.elapsed_ms)} ms</small></span>`;
+      return `<span class="pr-result pr-${esc(r.status)}"><span class="pr-tag">${icon(symbol,15)}${name}</span>${place}<small>${esc(r.elapsed_ms)} ms</small></span>`;
     };
     const evidence = r => `<div><b>IPv${esc(r.ip_version)}</b>
       <span title="${esc(r.reason)}">${esc(label(reasons,r.reason))}${r.truncated ? " · 仅分析前缀" : ""}
@@ -487,7 +491,7 @@ const nodePlugins = (() => {
 
   function rawReport(output, rows) {
     const details = document.createElement("details");
-    details.open = !output.querySelector("table,.pr-routes");
+    details.open = !output.querySelector("table,.pr-routes,.pr-diagnostics");
     details.className = "pr-raw";
     details.innerHTML = `<summary>查看 JSON 结果${icon("chevron-down")}</summary><pre></pre>`;
     details.querySelector("pre").textContent = JSON.stringify(rows,null,2);

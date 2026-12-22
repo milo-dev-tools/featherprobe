@@ -14,7 +14,7 @@ window.auditUI = (() => {
   const method = { password:"口令", totp:"口令 + 2FA", telegram:"Telegram" };
   const actor = { admin:"管理员", anonymous:"未登录", system:"系统" };
   const actions = {
-    login:"登录", logout:"退出登录", "totp.enable":"开启两步验证", "totp.disable":"关闭两步验证",
+    login:"登录", logout:"退出登录", "admin.setup":"初始化管理员", "totp.enable":"开启两步验证", "totp.disable":"关闭两步验证",
     "telegram.bind":"绑定 Telegram", "telegram.unbind":"解绑 Telegram",
     "server.create":"添加服务器", "server.delete":"删除服务器", "server.rename":"重命名服务器",
     "server.group":"调整服务器分组", "reporting.default":"修改默认上报间隔",
@@ -329,7 +329,7 @@ window.auditUI = (() => {
       if (signal.aborted || !state.loggedIn) return;
       const link = document.createElement("a");
       link.href = URL.createObjectURL(blob);
-      link.download = "nodepulse-" + category + "-" + time(end,true).slice(0,10) + ".csv";
+      link.download = "featherprobe-" + category + "-" + time(end,true).slice(0,10) + ".csv";
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href),1000);
       toast("已导出全部筛选结果，来源 IP 已脱敏");

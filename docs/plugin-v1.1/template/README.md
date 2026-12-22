@@ -1,6 +1,6 @@
 # nodepulse-load
 
-这是 NodePulse 插件标准 v1.1 的独立 Rust 示例，规范见仓库中的 `docs/plugin-standard.md`。每次调用读取一次 Linux 的 `/proc/loadavg`，只使用前三个负载均值，输出单行 JSON 后退出。权限为 `system.read`，无需网络或第三方依赖。
+这是 FeatherProbe 插件标准 v1.1 的独立 Rust 示例，规范见仓库中的 `docs/plugin-standard.md`。每次调用读取一次 Linux 的 `/proc/loadavg`，只使用前三个负载均值，输出单行 JSON 后退出。权限为 `system.read`，无需网络或第三方依赖。
 
 ## 本地试跑
 

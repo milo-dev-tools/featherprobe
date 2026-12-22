@@ -6,6 +6,7 @@ import { catalog } from "../src/plugins.js";
 import { shareSnapshot } from "../src/report-shares.js";
 import media from "../../docs/plugin-v1/media.report.example.json" with { type:"json" };
 import load from "../../plugins/load/report.example.json" with { type:"json" };
+import legacyLoad from "../public/plugins/load/0.1.0/plugin.json" with { type:"json" };
 import trace from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtrace from "../../plugins/backtrace/report.example.json" with { type:"json" };
 
@@ -37,6 +38,24 @@ test("media, trace, load and return paths render independent of the admin UI",()
     assert.match(render(report,true),/192\.0\.2\.1/);
   }
   assert.equal((render(trace).match(/<path vector-effect="non-scaling-stroke" d="M[^"]+M/g)||[]).length,1);
+});
+
+test("diagnostics share only system readings and old load links still render",()=>{
+  const diagnostic = structuredClone(load);
+  diagnostic.results.slice(22).forEach(row => { row.name = "private-worker"; });
+  for (const include of [true,false]) {
+    const html = render(diagnostic,include);
+    assert.match(html,/系统性能诊断/);
+    assert.match(html,/CPU 忙碌/);
+    assert.match(html,/0\.42/);
+    assert.doesNotMatch(html,/private-worker|cpu_top|rss_top/);
+  }
+  const {manifest,report,views} = legacyLoad;
+  const old = render({duration_ms:1,results:[{window_min:5,load:1.23,status:"ok"}]},
+    false,{...manifest,report,views});
+  assert.match(old,/系统负载快照/);
+  assert.match(old,/1\.23/);
+  assert.doesNotMatch(old,/系统性能诊断|CPU 忙碌|undefined|NaN/);
 });
 
 const future = {

@@ -460,7 +460,7 @@ impl Runner {
         installed.check();
         let mut generic = generic::Inventory::default();
         generic.refresh();
-        let install_authorized = std::env::var("NODEPULSE_PLUGIN_INSTALL").as_deref() == Ok("1")
+        let install_authorized = crate::setting(&["PLUGIN_INSTALL"]).as_deref() == Some("1")
             && install::secure_panel(url)
             && management::can_install();
         Self {

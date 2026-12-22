@@ -368,6 +368,12 @@ mod tests {
     use crate::plugins::{Guard, Runner};
     use std::os::unix::fs::DirBuilderExt;
     use std::time::{Duration, Instant};
+    // Retain the immutable list/coverage contract as a regression fixture.
+    // Signature and lifecycle tests below exercise the current release.
+    const SNAPSHOT: &[u8] =
+        include_bytes!("../../../../../server/public/plugins/load/0.1.0/plugin.json");
+    const SNAPSHOT_REPORT: &[u8] =
+        include_bytes!("../../../../../docs/plugin-v1.1/template/report.example.json");
     const RAW: &[u8] = include_bytes!("../../../../../plugins/load/plugin.json");
     const SIG: &[u8] = include_bytes!("../../../../../plugins/load/plugin.json.sig");
     #[cfg(target_arch = "aarch64")]
@@ -442,7 +448,7 @@ mod tests {
 
     #[test]
     fn parameters_fields_and_coverage() {
-        let mut doc = parse(RAW).unwrap();
+        let mut doc = parse(SNAPSHOT).unwrap();
         let spec = &mut doc["manifest"]["parameters"];
         spec["sample_count"] = json!({"type":"integer","minimum":1,"maximum":3,"default":1});
         spec["family"] = json!({"type":"enum","choices":["ipv4","ipv6"],"default":"ipv6"});
@@ -470,7 +476,7 @@ mod tests {
         ] {
             assert!(desc.arguments(&bad).is_err());
         }
-        let report = include_bytes!("../../../../../plugins/load/report.example.json");
+        let report = SNAPSHOT_REPORT;
         let defaults = desc.arguments(&json!({})).unwrap().1;
         let mut r = desc.report(report, &defaults).unwrap();
         assert!(desc.report(report, &params).is_err());
@@ -490,6 +496,34 @@ mod tests {
             wrong["results"][0][field] = bad;
             assert!(desc.report(line(&wrong).as_bytes(), &params).is_err());
         }
+    }
+
+    #[test]
+    fn diagnostics_stay_within_snapshot_policy_and_reject_stale_inputs() {
+        let old = Descriptor::new(parse(SNAPSHOT).unwrap()).unwrap();
+        let desc = Descriptor::new(parse(RAW).unwrap()).unwrap();
+        assert_eq!(old.id(), desc.id());
+        assert!(old.allows_update(&desc));
+        let (argv, params) = desc
+            .arguments(&json!({"seconds":1,"processes":"top"}))
+            .unwrap();
+        assert_eq!(argv, ["--json", "--processes", "top", "--seconds", "1"]);
+        assert!(desc.arguments(&json!({"processes":"summary"})).is_ok());
+        for bad in [
+            json!({"windows":["15","1"]}),
+            json!({"seconds":"1"}),
+            json!({"seconds":0}),
+            json!({"processes":"all"}),
+        ] {
+            assert!(desc.arguments(&bad).is_err());
+        }
+        assert!(desc.report(SNAPSHOT_REPORT, &params).is_err());
+        let report = include_bytes!("../../../../../plugins/load/report.example.json");
+        let mut data = desc.report(report, &params).unwrap();
+        data["results"][1] = data["results"][0].clone();
+        assert!(desc
+            .report(format!("{data}\n").as_bytes(), &params)
+            .is_err());
     }
 
     #[test]
@@ -592,7 +626,7 @@ mod tests {
         ));
         let mut run = json!({"type":"plugin_run","protocol_version":1,"run_id":"test-load-01",
             "plugin":id,"version":target,"descriptor_sha256":msg["descriptor_sha256"],
-            "timeout_sec":5,"params":{"windows":["15","1"]}});
+            "timeout_sec":5,"params":{"seconds":1,"processes":"top"}});
         assert_eq!(runner.handle(&run, &mut guard).unwrap()["code"], "disabled");
         msg.as_object_mut().unwrap().remove("release");
         let manage = |n, action: &str, runner: &mut Runner, guard: &mut Guard| {
@@ -617,8 +651,16 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         };
         assert_eq!(reply["type"], "plugin_result", "{reply}");
-        assert_eq!(reply["report"]["results"][0]["window_min"], 15);
-        assert_eq!(reply["report"]["results"][1]["window_min"], 1);
+        let rows = reply["report"]["results"].as_array().unwrap();
+        assert!((22..=42).contains(&rows.len()));
+        assert_eq!(rows[0]["kind"], "cores");
+        assert_eq!(rows[0]["rank"], 0);
+        assert!(rows[0]["pid"].is_null() && rows[0]["name"].is_null());
+        assert!(rows[0]["value"].is_number() || rows[0]["value"].is_null());
+        for row in &rows[22..] {
+            assert!(matches!(row["kind"].as_str(), Some("cpu_top" | "rss_top")));
+            assert!((1..=10).contains(&row["rank"].as_u64().unwrap()));
+        }
         run["run_id"] = "test-load-02".into();
         assert_eq!(
             runner.handle(&run, &mut guard).unwrap()["code"],

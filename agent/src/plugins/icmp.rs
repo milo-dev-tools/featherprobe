@@ -70,7 +70,7 @@ impl Plan {
         managed: bool,
     ) -> Result<Option<Self>> {
         if !approved(desc, digest, managed)
-            || std::env::var_os("NODEPULSE_ICMP_BROKER").is_some_and(|v| v != "1")
+            || crate::setting(&["ICMP_BROKER"]).is_some_and(|v| v != "1")
             || !std::fs::read_to_string("/proc/sys/net/ipv4/ping_group_range")
                 .is_ok_and(|range| blocked(&range))
         {
