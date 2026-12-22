@@ -1,7 +1,7 @@
 // Test authentication against a fresh local Hub. No production credentials,
 // existing Wrangler persistence, or outbound network access are required.
 import { createHmac, randomUUID } from "node:crypto";
-import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -17,7 +17,7 @@ function local(origin) {
 }
 
 export async function startLocalWorker({ password, vars = {}, allowedOrigins = [], mockJson = {}, mockFiles = {}, archive = false,
-  testPluginPublicKey }) {
+  testPluginPublicKey, omitBundledPlugin }) {
   allowedOrigins.forEach(local);
   if (testPluginPublicKey !== undefined && !/^[a-f0-9]{64}$/.test(testPluginPublicKey))
     throw Error("Expected hex test public key");
@@ -45,6 +45,13 @@ bucket_name = "audit-local-fixture"
     // Snapshot the source and plugin catalog. Local edits must not reset
     // test WebSockets through Wrangler hot reload during TOTP waits.
     cpSync(join(root, "src"), "server/src", { recursive: true });
+    // Exercise dynamic enrollment without colliding with a production
+    // descriptor of the same ID/version. Only adjust this temporary copy.
+    if (testPluginPublicKey && omitBundledPlugin) {
+      const file = "server/src/generic-catalog.json";
+      const releases = JSON.parse(readFileSync(file,"utf8"));
+      writeFileSync(file,JSON.stringify(releases.filter(p=>p.manifest.id!==omitBundledPlugin)));
+    }
     for (const name of readdirSync(join(root, "../plugins"))) {
       const manifest = join(root, "../plugins", name, "manifest.json");
       if (existsSync(manifest)) cpSync(manifest, join("plugins", name, "manifest.json"));

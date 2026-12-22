@@ -1,32 +1,32 @@
 {
   "repository": "milo-dev-tools/featherprobe",
   "agent": {
-    "version": "0.9.0",
-    "installer_sha256": "8d197e408b1900e0317218f7a532995c6b263b7829ab6f06185d569f91dca0f6"
+    "version": "0.10.0",
+    "installer_sha256": "0be9b8126d1da0b2eba6a478b0fdce617a4a59822d4c7018de58f108c4d632c8"
   },
   "files": {
     "/agent/nodepulse-agent-x86_64": {
-      "tag": "nodepulse-agent-v0.9.0",
+      "tag": "nodepulse-agent-v0.10.0",
       "name": "nodepulse-agent-x86_64",
-      "sha256": "4c1875a0796bab62d8a8c4fcb833a399b4e0c13379c909f70cd2bd375a9f8482",
-      "bytes": 2258176
+      "sha256": "757ee89b0fa86307ef48a48ded09ba1d4714296fc388ab1053824b5ba94cc72f",
+      "bytes": 2271072
     },
     "/agent/nodepulse-agent-x86_64.sha256": {
-      "tag": "nodepulse-agent-v0.9.0",
+      "tag": "nodepulse-agent-v0.10.0",
       "name": "nodepulse-agent-x86_64.sha256",
-      "sha256": "37340a7ebd5b6aec1c3e0c93cd936f334bba888dfde6ed83053b035a033fbbb4",
+      "sha256": "49e1369e60f4934d3bf137ad02a1d512f70cb129623e5ef7a33387f7f7ba06cd",
       "bytes": 89
     },
     "/agent/nodepulse-agent-aarch64": {
-      "tag": "nodepulse-agent-v0.9.0",
+      "tag": "nodepulse-agent-v0.10.0",
       "name": "nodepulse-agent-aarch64",
-      "sha256": "ed877e63be94a8d359f5983aa2941bfa12cea5fab04c5c045c380499c550e252",
-      "bytes": 1913040
+      "sha256": "6bf0ed24c3ffd2ea515fc47a247c5b889a363fb4f38eacff911cd4cf120eb6d2",
+      "bytes": 1923904
     },
     "/agent/nodepulse-agent-aarch64.sha256": {
-      "tag": "nodepulse-agent-v0.9.0",
+      "tag": "nodepulse-agent-v0.10.0",
       "name": "nodepulse-agent-aarch64.sha256",
-      "sha256": "44d77aeb53dbd8d9eaebe86fe599487abab9a13d170a2c4781913671bf6bfbbf",
+      "sha256": "b2cd07dddee3f5cc50fbdd7a3e34fac45c59f077bd57651c80fdddc24ae430e4",
       "bytes": 90
     },
     "/plugins/media/nodepulse-media-linux-x86_64": {
@@ -64,6 +64,30 @@
       "name": "nodepulse-backtrace-linux-aarch64",
       "sha256": "026111d6974ac2f267ab652fad605f9f613f10d2f02a80a6578659af662f4d9f",
       "bytes": 2560968
+    },
+    "/plugins/benchmark/0.1.0/plugin.json": {
+      "tag": "nodepulse-benchmark-v0.1.0",
+      "name": "plugin.json",
+      "sha256": "029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be",
+      "bytes": 3405
+    },
+    "/plugins/benchmark/0.1.0/plugin.json.sig": {
+      "tag": "nodepulse-benchmark-v0.1.0",
+      "name": "plugin.json.sig",
+      "sha256": "0f38d9d01140693cc77d75573fed4ea7fc06e237d08d165c4fd4be9f38e0e529",
+      "bytes": 129
+    },
+    "/plugins/benchmark/0.1.0/nodepulse-benchmark-linux-x86_64": {
+      "tag": "nodepulse-benchmark-v0.1.0",
+      "name": "nodepulse-benchmark-linux-x86_64",
+      "sha256": "df45bcc3fa156c77aa0965af1b1773b2fa03f06fb83ebac997adb4ed63b598d9",
+      "bytes": 466952
+    },
+    "/plugins/benchmark/0.1.0/nodepulse-benchmark-linux-aarch64": {
+      "tag": "nodepulse-benchmark-v0.1.0",
+      "name": "nodepulse-benchmark-linux-aarch64",
+      "sha256": "6b7e8556b8a9750e776ae2fc92135adbd823ef161e1c07decd31db9f33165df6",
+      "bytes": 418560
     },
     "/plugins/load/0.2.0/plugin.json": {
       "tag": "nodepulse-load-v0.2.0",
@@ -116,25 +140,25 @@
   },
   "collectors": {
     "featherprobe-ssh-summary-x86_64": {
-      "tag": "nodepulse-agent-v0.9.0",
+      "tag": "nodepulse-agent-v0.10.0",
       "name": "featherprobe-ssh-summary-x86_64",
       "sha256": "a556632fc0a1d481bc8bbf80654322f3a2bf71b630148ff92bb98c413c831351",
       "bytes": 377960
     },
     "featherprobe-ssh-summary-x86_64.sha256": {
-      "tag": "nodepulse-agent-v0.9.0",
+      "tag": "nodepulse-agent-v0.10.0",
       "name": "featherprobe-ssh-summary-x86_64.sha256",
       "sha256": "4f2060f1e77eef31d152157d508f997654850e40f24b2e19c405d3613cd0b351",
       "bytes": 98
     },
     "featherprobe-ssh-summary-aarch64": {
-      "tag": "nodepulse-agent-v0.9.0",
+      "tag": "nodepulse-agent-v0.10.0",
       "name": "featherprobe-ssh-summary-aarch64",
       "sha256": "9e247569a5f190f3cf742dc0f141ddcf7847dd1ce4564bb0fa9710f81c79a3ae",
       "bytes": 337328
     },
     "featherprobe-ssh-summary-aarch64.sha256": {
-      "tag": "nodepulse-agent-v0.9.0",
+      "tag": "nodepulse-agent-v0.10.0",
       "name": "featherprobe-ssh-summary-aarch64.sha256",
       "sha256": "92ed0157c88ec85bd0fc7a7aa5d3ed7dba37ee0e78abd6b2ecf86134b7487daf",
       "bytes": 99

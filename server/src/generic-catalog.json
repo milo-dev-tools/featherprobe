@@ -193,6 +193,156 @@
     "descriptor_sha256": "73d56c38fc7a19cc979c26a3a5bbe2304bc666723b490d0986e51bd4b5c9b08c"
   },
   {
+    "cost": {
+      "cpu_threads": 1,
+      "temporary_bytes": 268435456
+    },
+    "manifest": {
+      "cache_ttl_sec": 0,
+      "category": "benchmark",
+      "id": "nodepulse-benchmark",
+      "limits": {
+        "memory_mib": 32,
+        "min_interval_sec": 600,
+        "stderr_bytes": 1024,
+        "stdout_bytes": 8192,
+        "timeout_sec": 60
+      },
+      "manifest_version": 1,
+      "name": "硬件测评",
+      "parameters": {
+        "disk_mib": {
+          "default": 64,
+          "maximum": 256,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "items": {
+          "choices": [
+            "cpu",
+            "memory",
+            "disk"
+          ],
+          "default": [
+            "cpu",
+            "memory",
+            "disk"
+          ],
+          "type": "enum_list"
+        },
+        "seconds": {
+          "default": 2,
+          "maximum": 5,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "permissions": [
+        "cpu.benchmark",
+        "disk.temporary",
+        "system.read"
+      ],
+      "schema_version": 1,
+      "version": "0.1.0",
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 418560,
+          "sha256": "6b7e8556b8a9750e776ae2fc92135adbd823ef161e1c07decd31db9f33165df6",
+          "signature": "03befaeae6412b52a0bc62f9b964ab026bfa43ae0e37d4491143c95c1a5f93403757086fc6b97d79596148ef9cf91a0621a5b0b549cf5a6eacfe774b6a770604"
+        },
+        "linux-x86_64": {
+          "bytes": 466952,
+          "sha256": "df45bcc3fa156c77aa0965af1b1773b2fa03f06fb83ebac997adb4ed63b598d9",
+          "signature": "df0549e3f4cca158b04d9e172779d7f92367496e35692050098dc93c8ddaad915051175b4c3433a1399dd75e902df79e10c33b379e128f66fb2d5570a6474706"
+        }
+      }
+    },
+    "metadata": {
+      "author": "FeatherProbe",
+      "description": "测量单核 CPU、内存带宽和磁盘顺序读写，汇总综合分。每次运行前需确认。CPU 和内存测试会占用单核，磁盘项写入并读回 16–256 MiB 临时数据，不使用网络。",
+      "icon": "gauge",
+      "min_agent_version": "0.10.0"
+    },
+    "report": {
+      "fields": {
+        "kind": {
+          "choices": [
+            "cpu_score",
+            "cpu_ops",
+            "memory_mib_s",
+            "disk_write_mib_s",
+            "disk_read_mib_s",
+            "total_score",
+            "cores",
+            "mem_total_mib",
+            "disk_file_mib",
+            "network"
+          ],
+          "label": "指标",
+          "type": "enum"
+        },
+        "note": {
+          "label": "说明",
+          "max_length": 128,
+          "nullable": true,
+          "type": "string"
+        },
+        "rank": {
+          "label": "排名",
+          "maximum": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "choices": [
+            "ok",
+            "unavailable",
+            "partial"
+          ],
+          "label": "状态",
+          "type": "enum"
+        },
+        "value": {
+          "label": "测量值",
+          "maximum": 1000000000000,
+          "minimum": 0,
+          "nullable": true,
+          "type": "number"
+        }
+      },
+      "max_rows": 10,
+      "min_rows": 10,
+      "row_key": [
+        "kind",
+        "rank"
+      ]
+    },
+    "standard_version": "1.1",
+    "views": [
+      {
+        "columns": [
+          "kind",
+          "rank",
+          "value",
+          "status",
+          "note"
+        ],
+        "type": "table"
+      },
+      {
+        "field": "status",
+        "negative": [
+          "unavailable"
+        ],
+        "positive": [
+          "ok"
+        ],
+        "type": "status"
+      }
+    ],
+    "descriptor_sha256": "029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be"
+  },
+  {
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,

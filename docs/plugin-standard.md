@@ -11,7 +11,7 @@
 | 接入 | 社区通用插件经审核、重建、签名、官方发布及上架后由面板动态登记 | 不支持从任意 URL 动态加载清单 |
 | 安装 | 按版本标签获取描述、分离签名和本机架构制品 | WSS、节点安装授权、root、安全目录、受信发布公钥 |
 | 运行 | `system` 或 `network` 分类，可声明 `system.read`、`network.https` 或第 4.4 节的独立权限 `network.icmp` | 单程序最多 4 MiB，地址空间最多 40 MiB。普通插件拒绝高开销权限及 `cost` |
-| 高消耗运行 | 开发版 Agent 0.10.0 可协商 `plugin_benchmark_v1`，仅支持官方[硬件测评 0.1.0](../plugins/benchmark/README.md) | 每次在服务器页核对资源消耗并独立确认，详见[第 7.3 节](#73-硬件测评逐次确认) |
+| 高消耗运行 | Agent 0.10.0 可协商 `plugin_benchmark_v1`，仅支持官方[硬件测评 0.1.0](../plugins/benchmark/README.md) | 每次在服务器页核对资源消耗并独立确认，详见[第 7.3 节](#73-硬件测评逐次确认) |
 | 展示 | 三类参数，表格、指标、状态、柱状图或折线图 | 复杂跨字段业务校验仍需专用适配器，Media 保留专用流程 |
 
 **版本分层**　外层 `standard_version` 为字符串 `"1.1"`，内层 `manifest_version`、报告 `schema_version` 和 WSS `protocol_version` 仍为整数 `1`。插件二进制另有自己的发布版本。禁止把外层字段写入严格的 v1 清单，或向未协商能力的旧 Agent 发送扩展字段。
@@ -288,7 +288,7 @@ plugins/<slug>/
 | `plugins_v1` | Agent 0.2.0 起支持上报清单、执行已启用的兼容插件 |
 | `plugin_manage_v1` | 依赖 `plugins_v1`。Agent 0.2.1 起支持启动、停用、卸载。旧 `.media-managed` 文件只授权这三项 |
 | `plugin_install_v1` | 同时依赖以上两项。Agent 0.3.0 起支持按签名安装或更新。需节点显式配置 `NODEPULSE_PLUGIN_INSTALL=1`、root 身份、安全目录及 WSS 连接 |
-| `plugin_benchmark_v1` | 开发版 Agent 0.10.0 起，须同时具备通用插件能力、root 服务用户及 WSS。仅接受本连接 hello 协商的能力 |
+| `plugin_benchmark_v1` | Agent 0.10.0 起，须同时具备通用插件能力、root 服务用户及 WSS。仅接受本连接 hello 协商的能力 |
 
 Hub 只使用当前连接的 `hello.arch` 选择 `linux-x86_64` 或 `linux-aarch64`。重连后等待新清单，`plugins_updated` 不能改变下载架构。Hub 在返回给浏览器的非当前版本条目中补充 `update_available`。严格低于商店版本的有效三段版本号得到 `true`，高于商店版本或未知版本得到 `false`，无法解析的版本用空字符串表示。当前版保留原四个字段。
 

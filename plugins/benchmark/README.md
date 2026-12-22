@@ -4,7 +4,7 @@
 
 ## 接入与确认
 
-本目录提供源码、草稿和样本。商店上架还需经过审核、双架构构建、签名和发布。安装与运行要求 Agent 0.10.0 或更高版本，且节点已协商 `plugin_benchmark_v1`。每次运行前请核对节点、插件版本、选项、CPU 占用和磁盘写入量。取消、超时或更改参数都需要重新确认。已安装插件不会自动运行。
+[GitHub Release](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-benchmark-v0.1.0) 提供两种 Linux 架构的程序、签名描述和校验和。安装与运行要求 Agent 0.10.0 或更高版本，且节点已协商 `plugin_benchmark_v1`。每次运行前请核对节点、插件版本、选项、CPU 占用和磁盘写入量。取消、超时或更改参数都需要重新确认。已安装插件不会自动运行。
 
 [插件标准](../../docs/plugin-standard.md)第 4.4 节规定了高开销权限。当前执行器只接受官方 `nodepulse-benchmark` 0.1.0 的审核配置，类别为 `benchmark`，权限为 `cpu.benchmark`、`disk.temporary`、`system.read`。最后一项用于读取逻辑核数、内存总量和当前进程可见的 CPU 配额。签名预算为单线程、临时文件最多 268435456 字节。社区提交和其他插件无法借用此配置。
 

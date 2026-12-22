@@ -16,7 +16,7 @@
 
 ### 下载并校验
 
-[Agent 0.9.0 发布页](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.9.0)提供 [Linux x86_64](https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v0.9.0/featherprobe-ssh-summary-x86_64) 和 [Linux ARM64](https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v0.9.0/featherprobe-ssh-summary-aarch64) 两个附件及各自的 `.sha256` 校验文件。先从可信源码核对[发布清单](../../server/src/release-lock.json)中的版本和摘要，例如 `collectors["featherprobe-ssh-summary-x86_64"].sha256`。仅凭同一次下载的校验文件无法确认来源。
+[Agent 0.10.0 发布页](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.10.0)提供 [Linux x86_64](https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v0.10.0/featherprobe-ssh-summary-x86_64) 和 [Linux ARM64](https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v0.10.0/featherprobe-ssh-summary-aarch64) 两个附件及各自的 `.sha256` 校验文件。先从可信源码核对[发布清单](../../server/src/release-lock.json)中的版本和摘要，例如 `collectors["featherprobe-ssh-summary-x86_64"].sha256`。仅凭同一次下载的校验文件无法确认来源。
 
 以下命令用于首次安装。请在目标 VPS 的独立 root 会话执行，使用 Linux 的 curl、sha256sum 和 GNU coreutils。命令核对安装目录和文件摘要，遇到同名文件会停止，不会修改 Agent 配置或重启服务。
 
@@ -49,7 +49,7 @@ test ! -e "$dest"
 test ! -L "$dest"
 tmp=$(mktemp -d "$dir/.ssh-summary.XXXXXXXX")
 trap 'rm -f "$tmp/collector"; rmdir "$tmp"' EXIT
-url=https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v0.9.0
+url=https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v0.10.0
 curl -q -fsSL --proto '=https' --proto-redir '=https' --max-redirs 1 \
   --connect-timeout 10 --max-time 90 --max-filesize 1048576 \
   -o "$tmp/collector" "$url/featherprobe-ssh-summary-$arch"

@@ -19,9 +19,9 @@ die() { echo "错误：$*" >&2; exit 1; }
 info() { echo "==> $*"; }
 
 # 由发布工具同步，不读取同站的可变校验文件。
-AGENT_VERSION=0.9.0
-SHA256_X86_64=4c1875a0796bab62d8a8c4fcb833a399b4e0c13379c909f70cd2bd375a9f8482
-SHA256_AARCH64=ed877e63be94a8d359f5983aa2941bfa12cea5fab04c5c045c380499c550e252
+AGENT_VERSION=0.10.0
+SHA256_X86_64=757ee89b0fa86307ef48a48ded09ba1d4714296fc388ab1053824b5ba94cc72f
+SHA256_AARCH64=6bf0ed24c3ffd2ea515fc47a247c5b889a363fb4f38eacff911cd4cf120eb6d2
 
 BIN_DIR=/usr/local/bin
 BIN_PATH="$BIN_DIR/nodepulse-agent"

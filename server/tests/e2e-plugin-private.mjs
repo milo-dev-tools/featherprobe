@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import WebSocket from "ws";
 import { authenticator,startLocalWorker } from "./auth-fixture.mjs";
-import { sshSummary as policy } from "../src/plugin-contract.js";
+import { benchmark, sshSummary as policy } from "../src/plugin-contract.js";
 
 const {id:plugin,version,descriptor_sha256,capability,action} = policy;
 async function waitFor(check) {
@@ -61,7 +61,12 @@ test("an authorized private read never becomes a normal report, a share or anoth
   }
   const profiles = (await api("plugins")).permission_profiles;
   assert.deepEqual(profiles[plugin],{tier:"normal",optional:[action],version,descriptor_sha256,high_cost:false});
-  assert(Object.values(profiles).every(p=>p.tier==="normal"&&!p.high_cost));
+  assert.equal(profiles[benchmark.id].version,benchmark.version);
+  assert.deepEqual(profiles[benchmark.id].optional,[]);
+  for (const [id, profile] of Object.entries(profiles)) {
+    assert.equal(profile.tier,"normal",id);
+    assert.equal(profile.high_cost,id===benchmark.id,id);
+  }
   const a = await connect("验证节点"), b = await connect("另一节点"), legacy = await connect("旧版节点",false,"0.8.1");
   legacy.send({type:"plugins_updated",...legacy.info,capabilities:[...legacy.info.capabilities,capability]});
   await legacy.sync();
