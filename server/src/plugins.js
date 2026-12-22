@@ -1,7 +1,8 @@
 import media from "../../plugins/media/manifest.json" with { type: "json" };
 import approved from "./generic-catalog.json" with { type: "json" };
-import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary } from "./plugin-contract.js";
+import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary, benchmark } from "./plugin-contract.js";
 import { descriptorProof, restoreDescriptor } from "./project-catalog.js";
+import { benchmarkPlan, BenchmarkConfirmations } from "./benchmark-confirmations.js";
 import { officialPlugin } from "./plugin-release.js";
 
 const day = 86400000;
@@ -10,7 +11,9 @@ const managementTimeout = 12000;
 const installTimeout = 60000;
 const errors = new Set(["not_installed","disabled","unsupported_version","invalid_params","policy_denied",
   "install_disabled","already_installed","already_current","unsupported_arch","download_failed","verification_failed","install_failed",
-  "busy","rate_limited","timeout","cancelled","output_limit","invalid_report","plugin_failed"]);
+  "busy","rate_limited","timeout","cancelled","output_limit","invalid_report","plugin_failed",
+  "confirmation_required","confirmation_expired","confirmation_invalid","benchmark_unsupported",
+  "insufficient_space","scratch_unavailable","scratch_cleanup_failed"]);
 const integer = (n, min = 0, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(n) && n >= min && n <= max;
 const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const only = (v, keys) => object(v) && Object.keys(v).every(k => keys.includes(k));
@@ -19,10 +22,10 @@ const fail = (error, status = 400) => json({ error }, status);
 
 function auditStatus(code) {
   if (!code) return "success";
-  if (code === "timeout") return "expired";
+  if (code === "timeout" || code === "confirmation_expired") return "expired";
   if (code === "cancelled" || code === "server_deleted") return "cancelled";
   if (code === "rate_limited") return "limited";
-  if (["confirmation_required","management_disabled","install_disabled","policy_denied"].includes(code)) return "denied";
+  if (["confirmation_required","confirmation_invalid","benchmark_unsupported","management_disabled","install_disabled","policy_denied"].includes(code)) return "denied";
   return "failed";
 }
 
@@ -121,6 +124,8 @@ export function inventory(msg, entries = registry, keepUnknown = false) {
   if (supported && msg.capabilities.includes("plugin_generic_v1")) capabilities.push("plugin_generic_v1");
   if (capabilities.includes("plugin_generic_v1") && msg.capabilities.includes(sshSummary.capability))
     capabilities.push(sshSummary.capability);
+  if (capabilities.includes("plugin_generic_v1") && msg.capabilities.includes(benchmark.capability))
+    capabilities.push(benchmark.capability);
   const pending = { capabilities, plugins_reported_at:null, plugins:[] };
   if (!supported || !Array.isArray(msg.plugins)) return pending;
   const items = new Map();
@@ -174,6 +179,8 @@ export function genericError(att, manifest) {
       !releaseVersion(att.agent_version) || canUpdate(att.agent_version, manifest.metadata.min_agent_version))
     return "unsupported_version";
   if (!["x86_64","aarch64"].includes(att.arch)) return "unsupported_arch";
+  if (manifest.id === benchmark.id && (!att.benchmark_generation || !att.capabilities.includes(benchmark.capability)))
+    return "benchmark_unsupported";
   return null;
 }
 
@@ -356,6 +363,7 @@ export class PluginStore {
     this.previous = new Map();
     this.pinCount = 0;
     this.sql = hub.sql;
+    this.confirmations = new BenchmarkConfirmations(hub);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS plugin_pins (
       plugin TEXT NOT NULL, version TEXT NOT NULL, proof TEXT NOT NULL,
       PRIMARY KEY(plugin,version)
@@ -494,12 +502,13 @@ export class PluginStore {
     const ttl = report ? adapters.get(manifest).ttl(report, manifest.cache_ttl_sec) : 0;
     const rows = this.sql.exec(`UPDATE plugin_runs SET status=?,code=?,finished_at=?,report=?,expires_at=?
       WHERE run_id=? AND ${active} RETURNING audit_id,created_at`,
-      status, code, now, report ? JSON.stringify(report) : null, report ? now + ttl*1000 : null, run.run_id);
+      status, code, now, report ? JSON.stringify(report) : null, report && run.plugin !== benchmark.id ? now + ttl*1000 : null, run.run_id);
     this.auditResults(rows, code, now);
   }
 
   removeServer(server) {
     this.hub.advanced?.removeServer(server);
+    this.confirmations.clear("server=?",server);
     const rows = this.sql.exec(`SELECT audit_id,created_at FROM plugin_runs WHERE server_id=? AND ${active}`, server);
     this.auditResults(rows, "server_deleted", Date.now());
     this.sql.exec("DELETE FROM plugin_runs WHERE server_id=?", server);
@@ -508,12 +517,14 @@ export class PluginStore {
   disconnect(att) {
     if (!att?.connection) return;
     this.hub.advanced?.disconnect(att);
+    if (att.benchmark_generation) this.confirmations.clear("server=? AND connection=?",att.server_id,att.connection);
     const run = this.one(`server_id=? AND connection=? AND ${active}`, att.server_id, att.connection);
     if (run) this.finish(run, "failed", "offline");
   }
 
   sweep() {
     const now = Date.now();
+    this.confirmations.clear("expires<=?",now);
     const rows = this.sql.exec(`UPDATE plugin_runs SET status=CASE WHEN trigger='manage' THEN 'failed' ELSE 'timed_out' END,
       code='timeout',finished_at=? WHERE ${active} AND deadline<=? RETURNING audit_id,created_at`, now, now);
     this.auditResults(rows, "timeout", now);
@@ -523,8 +534,9 @@ export class PluginStore {
   nextWake() {
     const deadline = this.sql.exec(`SELECT MIN(deadline) AS t FROM plugin_runs WHERE ${active}`).one().t;
     const oldest = this.sql.exec("SELECT MIN(created_at) AS t FROM plugin_runs").one().t;
-    if (oldest === null) return null;
-    return Math.min(deadline ?? Infinity, oldest + 7*day);
+    const approval = this.confirmations.nextWake();
+    if (oldest === null) return approval;
+    return Math.min(deadline ?? Infinity, oldest + 7*day, approval ?? Infinity);
   }
 
   message(att, msg, raw) {
@@ -761,13 +773,31 @@ export class PluginStore {
     const adapter = adapters.get(manifest);
     if (!adapter) return reject("unsupported_version", 409);
     const { version, schema_version, limits, descriptor_sha256 } = manifest;
-    if (!only(body, ["plugin","params","refresh"]) ||
+    const measured = id === benchmark.id;
+    const prepare = measured && body.confirmation === "prepare";
+    if (measured) {
+      // Recheck after the asynchronous body read. The rest of the path to
+      // socket dispatch is synchronous, including the one-time DELETE.
+      if (!session?.id || !this.hub.auth.active(session.id)) return fail("unauthorized",401);
+      if (prepare) {
+        if (!only(body,["plugin","params","confirmation"])) return reject("invalid_params");
+      } else {
+        if (typeof body.confirm !== "boolean" || typeof body.confirmation_id !== "string" ||
+            body.confirmation_id.length !== 36) return reject("confirmation_required",403);
+        if (!body.confirm) {
+          if (!only(body,["plugin","confirmation_id","confirm"])) return reject("invalid_params");
+          const result = this.confirmations.take(server,session.id,body.confirmation_id,now);
+          return result.error ? fail(result.error,409) : json(result);
+        }
+        if (!only(body,["plugin","params","confirmation_id","confirm"])) return reject("invalid_params");
+      }
+    } else if (!only(body, ["plugin","params","refresh"]) ||
         (body.refresh !== undefined && typeof body.refresh !== "boolean")) return reject("invalid_params");
     const p = normalize(body.params, manifest);
     if (!p) return reject("invalid_params");
     if (!ws) return reject("offline", 409);
     if (this.hub.advanced?.busy(server)) return reject("busy",409);
-    if (pending && (pending.trigger === "manage" || pending.plugin !== id)) return reject("busy", 409);
+    if (pending && (measured || pending.trigger === "manage" || pending.plugin !== id)) return reject("busy", 409);
     if (!att?.capabilities?.includes("plugins_v1")) return reject("unsupported_version", 409);
     const incompatible = genericError(att, manifest);
     if (incompatible) return reject(incompatible, 409);
@@ -783,7 +813,7 @@ export class PluginStore {
       pending.version === version && pending.schema_version === schema_version &&
       pending.descriptor_sha256 === (descriptor_sha256 ?? null)
       ? json(expose(pending), 202) : reject("busy", 409);
-    if (!body.refresh) {
+    if (!measured && !body.refresh) {
       const hit = this.run("server_id=? AND connection=? AND plugin=? AND version=? AND schema_version=? AND params=? AND descriptor_sha256 IS ? AND expires_at>?",
         server, att.connection, id, version, schema_version, key, descriptor_sha256 ?? null, now);
       if (hit) return json({ ...expose(hit), cached:true });
@@ -792,6 +822,17 @@ export class PluginStore {
     const token = crypto.randomUUID();
     const timeout = adapter.timeout(p);
     if (!integer(timeout, 1, limits.timeout_sec)) return reject("policy_denied", 409);
+    let proof;
+    if (measured) {
+      const plan = benchmarkPlan(node,manifest,p);
+      if (prepare) {
+        const approval = this.operation(request,session,node,"benchmark_confirm",manifest);
+        return json(this.confirmations.prepare(session.id,att,plan,approval.record,now));
+      }
+      const result = this.confirmations.take(server,session.id,body.confirmation_id,now,att,plan);
+      if (result.error) return reject(result.error,409);
+      proof = result.proof;
+    }
     const deadline = now + (timeout + 5)*1000;
     const auditId = record("pending");
     this.sql.exec(`INSERT INTO plugin_runs
@@ -800,7 +841,8 @@ export class PluginStore {
       token, server, att.connection, id, version, schema_version, key, body.refresh ? "refresh" : "manual", now, deadline, auditId, descriptor_sha256 ?? null);
     this.hub.ctx.waitUntil(this.hub.wakeBy(deadline));
     try {
-      ws.send(JSON.stringify({ type:"plugin_run",protocol_version:1,run_id:token,plugin:id,version,params:p,timeout_sec:timeout,descriptor_sha256 }));
+      ws.send(JSON.stringify({ type:"plugin_run",protocol_version:1,run_id:token,plugin:id,version,params:p,timeout_sec:timeout,descriptor_sha256,
+        ...(proof && {benchmark:proof}) }));
     } catch {
       this.finish(get(token), "failed", "offline");
       return fail("offline", 409);

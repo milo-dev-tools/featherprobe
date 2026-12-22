@@ -47,7 +47,7 @@ const pluginStore = (() => {
   const displayVersion = p => listing(p)?.version || p.version;
   const origin = p => {
     if (!available(p) || !signed(p)) return null;
-    if (["nodepulse-media","nodepulse-load","nodepulse-backtrace","nodepulse-trace","nodepulse-docker"].includes(p.id))
+    if (benchmarkPlugin(p) || ["nodepulse-media","nodepulse-load","nodepulse-backtrace","nodepulse-trace","nodepulse-docker"].includes(p.id))
       return {label:"官方插件",tone:"info"};
     const proof = listing(p)?.community;
     if (!proof || proof.id !== p.id || proof.version !== p.version ||
@@ -406,6 +406,7 @@ const pluginStore = (() => {
     if (task?.pending) return "正在等待该服务器确认操作结果。";
     if (info.waiting) return "正在等待 Agent 上报插件清单。";
     if (info.oldOrigin) return pluginOriginHint;
+    if (info.needsUpgrade && benchmarkPlugin(product)) return benchmarkUpgradeHint;
     if (info.action === "install") return "仅安装到这台服务器。安装后默认停用，可在服务器页面启动。";
     if (info.action === "update") return "仅更新这台服务器上的插件，保留当前启停状态。";
     if (canOpenRunner(info)) return "进入插件页可查看这台服务器的检测设置和报告。";
@@ -596,6 +597,8 @@ const pluginStore = (() => {
     const command = state.agentRelease?.authorize;
     if (!command) return "<p>正在等待已核验的 Agent 发布信息，请刷新面板后重试。</p>";
     const version = product && pluginMinimum(product);
+    if (product && benchmarkPlugin(product) && !pluginAgentAtLeast(state.agentRelease?.version,version))
+      return "<p>"+benchmarkUpgradeHint+" 当前面板提供的 Agent 安装版本过低。</p>";
     const required = version ? `此插件需要 Agent v${esc(version)} 或更高版本${product.metadata ? "，并支持通用插件" : ""}。`
       : "Media 至少需要 Agent v0.3.0。通用插件请核对商店详情中的最低版本及节点能力。";
     return `<p>${required} 一键安装要求 Agent 以 root 身份连接 WSS 面板并获得本机授权。</p>
@@ -628,7 +631,8 @@ const pluginStore = (() => {
       ${row("权限等级",pluginAccess(p).label)}
       ${row("基础权限",pluginPermissionText(p))}
       ${pluginAccess(p).ssh ? row("可选高级权限","SSH 登录失败统计需要节点本机开启，每次通过动态码或 Telegram 单独授权。安装时不会开启。") : ""}
-      ${pluginAccess(p).highCost ? row("资源提示","高消耗，运行前需确认预算") : ""}
+      ${benchmarkPlugin(p) ? row("资源提示","每次运行前单独确认。单线程测评可能占满一个 CPU 核心，磁盘项最多写入并读回 256 MiB 临时文件。安装不会自动运行。")
+        : pluginAccess(p).highCost ? row("资源提示","高消耗，运行前需确认预算") : ""}
       ${linux(p).map(k => row("Linux "+platforms[k],fmtBytes(p.artifacts[k].bytes))).join("")}
       ${row("校验方式",p.standard_version === "1.1" ? "描述和程序双签名 · SHA-256" : signed(p) ? "Ed25519 + SHA-256" : "SHA-256")}
       ${row("内存预算",p.limits.memory_mib+" MiB")}
@@ -653,6 +657,9 @@ const pluginStore = (() => {
       infoOnly("节点上报的描述摘要缺失或与商店中的同版本描述不一致。请核对节点上的签名和文件，面板已暂停此插件的管理和运行。");
     } else if (arch && !linux(product).includes("linux-"+arch)) {
       infoOnly("此插件暂不支持该节点的架构。");
+    } else if (info.needsUpgrade && benchmarkPlugin(product) &&
+               !pluginAgentAtLeast(state.agentRelease?.version,pluginMinimum(product))) {
+      infoOnly(benchmarkUpgradeHint+" 当前面板提供的 Agent 安装版本过低。");
     } else if (info.oldOrigin) {
       const release = state.agentRelease;
       const command = pluginAgentAtLeast(release?.version,"0.8.1") && release.upgrade;

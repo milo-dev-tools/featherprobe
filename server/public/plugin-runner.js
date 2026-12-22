@@ -5,6 +5,8 @@
 const nodePlugins = (() => {
   const panel = () => $("plugin-runner-panel");
   const mediaID = "nodepulse-media";
+  const benchmarkFields = {items:"测评项目",seconds:"CPU、内存单项时长（秒）",disk_mib:"临时文件大小（MiB）"};
+  const benchmarkItems = {cpu:"CPU",memory:"内存",disk:"磁盘"};
   const { names, statuses, sources, reasons } = mediaLabels;
   // Optional translations are keyed by field name, never by plugin URL.
   // Unrecognized fields stay visible with their original identifiers.
@@ -32,14 +34,17 @@ const nodePlugins = (() => {
     ? 'YouTube<span class="pr-long"> Premium</span>' : esc(label(names,key));
   let view;
   window.addEventListener("pagehide",() => {
+    view?.cancelReview?.();
     if (view?.ssh) { view.ssh.clear(); controls(view); }
   });
 
   function close() {
+    view?.cancelReview?.();
     view?.ssh?.clear();
     view?.closeShares?.();
     clearTimeout(view?.timer);
     clearTimeout(view?.expire);
+    clearTimeout(view?.cooldown);
     view = null;
     panel().replaceChildren();
   }
@@ -63,6 +68,7 @@ const nodePlugins = (() => {
       }
       v.plugin = plugin;
       v.generic = plugin.standard_version === "1.1";
+      v.benchmark = benchmarkPlugin(plugin);
       v.path = "/api/servers/" + encodeURIComponent(id) + "/plugin-runs";
       v.query = "?plugin=" + encodeURIComponent(pluginId);
       content.innerHTML = `
@@ -85,7 +91,9 @@ const nodePlugins = (() => {
             <form id="pr-form" hidden>
               <div class="pr-row"><h3>检测设置</h3><button id="pr-reset" type="button">恢复默认</button></div>
               <fieldset id="pr-fields"></fieldset>
-              <button type="submit" id="pr-run" class="pr-action">${icon("play")}开始检测</button>
+              ${v.benchmark ? '<p id="pr-cost-error" role="alert"></p>' : ""}
+              <button type="submit" id="pr-run" class="pr-action"${v.benchmark ? ' aria-haspopup="dialog"' : ""}>
+                ${v.benchmark ? icon("gauge")+"核对资源用量" : icon("play")+"开始检测"}</button>
               <button type="button" id="pr-stop" class="pr-action" hidden>${icon("square")}取消检测</button>
               <p id="pr-hint"></p>
             </form>
@@ -148,17 +156,19 @@ const nodePlugins = (() => {
   // customizes labels, logos, grouping and the report visualization.
   function makeFields(v) {
     const {parameters, limits, cache_ttl_sec} = v.plugin;
+    if (v.benchmark) $("pr-cost-error").textContent = "";
     v.protocol = parameters.ip?.type === "enum" && parameters.ip.choices.every(ip => ["both","4","6"].includes(ip));
     const fields = [], advanced = [];
     v.order.clear();
-    for (const [key, spec] of Object.entries(parameters)) {
+    for (const key of Object.keys(v.benchmark ? benchmarkFields : parameters)) {
+      const spec = parameters[key];
       const coverage = v.generic && v.plugin.report.coverage;
       const dimension = coverage && coverage.parameter === key ? v.plugin.report.fields[coverage.field] : null;
       const routes = v.plugin.id === "nodepulse-backtrace" && key === "targets";
-      const title = routes ? "回程目标" : v.plugin.id === "nodepulse-load" && key === "seconds" ? "采样间隔（秒）" : esc(dimension?.label || label(fieldLabels,key));
+      const title = v.benchmark ? benchmarkFields[key] : routes ? "回程目标" : v.plugin.id === "nodepulse-load" && key === "seconds" ? "采样间隔（秒）" : esc(dimension?.label || label(fieldLabels,key));
       const id = "pr-param-" + esc(key);
       const options = routes ? Object.fromEntries(Object.entries(returnDestinations).map(([id,[name]]) => [id,name])) :
-        Object.hasOwn(optionLabels,key) ? optionLabels[key] : {};
+        v.benchmark && key === "items" ? benchmarkItems : Object.hasOwn(optionLabels,key) ? optionLabels[key] : {};
       const dest = v.media && ["timeout","jobs"].includes(key) ? advanced : fields;
       const mediaIP = v.protocol && key === "ip";
       const services = v.media && key === "services";
@@ -182,7 +192,7 @@ const nodePlugins = (() => {
         dest.push(`<fieldset id="${id}" class="pr-list">
           <legend>${title} <small></small></legend>
           <button type="button" class="pr-all"></button>
-          <div class="pr-choices${dimension && spec.choices.length === 3 && spec.choices.every(c => c.length <= 2) ? " pr-trio" : ""}">${spec.choices.map(value =>
+          <div class="pr-choices${v.benchmark || dimension && spec.choices.length === 3 && spec.choices.every(c => c.length <= 2) ? " pr-trio" : ""}">${spec.choices.map(value =>
             `<label title="${esc(routes ? returnDestinations[value].join(" · ") : services ? label(names,value) : value)}">
               ${services ? pluginServiceLogo(value) : ""}
               <span>${services ? serviceLabel(value) : esc(label(options,value))}${dimension?.unit ? " " + esc(pluginUnits[dimension.unit]) : ""}</span>
@@ -201,18 +211,25 @@ const nodePlugins = (() => {
       ${fields.join("")}
       ${parameters.processes && v.plugin.id === "nodepulse-load" ?
         '<p class="pr-note">进程排行会将短名称、PID 和资源用量回传面板。选择「仅系统指标」可跳过进程采集。公开分享不包含排行。</p>' : ""}
-      <details><summary>${icon("sliders-horizontal")}更多设置${icon("chevron-down")}</summary>
+      ${v.benchmark ? '<p id="pr-cost-hint"></p>' : `<details><summary>${icon("sliders-horizontal")}更多设置${icon("chevron-down")}</summary>
         <div class="pr-advanced">${advanced.join("")}
           ${cache_ttl_sec ? '<label><input type="checkbox" id="pr-refresh">跳过缓存，重新检测</label>' : ""}
         </div>
         <p>${esc(tips.join(" · "))}</p>
-      </details>`;
+      </details>`}`;
     for (const [key,order] of v.order) {
       const group = $("pr-param-" + key);
       const choices = parameters[key].choices;
       const update = () => {
         group.querySelector("small").textContent = order.size + "/" + choices.length;
         group.querySelector("button").textContent = order.size === choices.length ? "清空选择" : "全选";
+        if (v.benchmark) {
+          $("pr-param-seconds").disabled = !order.has("cpu") && !order.has("memory");
+          $("pr-param-disk_mib").disabled = !order.has("disk");
+          $("pr-cost-hint").textContent = order.has("disk")
+            ? "可选 16–256 MiB，至少需预留两倍可用空间。"
+            : "未选择磁盘读写，本次不会创建测评临时文件。";
+        }
       };
       group.onchange = ({target}) => {
         if (target.checked) order.add(target.value);
@@ -231,7 +248,12 @@ const nodePlugins = (() => {
       };
       update();
     }
-    el.onchange = () => controls(v);
+    el.onchange = () => {
+      // Disabling the fieldset can commit an already captured number input.
+      // Validate the values themselves at review and again on acceptance.
+      if (v.benchmark && !v.pending) $("pr-cost-error").textContent = "";
+      controls(v);
+    };
   }
 
   function parametersFor(v) {
@@ -239,7 +261,7 @@ const nodePlugins = (() => {
     for (const [key,spec] of Object.entries(v.plugin.parameters)) {
       const field = $("pr-param-" + key);
       if (spec.type === "enum_list") params[key] = [...v.order.get(key)];
-      else if (spec.type === "integer") params[key] = Number(field.value);
+      else if (spec.type === "integer") params[key] = field.disabled ? spec.default : Number(field.value);
       else if (v.protocol && key === "ip") params[key] = panel().querySelector("[name=pr-ip]:checked").value;
       else params[key] = field.value;
     }
@@ -277,6 +299,7 @@ const nodePlugins = (() => {
     v.info = pluginInfo(node,v.plugin);
     const signature = JSON.stringify([node.online,node.name,v.info,node.hello?.capabilities?.includes("plugin_ssh_summary_v1")]);
     if (v.signature === signature) return;
+    v.cancelReview?.();
     v.signature = signature;
     controls(v);
     if (v.info.unsupported) {
@@ -315,6 +338,7 @@ const nodePlugins = (() => {
     }
     const hint = !node.online ? "重新连接后即可继续检测。" : info.waiting ? "清单到达后将自动刷新。" :
       info.oldOrigin ? pluginOriginHint :
+      info.needsUpgrade && v.benchmark ? benchmarkUpgradeHint :
       info.needsUpgrade && v.generic ? `请升级至 Agent v${v.plugin.metadata.min_agent_version} 或更高版本并确认支持通用插件。` :
       info.mismatch ? "节点与商店的插件描述摘要未通过核对，已暂停管理和运行。" :
       symbol === "circle-pause" ? info.managed ? pluginPermissionText(v.plugin) + " · 启动后仍需手动发起检测。" : "此服务器尚未授权插件管理。" :
@@ -355,11 +379,13 @@ const nodePlugins = (() => {
     $("pr-stop").disabled = !!v.pending;
     $("pr-run").hidden = !!v.active;
     const missing = [...v.order.values()].some(list => !list.size);
-    $("pr-run").disabled = !!(missing || busy || !ready);
+    $("pr-run").disabled = !!(missing || busy || !ready || v.cooldown);
     const count = v.order.get("services")?.size;
     const dual = panel().querySelector("[name=pr-ip]:checked")?.value === "both";
     const summary = v.media ? `${count} 个服务 · ${count * (dual ? 2 : 1)} 项检测 · ` : "";
     $("pr-hint").textContent = missing ? "每组至少选择一项" : v.active ? "检测将在后台继续，可以离开此页。" :
+      v.cooldown ? `下次可测时间 ${v.nextStart} · 仍需单独确认` :
+      v.benchmark ? "每次单独确认 · 至少间隔 10 分钟" :
       summary + (!$("pr-refresh") ? "仅手动检测" : $("pr-refresh").checked ? "跳过缓存" : "优先使用缓存");
   }
 
@@ -367,33 +393,48 @@ const nodePlugins = (() => {
   // cannot replace the selected server's report or cancel its current run.
   async function request(v, action) {
     if (v !== view || v.info.unsupported || v.pending || (action === "cancel" && !v.active)) return;
-    let body;
+    let body, params;
     if (action === "run") {
       if ($("pr-run").disabled || !pluginInfo(state.servers.get(v.id),v.plugin).ready) return;
-      body = JSON.stringify({plugin:v.pluginId, params:parametersFor(v), refresh:!!$("pr-refresh")?.checked});
+      params = parametersFor(v);
+      body = JSON.stringify({plugin:v.pluginId, params, refresh:!!$("pr-refresh")?.checked});
       if (new TextEncoder().encode(body).length > 4096) {
         toast("参数过长，请减少检测项");
         return;
       }
-      if (pluginAccess(v.plugin).highCost &&
-          !window.confirm(`确认在 ${state.servers.get(v.id).name} 上运行 ${pluginName(v.plugin)}？\n本次任务可能消耗较多资源，最长 ${v.plugin.limits.timeout_sec} 秒。`)) return;
-      $("pr-issues").checked = false;
-      tab(true);
+      if (pluginAccess(v.plugin).highCost && !v.benchmark) return;
     }
     clearTimeout(v.timer);
     v.pending = action !== "poll";
     const seq = ++v.sequence;
     const current = () => view === v && v.sequence === seq;
     controls(v);
-    if (action !== "poll") {
+    if (action === "latest" || action === "cancel") {
       $("pr-status").className = "pr-loading";
-      $("pr-status").textContent = action === "run" ? "正在提交任务…" : action === "cancel" ? "正在取消…" : "正在读取报告…";
+      $("pr-status").textContent = action === "cancel" ? "正在取消…" : "正在读取报告…";
     }
     let delay = 1800;
     try {
       let run, prev;
       if (action === "run") {
-        run = await api(v.path,{method:"POST", body});
+        if (v.benchmark) {
+          $("pr-cost-error").textContent = "";
+          $("pr-hint").textContent = "正在核对本次测评用量…";
+          let confirmation_id;
+          try { confirmation_id = await reviewBenchmark(v,params); }
+          catch (e) {
+            if (current()) $("pr-cost-error").textContent = e.message === "rate_limited"
+              ? "每次测评至少间隔 10 分钟，请稍后再试。" : mediaFailure(e);
+            return;
+          }
+          if (!current() || !confirmation_id) return;
+          body = JSON.stringify({plugin:v.pluginId,params,confirmation_id,confirm:true});
+        }
+        $("pr-issues").checked = false;
+        tab(true);
+        $("pr-status").className = "pr-loading";
+        $("pr-status").textContent = "正在提交任务…";
+        run = await api(v.path,{method:"POST",body,cache:"no-store",redirect:"error"});
       } else {
         if (action === "cancel") {
           await api(v.path + "/" + encodeURIComponent(v.active) + "/cancel" + v.query,{method:"POST",body:"{}"});
@@ -408,6 +449,24 @@ const nodePlugins = (() => {
       }
       const lastActive = v.active;
       v.active = run && !run.finished_at ? run.run_id : null;
+      if (v.benchmark) {
+        clearTimeout(v.cooldown);
+        v.cooldown = null;
+        if (run?.finished_at && Number.isSafeInteger(run.created_at)) {
+          // The Hub enforces the interval. One local timer only unlocks the
+          // review button; it cannot start a run or reuse a confirmation.
+          const interval = v.plugin.limits.min_interval_sec * 1000;
+          const next = run.created_at + interval;
+          const delay = next - Date.now();
+          if (delay > 0 && delay <= interval) {
+            v.nextStart = new Date(next).toLocaleTimeString("zh-CN",{hour12:false});
+            v.cooldown = setTimeout(() => {
+              v.cooldown = null;
+              if (view === v) controls(v);
+            },delay);
+          }
+        }
+      }
       const status = $("pr-status");
       status.className = v.active ? "pr-working" : run?.code ? "pr-message" : "";
       if (v.active) {
@@ -439,6 +498,94 @@ const nodePlugins = (() => {
           request(v,"latest");
         } else if (v.active) v.timer = setTimeout(() => request(v,"poll"),delay);
       }
+    }
+  }
+
+  // The Hub binds a one-use ID to this exact node, release and budget. Never
+  // put it in the URL, the report or persistent state. A closed review cannot
+  // resume a submission after navigation or an inventory change.
+  async function reviewBenchmark(v,params) {
+    const plugin = v.pluginId, endpoint = v.path;
+    const post = (body,options) => api(endpoint,{method:"POST",cache:"no-store",redirect:"error",body:JSON.stringify(body),...options});
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),15000);
+    const inventory = v.info.time;
+    const sameParams = p => p && Object.keys(p).length === 3 && p.seconds === params.seconds &&
+      p.disk_mib === params.disk_mib && JSON.stringify(p.items) === JSON.stringify(params.items);
+    const cpu = params.items.includes("cpu"), memory = params.items.includes("memory");
+    const disk = params.items.includes("disk") ? params.disk_mib : 0;
+    const limits = v.plugin.limits;
+    let dialog, timer, confirmation_id, accepted = false;
+    v.cancelReview = () => { controller.abort(); dialog?.close(); };
+    try {
+      const review = await post({plugin,params,confirmation:"prepare"},{signal:controller.signal});
+      clearTimeout(timeout);
+      if (typeof review?.confirmation_id !== "string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(review.confirmation_id))
+        throw Error("confirmation_invalid");
+      confirmation_id = review.confirmation_id;
+      const expires = review.expires_at * 1000;
+      if (review.plugin !== plugin || review.version !== v.plugin.version || review.server_id !== v.id ||
+          review.descriptor_sha256 !== v.plugin.descriptor_sha256 || !sameParams(review.params) ||
+          review.budget?.cpu_threads !== v.plugin.cost.cpu_threads || review.budget.temporary_bytes !== disk * 1024 ** 2 ||
+          !Number.isSafeInteger(review.expires_at) || !Number.isSafeInteger(expires)) throw Error("confirmation_invalid");
+      function verify() {
+        const node = state.servers.get(v.id);
+        if (Date.now() >= expires) throw Error("confirmation_expired");
+        if (view !== v || !state.loggedIn || controller.signal.aborted || !node ||
+            node.name !== review.server_name || node.hello?.plugins_reported_at !== inventory ||
+            !pluginInfo(node,v.plugin).ready || nodePlugin(node,plugin)?.descriptor_sha256 !== review.descriptor_sha256 ||
+            $("pr-server").value !== v.id || !sameParams(parametersFor(v)) ||
+            [...$("pr-param-items").querySelectorAll("input")].some(c => c.checked !== params.items.includes(c.value)))
+          throw Error("confirmation_invalid");
+      }
+      verify();
+      dialog = document.createElement("dialog");
+      dialog.id = "pr-benchmark";
+      dialog.setAttribute("aria-labelledby","pr-benchmark-title");
+      dialog.setAttribute("aria-describedby","pr-benchmark-node pr-benchmark-risk pr-benchmark-budget");
+      dialog.innerHTML = `
+        <header><h2 id="pr-benchmark-title">确认本次硬件测评</h2>
+          <span class="np-access" data-pill="warning">高消耗</span></header>
+        <div id="pr-benchmark-node" class="term-auth-node"><b>${esc(review.server_name)}</b><span>${esc(v.id)}</span></div>
+        <p id="pr-benchmark-risk">${icon("triangle-alert",17)}<span>${cpu || memory ? "测评可能占满一个 CPU 核心" + (disk ? "并增加磁盘负载" : "") : "本次只测磁盘读写，会增加磁盘负载"}。为减少对线上业务的影响，建议在低峰期运行。</span></p>
+        <dl id="pr-benchmark-budget">
+          ${cpu ? `<dt>${icon("cpu")}CPU</dt><dd>单核高负载，最长 <b>${esc(params.seconds)} 秒</b></dd>` : ""}
+          ${memory ? `<dt>${icon("activity")}内存</dt><dd>拷贝 16 MiB 缓冲区，最长 <b>${esc(params.seconds)} 秒</b></dd>` : ""}
+          <dt>${icon("hard-drive")}磁盘</dt>
+          <dd>${disk ? `写入 <b>${esc(disk)} MiB</b> 并读回 <b>${esc(disk)} MiB</b>
+            <small>至少需 ${esc(disk * 2)} MiB 可用空间，结束后自动清理临时文件。</small>` : "本次不写盘"}</dd>
+          <dt>${icon("clock-3")}上限</dt><dd>总时长 ${esc(limits.timeout_sec)} 秒，内存 ${esc(limits.memory_mib)} MiB</dd>
+        </dl>
+        <p class="pr-benchmark-note">硬件测评 v${esc(review.version)} · 至少间隔 ${esc(limits.min_interval_sec / 60)} 分钟 · 不缓存</p>
+        <footer><span id="pr-benchmark-time" role="timer"></span>
+          <button type="button" class="btn" id="pr-benchmark-cancel" autofocus>取消</button>
+          <button type="button" class="btn primary" id="pr-benchmark-run">仅运行这一次</button></footer>`;
+      document.body.append(dialog);
+      $("pr-hint").textContent = "等待确认本次测评…";
+      const approve = $("pr-benchmark-run");
+      const tick = () => {
+        const remaining = Math.ceil((expires-Date.now())/1000);
+        if (remaining <= 0) dialog.close();
+        else $("pr-benchmark-time").textContent = remaining + " 秒后失效";
+      };
+      await new Promise(resolve => {
+        dialog.onclose = resolve;
+        $("pr-benchmark-cancel").onclick = () => dialog.close();
+        approve.onclick = () => { if (dialog.open) dialog.close("run"); };
+        dialog.showModal();
+        tick();
+        timer = setInterval(tick,500);
+      });
+      verify();
+      accepted = dialog.returnValue === "run";
+      if (accepted) return confirmation_id;
+    } finally {
+      clearInterval(timer);
+      clearTimeout(timeout);
+      dialog?.remove();
+      v.cancelReview = null;
+      if (!accepted && confirmation_id && state.loggedIn)
+        post({plugin,confirmation_id,confirm:false},{keepalive:true}).catch(() => {});
     }
   }
 
@@ -726,7 +873,8 @@ const nodePlugins = (() => {
     $("pr-issues").parentElement.hidden = !run || !v.media;
     if (!run) {
       output.innerHTML = v.active ? "" : empty("chart-no-axes-combined","暂无检测报告",
-        v.info.ready ? "在「检测设置」中点击「开始检测」。" : "这台服务器尚未生成该插件的报告。");
+        !v.info.ready ? "这台服务器尚未生成该插件的报告。" : v.benchmark ?
+          "选择测评项目，核对资源用量并确认后开始测评。" : "在「检测设置」中点击「开始检测」。");
       return;
     }
     const report = run.report;
@@ -734,7 +882,8 @@ const nodePlugins = (() => {
     const sameDescriptor = !v.generic || (run.descriptor_sha256 === v.plugin.descriptor_sha256 &&
       report.version === v.plugin.version && report.schema_version === v.plugin.schema_version);
     const historical = v.historical || !run.fresh || remaining <= 0 || !v.info.ready || !sameDescriptor;
-    const title = historical ? "历史结果" : run.cached ? "缓存结果" : "最近检测";
+    const title = v.benchmark && !v.historical && sameDescriptor && v.info.ready ? "最近测评" :
+      historical ? "历史结果" : run.cached ? "缓存结果" : "最近检测";
     output.innerHTML = `<div class="pr-meta"><span><span id="pr-origin">${title}</span> · ${fmtDateTime(report.checked_at_ms)}</span>
       <span>耗时 ${(report.duration_ms/1000).toFixed(2)} s</span></div>`;
     if (!historical) v.expire = setTimeout(() => {

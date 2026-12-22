@@ -90,6 +90,14 @@ impl Filter {
 
     // Assemble outside pre_exec so the child never allocates after fork.
     pub(super) fn new(network: Network) -> Self {
+        Self::build(network, false)
+    }
+
+    pub(super) fn benchmark() -> Self {
+        Self::build(Network::None, true)
+    }
+
+    fn build(network: Network, benchmark: bool) -> Self {
         let load = BPF_LD | BPF_W | BPF_ABS;
         let mut rules = vec![
             op(load, std::mem::offset_of!(seccomp_data, arch) as u32),
@@ -106,6 +114,22 @@ impl Filter {
             },
             deny(),
         ];
+        if benchmark {
+            // The disk test uses only read/write/seek/sync on an anonymous
+            // regular file. Do not permit extra workers or preallocation.
+            for syscall in [
+                SYS_clone,
+                SYS_clone3,
+                SYS_fallocate,
+                SYS_memfd_create,
+                #[cfg(target_arch = "x86_64")]
+                SYS_fork,
+                #[cfg(target_arch = "x86_64")]
+                SYS_vfork,
+            ] {
+                rules.extend([skip_unless(syscall, 1), deny()]);
+            }
+        }
         for syscall in [
             SYS_setsid,
             SYS_setpgid,

@@ -10,6 +10,10 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 ## 插件
 
+开发版 0.10.0 增加硬件测评能力 `plugin_benchmark_v1`。当前已发布的 0.9.0 不支持此能力。仅通过 WSS 连接且服务用户为 root 时声明。Agent 每次重新校验签名、版本、描述摘要、启用状态、规范化参数、预算和有效期。面板的逐次确认有效 60 秒，请保持节点时钟同步。节点级冷却为 600 秒，进程内使用单调时钟，同时以 `/run/featherprobe-benchmark` 私有空目录的修改时间跨 Agent 重启限频。服务需要该目录的创建和修改权限。
+
+测评子进程以 UID/GID 65534 单线程执行，禁止联网。仅选 CPU 或内存不会创建磁盘测试文件。选择磁盘时，Agent 在 `/var/lib/featherprobe-benchmark` 下独占创建本次专用目录 `run`，要求文件系统可用空间至少为请求量的两倍。Agent 在启动子进程之前删除文件名和空目录，仅将已打开的文件交给子进程作为文件描述符 0，文件长度硬上限为确认的 16–256 MiB。启动和每次磁盘测评前检查残留，只清理已知位置的私有普通文件及空目录。遇到 `scratch_cleanup_failed` 请检查该路径的权限、链接或意外文件。清理失败时拒绝运行，不递归删除其他内容。
+
 Agent 0.9.0 新增可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)。默认关闭，Agent 安装器不下载采集器。节点管理员在目标 VPS 上单独安装采集器并指定可信摘要后，系统性能诊断 0.2.0 才可申请该项高级权限。每次通过新的 TOTP 或 Telegram 私聊授权后运行，普通插件及终端授权保持独立。0.8.1 继续支持普通检测。
 
 从 0.8.0 起，Agent 直接从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 的 `<完整插件 ID>-v<版本>` 标签下载插件。下载请求不带面板地址、节点 ID 或令牌。请确保 VPS 能通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载失败不会改用其他镜像或覆盖原插件。旧版 Agent 仍通过面板的兼容路径下载。
@@ -44,6 +48,12 @@ release profile 已配置 `opt-level="s"`、`lto=true`、`codegen-units=1`、
 
 依赖：tungstenite（rustls + webpki-roots，ring 加密后端）、rustls、
 serde / serde_json、libc、nix、ring、ureq。
+
+## 硬件测评回归测试
+
+Linux 下的 `cargo test --locked benchmark` 覆盖清单白名单、确认有效期、预算复算、剩余空间和 seccomp 限制。已有签名插件的测试依赖对应的构建产物，请先备好本架构的 `plugins/load/dist` 文件。
+
+端到端测试 `signed_benchmark_in_offline_vm` 仅限一次性离线 Linux 虚拟机。以独立源码副本、临时签名密钥和单独的 `CARGO_TARGET_DIR` 构建测试程序，确保其中的通用插件公钥对应测试密钥。虚拟机内须有已启用的签名硬件测评插件及 `.v11` 安装记录、空白的 48 MiB 独立 `/var/lib` 文件系统和干净的 `/run`。两个目录都须归 root 所有且其他用户不可写，tmpfs 使用 `mode=0755`。以 root 运行 `FP_OFFLINE_BENCHMARK=1 cargo test --locked signed_benchmark_in_offline_vm -- --ignored --nocapture`，覆盖空间不足、残留清扫、符号链接拒绝、冷却、取消、超时、强杀、断线及一次完整测评。此测试会重置虚拟机内的冷却目录。
 
 ## 回程检测回归测试
 

@@ -162,6 +162,7 @@ function plot(view,rows,fields,hideKeys) {
 // can collide with other hidden keys, so preserve rows by position.
 function genericView({plugin,results:rows,hidden_fields:hidden}) {
   const {views,report:{fields,row_key:keys}} = plugin;
+  const benchmark = benchmarkDisplay(plugin,rows,hidden);
   const unit = k=>pluginUnits[fields[k].unit] || "";
   const fieldName = k=>fields[k].label+(unit(k)?" ("+unit(k)+")":"");
   const metrics = views.filter(v=>v.type==="metric").map(v=>v.field);
@@ -173,8 +174,12 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
     const v = row[key];
     if (v==null) return '<span class="muted">—</span>';
     if (hidden.includes(key)) return '<span class="muted">已隐藏</span>';
+    if (benchmark && key === "status") {
+      if (benchmark.skipped(row)) return badge("未测","slate");
+      if (v === "partial") return badge("部分完成","gold");
+    }
     const state = status.find(s=>s.field===key);
-    const text = key==="status" && fields[key].type==="enum" ? label(pluginStatusLabels,v) : fmt(v);
+    const text = key==="status" && fields[key].type==="enum" ? label(pluginStatusLabels,v) : benchmark?.text(row,key) ?? fmt(v);
     if (plugin.id==="nodepulse-trace" && key==="status" && !state) {
       if (v==="reached") return badge(text,"green");
       if (v!=="hop") return badge(text,v==="timeout"?"gold":"slate");
@@ -188,7 +193,7 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
   function table(columns) {
     // Keep a useful marker if every column was hidden. Otherwise the
     // footer already lists hidden fields, once for the whole snapshot.
-    const visible = columns.filter(k=>!hidden.includes(k));
+    const visible = columns.filter(k=>!hidden.includes(k) && !(benchmark && k==="rank"));
     if (visible.length) columns = visible;
     const col = k=>escapeText(fieldName(k));
     return `<div class="scroll" tabindex="0" role="region" aria-label="数据明细">
@@ -200,7 +205,10 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
   const extra = [...new Set([...keys,...metrics,...status.map(v=>v.field)])].filter(k=>!tables.some(t=>t.columns.includes(k)));
   const data = tables.map(t=>table(t.columns)).join("")+(extra.length ? table([...new Set([...keys,...extra])]) : "");
   let stats;
-  if (plugin.id==="nodepulse-trace") {
+  if (benchmark) {
+    stats = benchmark.cards.map(({name,value,unit,icon},i)=>stat(name,value,unit,icon,["purple","blue","green","gold"][i])).join("");
+    return {stats,body:section("硬件测评明细",data,"",rows.length)+note(benchmark.caveat)};
+  } else if (plugin.id==="nodepulse-trace") {
     const last = rows.at(-1);
     const end = last.status==="reached" ? last.rtt_ms : null;
     stats = stat("路由跳数",rows.length,"跳","route") +

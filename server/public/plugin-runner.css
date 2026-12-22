@@ -139,9 +139,9 @@
 .pr-ssh-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .pr-ssh-counts span{padding:8px 12px;border-radius:8px;background:var(--light)}
 .pr-ssh-counts strong{display:block;color:var(--ink);font-size:19px;font-variant-numeric:tabular-nums}
-#pr-approval{margin:auto;width:min(410px,calc(100vw - 28px));max-height:92dvh;overflow:auto;padding:22px;
+#pr-approval,#pr-benchmark{margin:auto;width:min(410px,calc(100vw - 28px));max-height:92dvh;overflow:auto;padding:22px;
   border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);box-shadow:var(--pop-shadow)}
-#pr-approval::backdrop{background:#111a354f;backdrop-filter:blur(3px)}
+#pr-approval::backdrop,#pr-benchmark::backdrop{background:#111a354f;backdrop-filter:blur(3px)}
 #pr-approval .modal-head{margin-bottom:14px}
 #pr-approval h2{font-size:18px}
 #pr-approval p{line-height:1.65;font-size:13px;color:var(--sub);margin:12px 0 15px}
@@ -149,6 +149,34 @@
 #pr-approval-code::placeholder{letter-spacing:normal;font-size:14px}
 #pr-approval #pr-approval-error{margin-bottom:0;color:var(--red)}
 #pr-approval-error:empty{display:none}
+
+/* One manual benchmark, with the exact cost shown before dispatch. */
+#plugin-runner-panel :is(#pr-cost-hint,#pr-cost-error){font-size:12px;color:var(--sub);line-height:1.65;margin:13px 0}
+#plugin-runner-panel #pr-cost-error{color:var(--red)}
+#pr-cost-error:empty{display:none}
+#pr-fields .pr-scalar:has(:disabled){color:var(--dim)}
+#pr-benchmark{width:min(472px,calc(100vw - 24px));padding:clamp(16px,4vw,24px);font-size:13px;
+  line-height:1.6;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#pr-benchmark :is(header,footer,dt){display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#pr-benchmark header{margin-bottom:14px;justify-content:space-between}
+#pr-benchmark h2{font-size:19px;letter-spacing:-.02em}
+#pr-benchmark-risk{display:flex;align-items:flex-start;gap:8px;background:var(--pill-warning-bg);color:var(--pill-warning-fg);
+  padding:10px 12px;margin:12px 0;border-radius:10px}
+#pr-benchmark-risk svg{flex:none;margin-top:2px}
+#pr-benchmark-budget{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 18px;align-items:start;margin:18px 0}
+#pr-benchmark-budget dt{color:var(--sub)}
+#pr-benchmark-budget dd{margin:0}
+#pr-benchmark-budget b{white-space:nowrap}
+#pr-benchmark-budget small{display:block;margin-top:3px;font-size:12px;color:var(--sub)}
+.pr-benchmark-note{margin:0;color:var(--sub);font-size:12px}
+#pr-benchmark footer{margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+#pr-benchmark footer button{min-height:44px}
+#pr-benchmark-time{color:var(--dim);margin-right:auto;font-size:12px}
+@media(max-width:390px){
+  #pr-benchmark-time{width:100%}
+  #pr-benchmark footer button{flex:auto}
+  #pr-benchmark-budget{column-gap:10px}
+}
 
 /* Report summary, evidence and non-Media fallback */
 .pr-report{padding-bottom:17px}

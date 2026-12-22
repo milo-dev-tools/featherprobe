@@ -11,8 +11,10 @@ import media from "../../plugins/media/manifest.json" with { type:"json" };
 import loadSample from "../../plugins/load/report.example.json" with { type:"json" };
 import traceSample from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceSample from "../../plugins/backtrace/report.example.json" with { type:"json" };
+import benchmarkDraft from "../../plugins/benchmark/plugin.draft.json" with { type:"json" };
+import benchmarkSample from "../../plugins/benchmark/report.example.json" with { type:"json" };
 import { catalog, normalize, validReport, PluginStore } from "../src/plugins.js";
-import { permissionProfile } from "../src/plugin-contract.js";
+import { genericManifest, permissionProfile, validGenericRows } from "../src/plugin-contract.js";
 import { ReportShares } from "../src/report-shares.js";
 
 const overview = process.argv.includes("--atlas");
@@ -44,8 +46,8 @@ const network = fixture("network","对比不同地区的 HTTPS 延迟和连接�
   {targets:multiple("tokyo","singapore","frankfurt"), attempts:count(1,5,3)},300,45,24);
 const system = fixture("system","查看 CPU、内存与磁盘的使用快照。","system","system.read",
   {metrics:multiple("cpu","memory","disk")},15,5,8);
-const benchmark = fixture("benchmark","在固定时间内评估 CPU 的单核和多核性能。","benchmark","cpu.benchmark",
-  {threads:count(1,2,1), seconds:count(1,10,3)},0,15,32);
+const benchmark = genericManifest({...benchmarkDraft,descriptor_sha256:"b".repeat(64),
+  manifest:{...benchmarkDraft.manifest,artifacts:{"linux-x86_64":pkg(512384),"linux-aarch64":pkg(406912)}}});
 const published = (await catalog().json()).plugins;
 const load = published.find(p => p.id === "nodepulse-load");
 const trace = published.find(p => p.id === traceSample.plugin);
@@ -76,6 +78,10 @@ const nodes = [
     [installed(trace),installed(backtrace),installed(benchmark),{...installed(network),version:"0.1.0",update_available:true}]),
   server("kr","首尔 · KR-01","Oracle Cloud",0,0,0,0,[installed(media,false)]),
 ];
+for (const node of nodes.filter(n => n.id === "de" || n.id === "jp")) {
+  node.hello.agent_version = "0.10.0";
+  node.hello.capabilities.push("plugin_benchmark_v1");
+}
 // Optional fleet for testing search, paging, and routing with duplicate names.
 // Each node has its own mutable inventory and can be managed in the demo.
 const fleetSize = Number(process.env.PREVIEW_NODES || (overview ? 16 : nodes.length));
@@ -143,8 +149,14 @@ function results(node, plugin, params) {
   if (plugin === system) return params.metrics.map(metric => ({metric, used_pct:Math.round({
     cpu:node.latest.cpu_pct, memory:100*node.latest.mem_used/node.latest.mem_total,
     disk:100*node.latest.disk_used/node.latest.disk_total}[metric])}));
-  if (plugin === benchmark) return [{threads:params.threads, duration_ms:params.seconds*1000,
-    operations_per_sec:21470*params.threads}];
+  if (plugin === benchmark) return benchmarkSample.results.map(row => {
+    const item = row.kind.split("_")[0];
+    if (["cpu","memory","disk"].includes(item) && !params.items.includes(item))
+      return {...row,status:"unavailable",value:null,note:"not_selected"};
+    if (row.kind === "disk_file_mib") return {...row,value:params.disk_mib};
+    if (row.kind === "total_score" && params.items.length < 3) return {...row,status:"partial",note:"模拟数据"};
+    return row;
+  });
   return params.services.flatMap((service,i) => families(params).map(ip_version => {
     const v6 = ip_version === 6;
     const status = service === "disneyplus" || (v6 && service === "claude") ? "restricted"
@@ -177,6 +189,7 @@ const shareHub = {
 shareHub.plugins = new PluginStore(shareHub);
 const shares = new ReportShares(shareHub);
 const history = new Map(), busy = new Set(), changes = new Map();
+const reviews = new Map();
 const keyOf = (node, plugin) => node.id + "/" + plugin.id;
 function start(node, plugin, params, initial = false) {
   const key = keyOf(node,plugin);
@@ -192,7 +205,8 @@ function start(node, plugin, params, initial = false) {
     if (run.finished_at) return;
     const report = {schema_version:1, plugin:plugin.id, version:plugin.version, checked_at_ms:began,
       duration_ms, results:rows};
-    if ((plugin === media || plugin.standard_version === "1.1") && !validReport(report,params,plugin))
+    if (plugin === benchmark ? !validGenericRows(plugin.report,rows,params) :
+        (plugin === media || plugin.standard_version === "1.1") && !validReport(report,params,plugin))
       throw new Error("Invalid preview report for " + plugin.id);
     const expires = plugin === media && report.results.some(r => ["network_error","unknown"].includes(r.status))
       ? 300 : plugin.cache_ttl_sec;
@@ -349,6 +363,7 @@ const http = createServer(async (req, res) => {
     if (match[4] || match[2] === "history") return fail();
     if (!node.online) return fail("offline",409);
     if (plugin.standard_version === "1.1" && !node.hello.capabilities.includes("plugin_generic_v1")) return fail("unsupported_version",409);
+    if (plugin === benchmark && !node.hello.capabilities.includes("plugin_benchmark_v1")) return fail("benchmark_unsupported",409);
     if (busy.has(node.id)) return fail("busy",409);
     const entry = node.hello.plugins.find(p => p.id === plugin.id);
     if (match[3]) {
@@ -363,6 +378,24 @@ const http = createServer(async (req, res) => {
     if (entry.version !== plugin.version) return fail("unsupported_version",409);
     const params = normalize(body.params, plugin);
     if (!params) return fail("invalid_params",400);
+    // Simulate one-use confirmation in memory. The preview never starts a process.
+    if (plugin === benchmark) {
+      const now = Math.floor(Date.now()/1000);
+      if (body.confirmation === "prepare") {
+        const review = {confirmation_id:randomUUID(),expires_at:now+60,plugin:plugin.id,version:plugin.version,
+          ...digest(plugin),server_id:node.id,server_name:node.name,params,
+          budget:{cpu_threads:1,temporary_bytes:params.items.includes("disk") ? params.disk_mib*mib : 0}};
+        reviews.set(key,review);
+        return reply(review);
+      }
+      const review = reviews.get(key);
+      if (!review || review.confirmation_id !== body.confirmation_id) return fail("confirmation_required",409);
+      reviews.delete(key);
+      if (body.confirm === false) return reply({cancelled:true});
+      if (now >= review.expires_at) return fail("confirmation_expired",409);
+      if (body.confirm !== true || JSON.stringify(params) !== JSON.stringify(review.params))
+        return fail("confirmation_invalid",409);
+    }
     if (!body.refresh && run?.fresh && run.expires_at > Date.now() &&
         JSON.stringify(run.params) === JSON.stringify(params)) return reply({...run,cached:true});
     return reply(start(node,plugin,params),202);

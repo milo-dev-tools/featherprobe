@@ -73,6 +73,75 @@ fn disk_only_report_shape() {
     let total = by_kind("total_score");
     if !total["value"].is_null() {
         assert_eq!(total["status"], "partial");
+        let note = total["note"].as_str().unwrap();
+        assert!(note.contains("CPU") && note.contains("配额"));
+        assert!(!note.contains("/sys/") && !note.contains("/proc/"));
         assert_eq!(by_kind("disk_file_mib")["value"], 16.0);
+    }
+}
+
+#[cfg(unix)]
+mod agent {
+    use std::fs::{remove_file, File, OpenOptions};
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::process::Command;
+
+    fn invoke(fd: &str, stdin: &File, items: &str) -> serde_json::Value {
+        let out = Command::new(env!("CARGO_BIN_EXE_nodepulse-benchmark"))
+            .env_clear()
+            .env("FEATHERPROBE_BENCHMARK_FD", fd)
+            .env("TMPDIR", "/dev/null/unusable")
+            .stdin(stdin.try_clone().unwrap())
+            .args([
+                "--json",
+                "--items",
+                items,
+                "--disk-mib",
+                "16",
+                "--seconds",
+                "1",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success() && out.stderr.is_empty());
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        report["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["kind"] == "disk_file_mib")
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn only_write_to_an_empty_unlinked_file_on_stdin_when_disk_selected() {
+        let path = std::env::temp_dir().join(format!(
+            "nodepulse-benchmark-{}-cli.tmp",
+            std::process::id()
+        ));
+        let file = OpenOptions::new()
+            .create_new(true)
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .open(&path)
+            .unwrap();
+        let read_only = File::open(&path).unwrap();
+        // Refuse a named file even if it is empty and writable.
+        assert_eq!(invoke("0", &file, "disk")["note"], "invalid_scratch");
+        remove_file(path).unwrap();
+        for fd in ["", "3", "00", "/tmp"] {
+            assert_eq!(invoke(fd, &file, "disk")["note"], "invalid_scratch");
+        }
+        assert_eq!(invoke("0", &read_only, "disk")["note"], "invalid_scratch");
+        assert_eq!(invoke("0", &file, "cpu")["note"], "not_selected");
+        assert_eq!(file.metadata().unwrap().len(), 0);
+        let result = invoke("0", &file, "disk");
+        assert_eq!(result["status"], "ok", "{result}");
+        assert_eq!(result["value"], 16.0);
+        assert_eq!(file.metadata().unwrap().len(), 16 * 1024 * 1024);
+        // A descriptor from an earlier run is no longer valid.
+        assert_eq!(invoke("0", &file, "disk")["note"], "invalid_scratch");
     }
 }

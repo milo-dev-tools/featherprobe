@@ -1633,6 +1633,7 @@ fn main() {
 
     let mut sampler = Sampler::new();
     let mut term = TermState::new();
+    plugins::recover_benchmark();
     let mut plugin_guard = plugins::Guard::default();
     let mut backoff = Duration::from_secs(1);
     loop {

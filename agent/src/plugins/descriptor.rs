@@ -1,5 +1,5 @@
 //! Pure v1.1 descriptor, argv and report checks. No data from a report is ever a command.
-use super::{install, restrict::Network, Result};
+use super::{benchmark, install, restrict::Network, Result};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -319,7 +319,12 @@ impl Descriptor {
         let params = &m["parameters"];
         let permissions = &m["permissions"];
         let min_agent = install::version(meta["min_agent_version"].as_str().ok_or(INVALID)?)?;
-        if doc.get("cost").is_some()
+        if m["id"] == benchmark::ID {
+            if !benchmark::reviewed(&doc) {
+                return Err("policy_denied");
+            }
+        } else if doc.get("cost").is_some()
+            || !matches!(m["category"].as_str(), Some("system" | "network"))
             || !items(permissions, 0, 2, |s| {
                 matches!(s, "system.read" | "network.https" | "network.icmp")
             })
@@ -343,7 +348,7 @@ impl Descriptor {
                 "report",
                 "views",
             ],
-            &[],
+            &["cost"],
         ) || doc["standard_version"] != "1.1"
             || !keys(
                 meta,
@@ -387,7 +392,6 @@ impl Descriptor {
             || !m["id"].as_str().is_some_and(valid_id)
             || !label(&m["name"], 64)
             || install::version(m["version"].as_str().ok_or(INVALID)?).is_err()
-            || !matches!(m["category"].as_str(), Some("system" | "network"))
             || !in_range(&m["cache_ttl_sec"], 0, 86400)
             || !keys(
                 l,

@@ -28,6 +28,40 @@ const pluginStatusLabels = {
   refused:"连接被拒绝", unavailable:"不可用", unknown:"无法确认",
 };
 
+// Used by both the private runner and redacted snapshots. Never recover
+// hidden notes or assume an unavailable metric measured zero.
+function benchmarkDisplay(plugin,rows,hidden = []) {
+  if (plugin.id !== "nodepulse-benchmark" || plugin.version !== "0.1.0" || hidden.some(k => k !== "note")) return;
+  const labels = {
+    total_score:["综合分","分","gauge"], cpu_score:["CPU 单核","分","cpu"], cpu_ops:["CPU 运算","ops/s"],
+    memory_mib_s:["内存带宽","MiB/s","activity"], disk_write_mib_s:["磁盘写入","MiB/s","hard-drive"],
+    disk_read_mib_s:["磁盘读取","MiB/s"], cores:["逻辑核心","核"], mem_total_mib:["总内存","MiB"],
+    disk_file_mib:["临时文件","MiB"], network:["网络测速",""],
+  };
+  const byKind = new Map(rows.map(r => [r.kind,r]));
+  if (rows.length !== Object.keys(labels).length || byKind.size !== rows.length ||
+      rows.some(r => r.rank !== 0 || !Object.hasOwn(labels,r.kind))) return;
+  const cards = [];
+  for (const [kind,[title,unit,icon]] of Object.entries(labels)) {
+    if (!icon) continue;
+    const row = byKind.get(kind);
+    const name = row.status === "partial" ? title+"（部分）" : title;
+    cards.push({name,value:row.value ?? "—",unit:row.value == null ? "" : unit,icon});
+  }
+  const notes = {not_selected:"未选择",alloc_failed:"内存分配失败",unavailable:"无法测量",timeout:"超时",
+    insufficient_space:"可用空间不足",space_unknown:"无法确定可用空间",invalid_scratch:"临时文件无效",
+    create_failed:"临时文件创建失败",cleanup_failed:"临时文件清理失败",write_failed:"写入失败",
+    sync_failed:"落盘失败",read_failed:"读取失败",verify_failed:"读取校验失败"};
+  const text = (r,k) => {
+    if (k === "kind") return labels[r.kind][0];
+    if (k === "value" && r.value != null) return [r.value,labels[r.kind][1]].filter(Boolean).join(" ");
+    if (k === "note" && !hidden.includes(k) && Object.hasOwn(notes,r.note)) return notes[r.note];
+  };
+  const skipped = r => r.status === "unavailable" && (r.kind === "network" || (!hidden.includes("note") && r.note === "not_selected"));
+  const caveat = "分数受 CPU 配额与当前负载影响。磁盘项只反映临时目录的读写速度，可能受内存文件系统或页缓存影响。";
+  return {cards,text,skipped,caveat};
+}
+
 // v1.1 views come from the catalog only. Rows supply plain values, never markup,
 // URLs, class names or callbacks. The Hub checks the full signed field contract.
 function pluginReportViews(plugin, run) {
@@ -64,6 +98,7 @@ function pluginReportViews(plugin, run) {
   if (plugin.id === "nodepulse-load" && plugin.version === "0.2.0") return diagnosticReport(rows,run.params);
   if (plugin.id === "nodepulse-backtrace") return returnPathReport(rows,run.params,fail);
   if (!rows.length) return '<div class="pr-empty">检测完成，没有符合条件的记录。</div>';
+  const benchmark = benchmarkDisplay(plugin,rows);
 
   const unit = key => pluginUnits[fields[key].unit] || "";
   const title = key => fields[key].label + (unit(key) ? "（" + unit(key) + "）" : "");
@@ -73,16 +108,19 @@ function pluginReportViews(plugin, run) {
   const measured = (row,key) => display(row[key]) + (row[key] !== null && unit(key) ? " " + unit(key) : "");
   const status = (row,view) => {
     const value = row[view.field];
+    if (benchmark?.skipped(row)) return '<span class="pr-tag pr-neutral">未测</span>';
     const [tone,glyph] = view.positive.includes(value) ? ["good","circle-check"] :
       view.negative.includes(value) ? ["bad","circle-alert"] : ["neutral","circle-minus"];
     const text = value === "ok" && tone === "good" ? "正常" :
-      value === "unavailable" && tone === "bad" ? "不可用" : display(value);
+      value === "unavailable" && tone === "bad" ? "不可用" : benchmark && value === "partial" ? "部分完成" : display(value);
     return `<span class="pr-tag pr-${tone}" title="${esc(display(value))}">${pluginIcon(glyph,14)}${esc(text)}</span>`;
   };
 
   // Keep all metrics and status values for one key together. No aggregation.
   const summaries = views.filter(v => v.type === "metric" || v.type === "status");
-  const summariesHtml = summaries.length ? `<div class="pr-highlights">${rows.map(row => {
+  const summariesHtml = benchmark ? `<div class="pr-highlights">${benchmark.cards.map(c =>
+    `<section class="pr-highlight"><strong>${esc(c.name)}</strong><div class="pr-metric"><b>${esc(c.value)}</b>${esc(c.unit)}</div></section>`).join("")}</div>
+    <p class="pr-note">${esc(benchmark.caveat)}</p>` : summaries.length ? `<div class="pr-highlights">${rows.map(row => {
     const heading = keys.map(key => measured(row,key)).join(" · ");
     return `<section class="pr-highlight"><strong>${esc(heading)}</strong>
       ${summaries.map(v => `<div class="pr-${v.type}"><span>${esc(fields[v.field].label)}</span>
@@ -90,12 +128,13 @@ function pluginReportViews(plugin, run) {
   }).join("")}</div>` : "";
 
   const table = ({columns}) => {
+    if (benchmark) columns = columns.filter(k => k !== "rank");
     const headings = columns.map(key => esc(title(key)));
     const badges = columns.map(key => views.find(v => v.type === "status" && v.field === key));
     return `<div class="pr-scroll"><table class="pr-table" style="--columns:${columns.length}">
       <thead><tr>${headings.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead>
       <tbody>${rows.map(row => `<tr>${columns.map((key,i) =>
-        `<td data-field="${headings[i]}">${badges[i] ? status(row,badges[i]) : esc(cell(key,row[key]))}</td>`).join("")}</tr>`).join("")}</tbody>
+        `<td data-field="${headings[i]}">${badges[i] ? status(row,badges[i]) : esc(benchmark?.text(row,key) ?? cell(key,row[key]))}</td>`).join("")}</tr>`).join("")}</tbody>
     </table></div>`;
   };
 

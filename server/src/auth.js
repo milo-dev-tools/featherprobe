@@ -351,6 +351,7 @@ export class Auth {
     if (!enrollment.enabled && ids.has(enrollment.owner)) this.cancelEnrollment(enrollment);
     for (const id of ids) {
       this.clearChallenges("session=?", id);
+      this.hub.plugins?.confirmations?.clear("owner=?", id);
       this.sql.exec("DELETE FROM auth_grant_audit WHERE session=?", id);
       this.sql.exec("DELETE FROM auth_grants WHERE session=?", id);
       this.sql.exec("DELETE FROM auth_activity WHERE id=?", id);

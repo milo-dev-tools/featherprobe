@@ -83,6 +83,8 @@ Hub 通过 `set_report_interval` 下发需要改变的秒数，显式 `seconds: 
 
 通用插件需要 Agent 0.5.0 或更高版本和 `plugin_generic_v1`。正式目录由[通用插件发布工具](../docs/plugin-standard.md#通用插件上架命令)离线生成。请先按[GitHub 发布流程](../docs/github-releases.md)上传、核验对应版本，再部署新的 Worker 目录。
 
+开发版支持[硬件测评逐次确认](../docs/plugin-standard.md#73-硬件测评逐次确认)。在此目录运行 `npm run test:benchmark` 即可使用临时签名与本地模拟节点验证。正式安装器仍固定已发布版本。
+
 从 Agent 0.9.0 起，系统性能诊断 0.2.0 可单独申请 [SSH 登录失败统计](../collectors/ssh-summary/README.md)。该功能默认关闭，节点需安装并授权独立采集器。每次统计需 TOTP 或 Telegram 确认，终端授权不能代替。旧节点可继续使用普通检测。详见[权限分级与接口](../docs/plugin-permissions.md)。
 
 [回程线路检测](../plugins/backtrace/README.md) 由所选 Linux 节点执行。插件 0.2.0 需要 Agent 0.7.0 或更高版本。非特权 ping 不可用时，仅已审核并固定摘要的回程版本可由已授权 Agent 代测。Agent 保留固定目标列表，面板不能指定任意地址。HTTPS 路由跟踪和 Media 继续按各自的版本要求运行。

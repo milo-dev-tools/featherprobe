@@ -1,9 +1,11 @@
 //! Signed plugin runner. Only IDs and bounded typed inputs cross the WSS boundary.
+mod benchmark;
 mod descriptor;
 mod icmp;
 mod management;
 mod restrict;
 mod ssh_summary;
+pub(crate) use benchmark::recover as recover_benchmark;
 use descriptor::Descriptor;
 use management::install::{self, generic};
 
@@ -214,6 +216,11 @@ fn drain(pipe: &mut impl Read, data: &mut Vec<u8>, limit: usize) -> Result<()> {
     }
 }
 
+enum Input {
+    Icmp(icmp::Plan),
+    Benchmark(benchmark::Permit),
+}
+
 enum JobKind {
     Media,
     Generic(Descriptor, Value),
@@ -239,7 +246,7 @@ impl Job {
                 .filter(|s| descriptor::valid_id(s))
                 .ok_or("unsupported_version")?;
             if !v.as_object().is_some_and(|obj| {
-                obj.len() == 8
+                obj.len() == 8 + usize::from(plugin == benchmark::ID)
                     && obj.keys().all(|k| {
                         matches!(
                             k.as_str(),
@@ -251,7 +258,7 @@ impl Job {
                                 | "params"
                                 | "timeout_sec"
                                 | "descriptor_sha256"
-                        )
+                        ) || (k == "benchmark" && plugin == benchmark::ID)
                     })
             }) {
                 return Err("invalid_params");
@@ -269,7 +276,12 @@ impl Job {
             }
             let until = now + Duration::from_secs(desc.limit("min_interval_sec"));
             let version = desc.version().to_owned();
-            let plan = icmp::Plan::for_job(&desc, &v["descriptor_sha256"], &params, managed)?;
+            let plan = if desc.id() == benchmark::ID {
+                Some(Input::Benchmark(benchmark::prepare(v, &params)?))
+            } else {
+                icmp::Plan::for_job(&desc, &v["descriptor_sha256"], &params, managed)?
+                    .map(Input::Icmp)
+            };
             let job = Self::spawn(
                 id,
                 file,
@@ -331,7 +343,7 @@ impl Job {
         args: Vec<String>,
         seconds: u64,
         kind: JobKind,
-        plan: Option<icmp::Plan>,
+        mut plan: Option<Input>,
     ) -> Result<Self> {
         let mut cmd = Command::new(format!("/proc/self/fd/{}", file.as_raw_fd()));
         cmd.args(args)
@@ -347,7 +359,7 @@ impl Job {
         let (memory_mib, network) = match &kind {
             JobKind::Media => (40, None),
             JobKind::Generic(d, _) => {
-                let network = if plan.is_some() {
+                let network = if matches!(plan, Some(Input::Icmp(_))) {
                     // Delegated ping passes rows, never an open socket.
                     cmd.env("NODEPULSE_ICMP_INPUT", "1").stdin(Stdio::piped());
                     restrict::Network::None
@@ -362,10 +374,34 @@ impl Job {
                 (8, Some(restrict::Network::None))
             }
         };
-        let mut filter = network.map(restrict::Filter::new);
+        let (mut filter, benchmark) = if let Some(Input::Benchmark(permit)) = &mut plan {
+            if let Some(scratch) = permit.file.take() {
+                cmd.env("FEATHERPROBE_BENCHMARK_FD", "0").stdin(scratch);
+            }
+            (
+                Some(restrict::Filter::benchmark()),
+                Some((std::process::id() as i32, permit.bytes)),
+            )
+        } else {
+            (network.map(restrict::Filter::new), None)
+        };
         unsafe {
             cmd.pre_exec(move || {
                 isolate(memory_mib)?;
+                if let Some((parent, bytes)) = benchmark {
+                    // Set the death signal after setuid (which clears it).
+                    // A dying agent cannot orphan a CPU- or disk-heavy child.
+                    let limit = libc::rlimit {
+                        rlim_cur: bytes,
+                        rlim_max: bytes,
+                    };
+                    if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) != 0
+                        || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) != 0
+                        || libc::getppid() != parent
+                    {
+                        return Err(io::Error::from_raw_os_error(libc::EPERM));
+                    }
+                }
                 if let Some(rules) = &mut filter {
                     rules.apply()?;
                 }
@@ -386,7 +422,7 @@ impl Job {
         };
         nonblocking(job.child.stdout.as_ref().unwrap())?;
         nonblocking(job.child.stderr.as_ref().unwrap())?;
-        if let Some(plan) = plan {
+        if let Some(Input::Icmp(plan)) = plan {
             let pipe = job.child.stdin.take().ok_or("plugin_failed")?;
             job.broker = Some(plan.start(pipe, job.deadline)?);
         }
@@ -480,6 +516,7 @@ pub struct Runner {
     installed: Installed,
     generic: generic::Inventory,
     ssh: Option<ssh_summary::Policy>,
+    benchmark: bool,
     install_authorized: bool,
     download: Option<install::Download>,
     manageable: bool,
@@ -500,6 +537,7 @@ impl Runner {
             installed,
             generic,
             ssh: ssh_summary::Policy::new(url),
+            benchmark: install::secure_panel(url) && unsafe { libc::geteuid() } == 0,
             manageable: management::authorized(),
             install_authorized,
             download: None,
@@ -514,6 +552,9 @@ impl Runner {
         }
         if self.install_authorized {
             capabilities.push("plugin_install_v1");
+        }
+        if self.benchmark {
+            capabilities.push("plugin_benchmark_v1");
         }
         if self.ssh.is_some() {
             capabilities.push("plugin_ssh_summary_v1");
@@ -580,6 +621,16 @@ impl Runner {
             return Some(error(id, "busy"));
         }
         if v["type"] != "plugin_run" {
+            return Some(error(id, "invalid_params"));
+        }
+        if v["plugin"] == benchmark::ID {
+            if !self.benchmark {
+                return Some(error(id, "policy_denied"));
+            }
+            if v.get("benchmark").is_none() {
+                return Some(error(id, "confirmation_required"));
+            }
+        } else if v.get("benchmark").is_some() {
             return Some(error(id, "invalid_params"));
         }
         // A named action cannot fall through to a normal run, even on Media.

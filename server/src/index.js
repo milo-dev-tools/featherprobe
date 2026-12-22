@@ -35,7 +35,7 @@ import { AdvancedPlugins } from "./plugin-advanced.js";
 import { legacyDownload } from "./legacy-downloads.js";
 import { agentRelease, installCommand } from "./releases.js";
 import { ReportShares } from "./report-shares.js";
-import { strictTokens, sshSummary } from "./plugin-contract.js";
+import { strictTokens, sshSummary, benchmark } from "./plugin-contract.js";
 import { PanelProject } from "./project.js";
 import { ProjectCatalog } from "./project-catalog.js";
 import { CloudflareUsage } from "./usage.js";
@@ -1240,6 +1240,7 @@ export class Hub {
             msg.agent_version : "";
           att.generic = info.capabilities.includes("plugin_generic_v1");
           att.ssh_summary = info.capabilities.includes(sshSummary.capability);
+          att.benchmark = info.capabilities.includes(benchmark.capability);
           const seconds = msg.report_interval_secs;
           att.report_supported = Array.isArray(msg.capabilities) && msg.capabilities.includes("report_interval_v1") &&
             Number.isSafeInteger(seconds) && seconds > 0;
@@ -1254,6 +1255,11 @@ export class Hub {
         // Two inventories may arrive within the same millisecond. Never
         // resurrect an approval after disabling and re-enabling a plugin.
         if (att.ssh_summary) att.summary_generation = crypto.randomUUID();
+        if (!att.benchmark) info.capabilities = info.capabilities.filter(c => c !== benchmark.capability);
+        if (att.benchmark_generation)
+          this.plugins.confirmations.clear("server=? AND connection=?",att.server_id,att.connection);
+        if (att.benchmark) att.benchmark_generation = crypto.randomUUID();
+        else delete att.benchmark_generation;
         // Plugin inventory only knows plugin flags. Preserve the interval
         // capability from this connection's hello across inventory refreshes.
         if (att.report_supported) info.capabilities.push("report_interval_v1");

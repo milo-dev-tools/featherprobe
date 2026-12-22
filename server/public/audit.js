@@ -26,6 +26,7 @@ window.auditUI = (() => {
     "plugin.install":"安装插件", "plugin.update":"更新插件", "plugin.enable":"启用插件",
     "plugin.disable":"停用插件", "plugin.uninstall":"卸载插件", "plugin.run":"运行插件",
     "plugin.authorize":"高级插件授权", "plugin.ssh_summary":"SSH 登录失败统计",
+    "plugin.benchmark_confirm":"确认硬件测评",
     "plugin.cancel":"取消插件任务", "audit.reveal":"查看完整来源 IP",
     "plugin.share":"分享插件报告", "plugin.unshare":"撤销报告分享",
     "session.revoke":"下线登录设备", "security.notifications":"修改登录提醒", "login.alert":"发送登录提醒",
@@ -57,6 +58,8 @@ window.auditUI = (() => {
     unsupported_version:"版本不兼容", unsupported_arch:"架构不兼容", download_failed:"下载失败",
     install_failed:"安装失败", policy_denied:"策略拒绝", output_limit:"输出超限",
     invalid_params:"参数不正确", busy:"任务执行中", confirmation_required:"需要确认",
+    confirmation_expired:"确认已过期", confirmation_invalid:"确认已失效", benchmark_unsupported:"节点不支持硬件测评",
+    insufficient_space:"剩余空间不足", scratch_unavailable:"临时文件不可用", scratch_cleanup_failed:"临时目录清理失败",
     invalid_device:"设备编号无效", current_device:"请通过退出登录下线本机", device_not_found:"设备已下线",
     archive_failed:"归档失败", archive_not_configured:"未配置 R2 归档", archive_busy:"正在归档",
     archive_disabled:"未启用归档", invalid_action:"操作无效", invalid_target:"目标无效",
@@ -67,6 +70,7 @@ window.auditUI = (() => {
     grant_hours:"所选授权时长", grant_expires_at:"连接授权截止",
     from:"变更前", to:"变更后", seconds:"上报间隔", source:"配置来源",
     plugin:"插件", version:"版本", from_version:"原版本", duration_ms:"持续时间",
+    items:"测评项目", disk_mib:"临时文件大小",
     share_hours:"分享有效期", include_text:"公开额外文本", reviewed:"字段审核",
     group:"服务器分组", threshold:"告警阈值", cooldown_min:"通知冷却",
     tg_enabled:"Telegram 通知", webhook_enabled:"Webhook 通知",
@@ -108,6 +112,8 @@ window.auditUI = (() => {
     if (key === "grant_hours" || key === "share_hours") return value + " 小时";
     if (key === "grant_expires_at") return time(value,true);
     if (key === "duration_ms") return duration(value);
+    if (key === "items") return String(value).split(",").map(k => label({cpu:"CPU",memory:"内存",disk:"磁盘"},k)).join("、");
+    if (key === "disk_mib") return value ? value + " MiB" : "不写盘";
     if (key === "source") return label({local:"本机",node:"单台设置",global:"全局设置",default:"全局设置",manual:"手动",automatic:"自动"},value);
     if (key === "channel") return label({telegram:"Telegram",webhook:"Webhook"},value);
     if (key === "seconds" || (["from","to"].includes(key) && record.action.startsWith("reporting."))) {
@@ -430,7 +436,9 @@ window.auditUI = (() => {
     el("audit-summary").innerHTML = rows.join("");
     const detail = record.detail || {};
     const details = Object.keys(fields).filter(key => Object.hasOwn(detail,key) &&
-      (detail[key] !== "" || key === "from" || key === "to")).map(key => pair(fields[key],fieldValue(record,key,detail[key])));
+      (detail[key] !== "" || key === "from" || key === "to")).map(key => pair(
+        key === "seconds" && detail.plugin === "nodepulse-benchmark" ? "单项时长" : fields[key],
+        fieldValue(record,key,detail[key])));
     if (record.trace) details.push(pair("登录关联码",record.trace));
     if (record.ref) details.push(pair(record.action === "session.revoke" ? "设备编号"
       : category === "terminal" ? "终端关联码" : "任务关联码",record.ref));

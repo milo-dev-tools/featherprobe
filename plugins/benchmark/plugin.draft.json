@@ -45,16 +45,17 @@
     },
     "permissions": [
       "cpu.benchmark",
-      "disk.temporary"
+      "disk.temporary",
+      "system.read"
     ],
     "schema_version": 1,
     "version": "0.1.0"
   },
   "metadata": {
     "author": "FeatherProbe",
-    "description": "单线程硬件测评：CPU 单核、内存带宽与临时文件顺序读写，汇总综合分。不测网络以避免流量消耗；磁盘项写入临时文件后删除。高开销插件，待二期执行器开放后上架，当前仅供本地独立运行验证。",
+    "description": "测量单核 CPU、内存带宽和磁盘顺序读写，汇总综合分。每次运行前需确认。CPU 和内存测试会占用单核，磁盘项写入并读回 16–256 MiB 临时数据，不使用网络。",
     "icon": "gauge",
-    "min_agent_version": "0.5.0"
+    "min_agent_version": "0.10.0"
   },
   "report": {
     "fields": {

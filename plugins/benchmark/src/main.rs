@@ -1,19 +1,22 @@
 //! Single-threaded hardware benchmark: CPU, memory bandwidth, and a
 //! temporary-file sequential disk test. No network traffic is generated.
 //!
-//! This is a high-cost plugin (`cpu.benchmark` + `disk.temporary`). The
-//! current generic executor, release tooling, and Agent seccomp policy all
-//! reject it; it is meant for local standalone runs until a second-phase
-//! high-cost executor exists. See README.md.
+//! For a confirmed disk test the Agent supplies one already-unlinked file
+//! on stdin. Path-based writes are only used by the standalone CLI.
 
 use serde::Serialize;
 use std::env;
 use std::fs::{File, OpenOptions};
 use std::hint::black_box;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::os::fd::{AsFd, AsRawFd};
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+#[cfg(any(target_os = "linux", all(unix, test)))]
+mod quota;
 
 const ID: &str = env!("CARGO_PKG_NAME");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -193,17 +196,6 @@ fn bench_memory(seconds: u64) -> Option<f64> {
 
 // ---------- Disk ----------
 
-/// Deletes the temporary file on drop, on every success and failure path.
-struct TempFile {
-    path: PathBuf,
-}
-
-impl Drop for TempFile {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.path);
-    }
-}
-
 fn random_suffix() -> u64 {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -212,10 +204,9 @@ fn random_suffix() -> u64 {
     nanos ^ ((std::process::id() as u64) << 32) ^ 0xA076_1D64_78BD_642F
 }
 
-/// Create a uniquely named temp file with `create_new` (never truncates an
-/// existing file). The guard owns cleanup.
-fn create_temp(dir: &Path) -> io::Result<(File, TempFile)> {
-    let mut last_err = None;
+/// Standalone CLI only. Unlink before the first write so an abrupt exit
+/// cannot leave benchmark data behind. Never truncate an existing file.
+fn create_temp(dir: &Path) -> Result<File, &'static str> {
     for attempt in 0..16u64 {
         let name = format!(
             "nodepulse-benchmark-{}-{:016x}.tmp",
@@ -231,31 +222,87 @@ fn create_temp(dir: &Path) -> io::Result<(File, TempFile)> {
             options.mode(0o600);
         }
         match options.open(&path) {
-            Ok(file) => return Ok((file, TempFile { path })),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => last_err = Some(e),
-            Err(e) => return Err(e),
+            Ok(file) => {
+                std::fs::remove_file(path).map_err(|_| "cleanup_failed")?;
+                return Ok(file);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) => return Err("create_failed"),
         }
     }
-    Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::AlreadyExists, "name collision")))
+    Err("create_failed")
 }
 
-/// Free bytes available to unprivileged users on the filesystem holding
-/// `dir`, via statvfs. `None` when it cannot be determined.
-#[cfg(unix)]
-fn free_bytes(dir: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let c_path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
-    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
-    let rc = unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) };
-    if rc != 0 {
-        return None;
+fn scratch_file() -> Result<File, &'static str> {
+    match env::var_os("FEATHERPROBE_BENCHMARK_FD") {
+        // Never interpret the variable as a user-selected fd or fall back
+        // to TMPDIR if the Agent's descriptor is invalid.
+        #[cfg(unix)]
+        Some(value) if value == "0" => io::stdin()
+            .as_fd()
+            .try_clone_to_owned()
+            .map(File::from)
+            .map_err(|_| "invalid_scratch"),
+        Some(_) => Err("invalid_scratch"),
+        None => match env::var_os("TMPDIR") {
+            Some(path) if !path.is_empty() => create_temp(Path::new(&path)),
+            _ => create_temp(Path::new("/tmp")),
+        },
     }
-    Some((stat.f_bavail as u64).saturating_mul(stat.f_frsize as u64))
+}
+
+fn check_space(
+    blocks: u64,
+    available: u64,
+    block_size: u64,
+    total: u64,
+) -> Result<(), &'static str> {
+    if blocks == u64::MAX || available > blocks || block_size == 0 {
+        return Err("space_unknown");
+    }
+    let free = available.checked_mul(block_size).ok_or("space_unknown")?;
+    if free < total.checked_mul(2).ok_or("space_unknown")? {
+        return Err("insufficient_space");
+    }
+    Ok(())
+}
+
+/// Verify the actual open file, not a path. Recheck the Agent's free
+/// space decision here since CPU and memory tests may have run first.
+#[cfg(unix)]
+fn check_scratch(file: &mut File, total: u64) -> Result<(), &'static str> {
+    use std::os::unix::fs::MetadataExt;
+    let info = file.metadata().map_err(|_| "invalid_scratch")?;
+    let fd = file.as_raw_fd();
+    // SAFETY: file owns a live fd; F_GETFL takes no third argument.
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if !info.is_file()
+        || info.nlink() != 0
+        || info.len() != 0
+        || flags < 0
+        || flags & (libc::O_ACCMODE | libc::O_APPEND) != libc::O_RDWR
+        || file.stream_position().ok() != Some(0)
+    {
+        return Err("invalid_scratch");
+    }
+    let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: fstatvfs writes the output struct on success.
+    if unsafe { libc::fstatvfs(fd, stat.as_mut_ptr()) } != 0 {
+        return Err("space_unknown");
+    }
+    let stat = unsafe { stat.assume_init() };
+    #[allow(clippy::unnecessary_cast)] // statvfs field widths differ across platforms.
+    check_space(
+        stat.f_blocks as u64,
+        stat.f_bavail as u64,
+        stat.f_frsize as u64,
+        total,
+    )
 }
 
 #[cfg(not(unix))]
-fn free_bytes(_dir: &Path) -> Option<u64> {
-    None
+fn check_scratch(_file: &mut File, _total: u64) -> Result<(), &'static str> {
+    Err("space_unknown")
 }
 
 #[derive(Default)]
@@ -267,35 +314,43 @@ struct DiskResult {
     write_note: &'static str,
     read_note: &'static str,
     complete: bool,
+    tmpfs: bool,
 }
 
 /// Sequential write (with fsync) then sequential read of a `disk_mib` MiB
-/// temporary file in `dir`. Refuses to start when free space is known to be
-/// below twice the file size. The file is always removed before returning.
+/// anonymous file. Require at least twice the file size in available space.
 /// Error notes are categories only; no paths are reported.
-fn bench_disk(dir: &Path, disk_mib: u64, deadline: Option<Instant>) -> DiskResult {
+fn bench_disk(
+    scratch: Result<File, &'static str>,
+    disk_mib: u64,
+    deadline: Option<Instant>,
+) -> DiskResult {
     let mut result = DiskResult {
         write_note: "unavailable",
         read_note: "unavailable",
         ..Default::default()
     };
     let total = disk_mib * MIB;
-    if let Some(free) = free_bytes(dir) {
-        if free < total.saturating_mul(2) {
-            result.write_note = "insufficient_space";
-            result.read_note = "insufficient_space";
-            return result;
-        }
-    }
-    let (mut file, guard) = match create_temp(dir) {
-        Ok(pair) => pair,
-        Err(_) => {
-            result.write_note = "create_failed";
-            result.read_note = "create_failed";
+    let mut file = match scratch.and_then(|mut file| {
+        check_scratch(&mut file, total)?;
+        Ok(file)
+    }) {
+        Ok(file) => file,
+        Err(reason) => {
+            result.write_note = reason;
+            result.read_note = reason;
             return result;
         }
     };
-    result.file_mib = Some(0.0);
+    #[cfg(target_os = "linux")]
+    {
+        let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+        // SAFETY: check the same live descriptor. fstatfs initializes stat on success.
+        result.tmpfs = unsafe {
+            libc::fstatfs(file.as_raw_fd(), stat.as_mut_ptr()) == 0
+                && stat.assume_init().f_type as u64 == libc::TMPFS_MAGIC as u64
+        };
+    }
 
     // 1 MiB block with a non-trivial pattern (avoids zero-page/compression
     // shortcuts); the first bytes vary per block.
@@ -309,7 +364,6 @@ fn bench_disk(dir: &Path, disk_mib: u64, deadline: Option<Instant>) -> DiskResul
     }
 
     let write_start = Instant::now();
-    let mut written: u64 = 0;
     let mut write_error: Option<&'static str> = None;
     for i in 0..disk_mib {
         if deadline.is_some_and(|d| Instant::now() >= d) {
@@ -317,27 +371,28 @@ fn bench_disk(dir: &Path, disk_mib: u64, deadline: Option<Instant>) -> DiskResul
             break;
         }
         block[..8].copy_from_slice(&i.to_le_bytes());
-        match file.write_all(&block) {
-            Ok(()) => written += MIB,
-            Err(_) => {
-                write_error = Some("write_failed");
-                break;
-            }
+        if file.write_all(&block).is_err() {
+            write_error = Some("write_failed");
+            break;
         }
     }
-    result.file_mib = Some(written as f64 / MIB as f64);
     if write_error.is_none() && file.sync_all().is_err() {
         write_error = Some("sync_failed");
     }
     if let Some(note) = write_error {
+        // A short write can leave a partial block on the file.
+        result.file_mib = file.metadata().ok().map(|m| m.len() as f64 / MIB as f64);
         result.write_note = note;
         result.read_note = note;
-        drop(file);
-        drop(guard);
         return result;
     }
     result.write_mib_s = Some(disk_mib as f64 / write_start.elapsed().as_secs_f64());
-    result.write_note = "MiB/s 含 fsync";
+    result.file_mib = Some(disk_mib as f64);
+    result.write_note = if result.tmpfs {
+        "MiB/s 含 fsync，tmpfs 内存文件系统"
+    } else {
+        "MiB/s 含 fsync"
+    };
 
     // Sequential read-back with byte-count verification.
     let read_start = Instant::now();
@@ -381,21 +436,16 @@ fn bench_disk(dir: &Path, disk_mib: u64, deadline: Option<Instant>) -> DiskResul
     match read_error {
         None => {
             result.read_mib_s = Some(disk_mib as f64 / read_start.elapsed().as_secs_f64());
-            result.read_note = "MiB/s 可能命中缓存";
+            result.read_note = if result.tmpfs {
+                "MiB/s tmpfs 内存文件系统"
+            } else {
+                "MiB/s 可能命中缓存"
+            };
             result.complete = true;
         }
         Some(note) => result.read_note = note,
     }
-    drop(file);
-    drop(guard);
     result
-}
-
-fn temp_dir() -> PathBuf {
-    match env::var_os("TMPDIR") {
-        Some(v) if !v.is_empty() => PathBuf::from(v),
-        _ => PathBuf::from("/tmp"),
-    }
 }
 
 // ---------- Environment ----------
@@ -478,7 +528,7 @@ struct Row {
     rank: u32,
     value: Option<f64>,
     status: &'static str,
-    note: Option<&'static str>,
+    note: String,
 }
 
 fn rounded(v: Option<f64>) -> Option<f64> {
@@ -486,13 +536,18 @@ fn rounded(v: Option<f64>) -> Option<f64> {
         .map(|x| (x * 100.).round() / 100.)
 }
 
-fn row(kind: &'static str, value: Option<f64>, status: &'static str, note: &'static str) -> Row {
+fn row(
+    kind: &'static str,
+    value: Option<f64>,
+    status: &'static str,
+    note: impl Into<String>,
+) -> Row {
     Row {
         kind,
         rank: 0,
         value: rounded(value),
         status,
-        note: Some(note),
+        note: note.into(),
     }
 }
 
@@ -522,7 +577,7 @@ fn run(params: Params) -> Option<()> {
         None
     };
     let disk = if params.disk {
-        Some(bench_disk(&temp_dir(), params.disk_mib, Some(deadline)))
+        Some(bench_disk(scratch_file(), params.disk_mib, Some(deadline)))
     } else {
         None
     };
@@ -533,11 +588,24 @@ fn run(params: Params) -> Option<()> {
     let total = total_score(cpu_points, memory, disk_write, disk_read);
     let cores = logical_cores();
     let mem_total = mem_total_mib();
+    #[cfg(target_os = "linux")]
+    let percent = quota::visible_percent();
+    #[cfg(not(target_os = "linux"))]
+    let percent: Option<f64> = None;
+    let cpu_limit = match percent {
+        Some(p) => format!("可见 CPU 配额约为单核的 {p}%（组内共享）"),
+        None => "CPU 有效配额未知，可能受限".to_string(),
+    };
+    let storage = if disk.as_ref().is_some_and(|d| d.tmpfs) {
+        "，磁盘项使用 tmpfs"
+    } else {
+        ""
+    };
 
     let not_selected = "not_selected";
     let mut results = Vec::with_capacity(10);
     results.push(match cpu_points {
-        Some(v) => row("cpu_score", Some(v), "ok", "单核综合分"),
+        Some(v) => row("cpu_score", Some(v), "ok", format!("单核分，{cpu_limit}")),
         None if !params.cpu => row("cpu_score", None, "unavailable", not_selected),
         None => row("cpu_score", None, "unavailable", "unavailable"),
     });
@@ -566,8 +634,19 @@ fn run(params: Params) -> Option<()> {
         None => row("disk_read_mib_s", None, "unavailable", not_selected),
     });
     results.push(match total {
-        Some((v, false)) => row("total_score", Some(v), "ok", "CPU 50% 内存 25% 磁盘 25%"),
-        Some((v, true)) => row("total_score", Some(v), "partial", "缺项已按可用项重算"),
+        Some((v, partial)) => {
+            let weights = if partial {
+                "缺项已按可用项重算"
+            } else {
+                "CPU 50% 内存 25% 磁盘 25%"
+            };
+            row(
+                "total_score",
+                Some(v),
+                if partial { "partial" } else { "ok" },
+                format!("{weights}。仅反映当前环境，{cpu_limit}{storage}"),
+            )
+        }
         None => row("total_score", None, "unavailable", "无可用测评项"),
     });
     results.push(match cores {
@@ -579,9 +658,9 @@ fn run(params: Params) -> Option<()> {
         None => row("mem_total_mib", None, "unavailable", "unavailable"),
     });
     results.push(match &disk {
-        Some(d) if d.complete => row("disk_file_mib", d.file_mib, "ok", "MiB 临时文件已删除"),
+        Some(d) if d.complete => row("disk_file_mib", d.file_mib, "ok", "MiB 匿名临时文件"),
         Some(d) => match d.file_mib {
-            Some(v) => row("disk_file_mib", Some(v), "partial", "MiB 临时文件已删除"),
+            Some(v) => row("disk_file_mib", Some(v), "partial", "MiB 匿名临时文件"),
             None => row("disk_file_mib", None, "unavailable", d.write_note),
         },
         None => row("disk_file_mib", None, "unavailable", not_selected),
@@ -617,10 +696,8 @@ fn main() -> ExitCode {
             println!(
                 "Single-threaded hardware benchmark. Defaults: disk-mib 64, seconds 2, all items."
             );
-            println!("Warning: the disk item writes a temporary file of disk_mib MiB (default 64, max 256) under TMPDIR or /tmp, fsyncs, reads it back, then deletes it. CPU and memory items each run up to seconds. Network speed is not tested, so no traffic is consumed.");
-            println!(
-                "High-cost plugin: pending a second-phase executor; local standalone use only."
-            );
+            println!("Warning: the disk item writes an anonymous temporary file of disk_mib MiB (default 64, max 256), fsyncs, then reads it back. CPU and memory items each run up to seconds. Network speed is not tested, so no traffic is consumed.");
+            println!("Agent runs require per-run confirmation and a dedicated scratch file. Standalone disk runs use TMPDIR or /tmp.");
             return ExitCode::SUCCESS;
         }
         Some(["--version"]) => {
@@ -722,25 +799,46 @@ mod tests {
     }
 
     #[test]
-    fn temp_file_guard_removes_file() {
-        let dir = env::temp_dir();
-        let (file, guard) = create_temp(&dir).unwrap();
-        let path = guard.path.clone();
-        assert!(path.exists());
-        drop(file);
-        drop(guard);
-        assert!(!path.exists());
+    fn check_available_space() {
+        assert_eq!(check_space(100, 32, MIB, 16 * MIB), Ok(()));
+        assert_eq!(
+            check_space(100, 31, MIB, 16 * MIB),
+            Err("insufficient_space")
+        );
+        assert_eq!(check_space(100, 32, 0, 16 * MIB), Err("space_unknown"));
+        assert_eq!(
+            check_space(100, u64::MAX, MIB, 16 * MIB),
+            Err("space_unknown")
+        );
+        assert_eq!(
+            check_space(u64::MAX, u64::MAX, MIB, 16 * MIB),
+            Err("space_unknown")
+        );
+    }
+
+    #[test]
+    fn failed_unlink_is_reported() {
+        let result = bench_disk(Err("cleanup_failed"), 16, None);
+        assert_eq!(result.write_note, "cleanup_failed");
+        assert_eq!(result.read_note, "cleanup_failed");
+        assert_eq!(result.file_mib, None);
+        assert!(!result.complete);
     }
 
     #[cfg(unix)]
     #[test]
-    fn temp_file_is_private() {
-        use std::os::unix::fs::PermissionsExt;
-        let (file, guard) = create_temp(&env::temp_dir()).unwrap();
-        let mode = std::fs::metadata(&guard.path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-        drop(file);
-        drop(guard);
+    fn temp_file_is_private_and_anonymous_before_write() {
+        use std::os::unix::fs::MetadataExt;
+        let mut file = create_temp(&env::temp_dir()).unwrap();
+        let info = file.metadata().unwrap();
+        assert_eq!(info.mode() & 0o777, 0o600);
+        assert_eq!(info.nlink(), 0);
+        assert_eq!(check_scratch(&mut file, MIB), Ok(()));
+        file.seek(SeekFrom::Start(1)).unwrap();
+        assert_eq!(check_scratch(&mut file, MIB), Err("invalid_scratch"));
+        file.write_all(b"test").unwrap();
+        file.rewind().unwrap();
+        assert_eq!(check_scratch(&mut file, MIB), Err("invalid_scratch"));
     }
 
     #[test]
@@ -752,7 +850,7 @@ mod tests {
         ));
         std::fs::create_dir(&dir).unwrap();
         // Deadline already passed: no write completes, file still removed.
-        let result = bench_disk(&dir, 16, Some(Instant::now()));
+        let result = bench_disk(create_temp(&dir), 16, Some(Instant::now()));
         assert!(!result.complete);
         assert_eq!(result.write_note, "timeout");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
@@ -767,7 +865,7 @@ mod tests {
             random_suffix()
         ));
         std::fs::create_dir(&dir).unwrap();
-        let result = bench_disk(&dir, 1, None);
+        let result = bench_disk(create_temp(&dir), 1, None);
         assert!(
             result.complete,
             "write={} read={}",

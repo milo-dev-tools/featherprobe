@@ -26,6 +26,32 @@ export function allowsSummary(item) {
     item.descriptor_sha256 === sshSummary.descriptor_sha256;
 }
 
+// A review covers exactly this execution profile. A signed community
+// descriptor, display override or new version cannot extend the budget.
+export const benchmark = Object.freeze({
+  id:"nodepulse-benchmark", version:"0.1.0", capability:"plugin_benchmark_v1",
+});
+export function sameStructure(a, b) {
+  if (a === b) return true;
+  return !!a && !!b && typeof a === "object" && typeof b === "object" &&
+    Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length &&
+    Object.keys(a).every(k => Object.hasOwn(b,k) && sameStructure(a[k], b[k]));
+}
+
+function reviewedBenchmark(item) {
+  const all = ["cpu","memory","disk"];
+  return item.version === benchmark.version && item.name === "硬件测评" && item.category === "benchmark" &&
+    item.metadata.author === "FeatherProbe" && item.metadata.min_agent_version === "0.10.0" &&
+    sameStructure(item.permissions,["cpu.benchmark","disk.temporary","system.read"]) &&
+    sameStructure(item.cost,{cpu_threads:1, temporary_bytes:268435456}) && item.cache_ttl_sec === 0 &&
+    sameStructure(item.limits,{memory_mib:32, min_interval_sec:600, stderr_bytes:1024, stdout_bytes:8192, timeout_sec:60}) &&
+    sameStructure(item.parameters,{
+      items:{type:"enum_list", choices:all, default:all},
+      seconds:{type:"integer", minimum:1, maximum:5, default:2},
+      disk_mib:{type:"integer", minimum:16, maximum:256, default:64},
+    });
+}
+
 const costly = new Set(["cpu.benchmark","network.bulk","disk.temporary"]);
 const normal = new Set(["system.read","network.https","network.icmp",...costly]);
 export function permissionProfile(item) {
@@ -154,8 +180,10 @@ export function genericManifest(doc) {
   const { standard_version, manifest, descriptor_sha256, metadata, report, views } = doc;
   const item = { ...manifest, standard_version, descriptor_sha256, metadata, report, views };
   const { limits: l, parameters, permissions, artifacts } = item;
+  const measured = item.id === benchmark.id;
+  if (measured) item.cost = doc.cost;
   if (standard_version !== "1.1" || !isDigest(descriptor_sha256) ||
-      Object.keys(doc).some(k => !["standard_version","manifest","descriptor_sha256","metadata","report","views"].includes(k)) ||
+      Object.keys(doc).some(k => !["standard_version","manifest","descriptor_sha256","metadata","report","views","cost"].includes(k)) ||
       Object.keys(manifest).some(k => !["manifest_version","schema_version","id","name","version","category",
         "permissions","parameters","limits","cache_ttl_sec","artifacts"].includes(k)) ||
       !only(metadata,["author","icon","description","min_agent_version"]) ||
@@ -165,12 +193,15 @@ export function genericManifest(doc) {
       !printable(item.name, 64) || !item.name || !printable(metadata.author, 64) || !metadata.author ||
       !printable(metadata.description, 240) || !metadata.description ||
       !["activity","network","globe","cpu","hard-drive","server","gauge","puzzle"].includes(metadata.icon) ||
-      !Array.isArray(permissions) || permissions.some(p => !["system.read","network.https","network.icmp"].includes(p)) ||
+      !Array.isArray(permissions) ||
+      (measured ? !reviewedBenchmark(item) :
+        Object.hasOwn(doc,"cost") || !["network","system"].includes(item.category) ||
+        permissions.some(p => !["system.read","network.https","network.icmp"].includes(p))) ||
       (permissions.includes("network.icmp") && (permissions.length !== 1 || item.category !== "network" ||
         !supportsIcmp(metadata.min_agent_version))) ||
       new Set(permissions).size !== permissions.length || !int(l.timeout_sec, 1, 360) ||
       !int(l.min_interval_sec, 1, 86400) || !int(l.stdout_bytes, 1, 65536) || !int(l.stderr_bytes, 1, 4096) ||
-      !["network","system"].includes(item.category) || !int(l.memory_mib, 1, 40) || !int(item.cache_ttl_sec, 0, 86400) ||
+      !int(l.memory_mib, 1, 40) || !int(item.cache_ttl_sec, 0, 86400) ||
       !parameters || typeof parameters !== "object" || Array.isArray(parameters) ||
       !Object.entries(parameters).every(([key, p]) => validKey(key) &&
         !["version","help","json","pretty","list"].includes(key) &&

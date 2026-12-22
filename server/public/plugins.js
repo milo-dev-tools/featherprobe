@@ -85,6 +85,18 @@ function pluginAccessBadges(p) {
     (highCost ? '<span class="np-access" data-pill="warning">高消耗</span>' : "");
 }
 
+// Only the audited benchmark gets a cost review and a dedicated executor.
+// Unrecognized costly releases must never fall back to the ordinary runner.
+function benchmarkPlugin(p) {
+  return p.id === "nodepulse-benchmark" && p.version === "0.1.0" && p.standard_version === "1.1" &&
+    p.category === "benchmark" && pluginProfiles.get(p)?.high_cost === true &&
+    p.metadata?.min_agent_version === "0.10.0" && p.cache_ttl_sec === 0 &&
+    p.cost?.cpu_threads === 1 && p.cost.temporary_bytes === 256 * 1024 ** 2 &&
+    p.permissions.length === 3 && ["cpu.benchmark","disk.temporary","system.read"].every(k => p.permissions.includes(k));
+}
+
+const benchmarkUpgradeHint = "需要 Agent v0.10.0 或更高版本，且节点须上报硬件测评能力。";
+
 // Compare stable release components numerically (0.10.0 comes after 0.5.0).
 function pluginAgentAtLeast(version, minimum) {
   const valid = /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/;
@@ -146,12 +158,16 @@ function pluginInfo(node, manifest) {
   const entry = installed && {...installed,update_available:installed.version !== manifest.version &&
     pluginAgentAtLeast(manifest.version,installed.version)};
   const generic = manifest.standard_version === "1.1";
+  const {advanced,highCost} = pluginAccess(manifest);
+  const benchmark = benchmarkPlugin(manifest);
   // The regular runner must never dispatch a standalone privileged task.
-  const unsupported = pluginAccess(manifest).advanced || !supportedPlugins?.has(manifest.id) || (manifest.standard_version != null && !generic) ||
+  const unsupported = advanced || !supportedPlugins?.has(manifest.id) || (manifest.standard_version != null && !generic) ||
+    (!benchmark && (highCost || manifest.category === "benchmark" || manifest.id === "nodepulse-benchmark" || manifest.cost != null)) ||
     (generic && (!/^[a-f0-9]{64}$/.test(manifest.descriptor_sha256) || !manifest.metadata ||
-      !manifest.permissions.every(p => ["system.read","network.https","network.icmp"].includes(p))));
+      (!benchmark && !manifest.permissions.every(p => ["system.read","network.https","network.icmp"].includes(p)))));
   const agentUnsupported = !!(hello && !waiting && (!supported || (generic &&
     (!hello.capabilities.includes("plugin_generic_v1") ||
+     (benchmark && !hello.capabilities.includes("plugin_benchmark_v1")) ||
      !pluginAgentAtLeast(hello.agent_version,manifest.metadata?.min_agent_version)))));
   const validArch = ["x86_64","aarch64"].includes(hello?.arch);
   const badArch = generic && reported && !validArch;
@@ -229,6 +245,11 @@ const mediaErrors = {
   install_disabled:"请升级 Agent 并授予该节点安装权限", unsupported_arch:"此节点的架构暂不支持插件",
   already_installed:"此节点已安装插件", already_current:"插件已是最新版本",
   plugin_not_found:"此插件未上架",
+  confirmation_required:"请先核对本次测评的资源用量", confirmation_expired:"确认已过期，本次未运行。请重新核对用量",
+  confirmation_invalid:"节点、插件或参数已变化，请重新核对用量", benchmark_unsupported:benchmarkUpgradeHint,
+  insufficient_space:"临时磁盘空间不足，请预留至少两倍于临时文件大小的可用空间",
+  scratch_unavailable:"无法准备测评临时文件，请检查可用空间和目录权限",
+  scratch_cleanup_failed:"临时目录清理失败，请检查节点上的测评目录",
   download_failed:"下载失败，请检查 GitHub Releases 及其下载域名的 HTTPS 连接",
   verification_failed:"签名或文件校验失败，已中止操作", install_failed:"写入失败，请检查磁盘空间和目录权限",
   invalid_report:"节点回执或报告未通过校验", plugin_failed:"插件操作失败"

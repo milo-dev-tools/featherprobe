@@ -1,7 +1,7 @@
 // One bootstrap snapshot of the four already reviewed releases. Subsequent
 // releases come from GitHub, never from an editor-supplied URL or public key.
 import baseline from "./plugin-baseline.json" with {type:"json"};
-import {genericManifest, strictTokens} from "./plugin-contract.js";
+import {benchmark, genericManifest, sameStructure, strictTokens} from "./plugin-contract.js";
 import {version, compareVersions} from "./project-contract.js";
 
 export const REPO = "milo-dev-tools/featherprobe";
@@ -9,7 +9,7 @@ export const REPO = "milo-dev-tools/featherprobe";
 // and network requests go directly to the current repository.
 export const LEGACY_REPO = "milo-dev-tools/nodepulse";
 export const MEDIA = "nodepulse-media";
-const official = new Set([MEDIA,"nodepulse-load","nodepulse-trace","nodepulse-backtrace","nodepulse-docker","nodepulse-security"]);
+const official = new Set([MEDIA,"nodepulse-load","nodepulse-trace","nodepulse-backtrace","nodepulse-docker","nodepulse-security",benchmark.id]);
 export const officialPlugin = id => official.has(id);
 export const COMMUNITY = "milo-dev-tools/featherprobe-plugins";
 export const PLATFORMS = ["linux-x86_64","linux-aarch64"];
@@ -76,13 +76,6 @@ function defaultsValid(parameters) {
   });
 }
 
-function sameStructure(a, b) {
-  if (a === b) return true;
-  return !!a && !!b && typeof a === "object" && typeof b === "object" &&
-    Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length &&
-    Object.keys(a).every(k => Object.hasOwn(b,k) && sameStructure(a[k], b[k]));
-}
-
 function mediaManifest(raw) {
   // v1 signs binaries only. Untrusted metadata may never modify its adapter.
   const {artifacts, version:ver, ...fixed} = raw;
@@ -146,7 +139,7 @@ export function displayFields(data, release) {
   const text = (s, max) => typeof s === "string" && s.trim().length > 0 && s.length <= max &&
     !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(s);
   if (!text(data.name,64) || !text(data.description,240)) throw Error("请填写标题和简介，使用单行纯文本");
-  if (!["network","system","media","tools"].includes(category) ||
+  if ((release.id === benchmark.id ? category !== "benchmark" : !["network","system","media","tools"].includes(category)) ||
       !["activity","network","globe","cpu","hard-drive","server","gauge","puzzle","media"].includes(icon) ||
       typeof featured !== "boolean" || !Number.isInteger(sort_order) || sort_order < 0 || sort_order > 9999)
     throw Error("分类、图标、推荐或排序值无效");
