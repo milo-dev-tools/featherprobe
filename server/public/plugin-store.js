@@ -47,7 +47,7 @@ const pluginStore = (() => {
   const displayVersion = p => listing(p)?.version || p.version;
   const origin = p => {
     if (!available(p) || !signed(p)) return null;
-    if (benchmarkPlugin(p) || ["nodepulse-media","nodepulse-load","nodepulse-backtrace","nodepulse-trace","nodepulse-docker"].includes(p.id))
+    if (benchmarkPlugin(p) || ["nodepulse-media","nodepulse-load","nodepulse-backtrace","nodepulse-trace","nodepulse-docker","nodepulse-security","nodepulse-ipquality"].includes(p.id))
       return {label:"官方插件",tone:"info"};
     const proof = listing(p)?.community;
     if (!proof || proof.id !== p.id || proof.version !== p.version ||

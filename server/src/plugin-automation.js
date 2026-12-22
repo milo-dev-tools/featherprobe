@@ -243,7 +243,8 @@ export class PluginAutomation {
     const title=m.id==="nodepulse-media"?"流媒体检测":
       m.id==="nodepulse-load"?(m.version==="0.1.0"?"系统负载快照":"系统性能诊断"):
       m.id==="nodepulse-benchmark"?"硬件测评":m.id==="nodepulse-backtrace"?"回程线路检测":
-      m.id==="nodepulse-trace"?"HTTPS 路由跟踪":m.id;
+      m.id==="nodepulse-trace"?"HTTPS 路由跟踪":m.id==="nodepulse-docker"?"Docker 容器监控":
+      m.id==="nodepulse-security"?"安全巡检":m.id==="nodepulse-ipquality"?"IP 质量检测":m.id;
     const message=["FeatherProbe · "+labels[event],name+" · "+title,new Date(now).toISOString(),
       result.summary,report_url && "登录查看报告 "+report_url].filter(Boolean).join("\n");
     const data={event:"plugin_"+event,server_id:row.server,server_name:name,plugin:m.id,version:m.version,
