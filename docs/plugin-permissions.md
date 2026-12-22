@@ -4,6 +4,8 @@
 
 **Agent 0.9.0 起支持**　系统性能诊断 0.2.0 提供第一项可选高级功能「SSH 登录失败统计」。此功能默认关闭，仅在目标节点安装并明确授权[独立采集器](../collectors/ssh-summary/README.md)后可用。Agent 0.8.1 仍可运行普通检测。社区投稿继续遵守 [v1.1 标准](plugin-standard.md#44-权限分级与资源预算)，不能自行声明高级权限。以下为功能分档参考，Docker 管理、跑分、大流量测速等尚未开放。
 
+社区作者可以按[投稿指南](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)提交普通检测。高级权限、高消耗需求先[提交专项审核提案](https://github.com/milo-dev-tools/featherprobe-plugins/issues/new?template=capability-review.yml)，由维护者评估。提案不参与构建，也不能授权。
+
 ## 如何分档
 
 | 场景 | 普通权限可做的事 | 需要高级权限的操作 |

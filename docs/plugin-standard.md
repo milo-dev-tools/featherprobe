@@ -152,7 +152,9 @@ plugins/<slug>/
 
 ### 4.4 权限分级与资源预算
 
-**普通权限与高级权限**　[权限分档与接入流程](plugin-permissions.md)区分普通沙箱和需要逐次授权的高级功能。v1.1 通用执行器接受本机只读、HTTPS 和受限 ICMP。开发版的首个高级功能是独立的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)，仅向已审核的系统性能诊断 0.2.0 开放。普通插件不接收日志或新增权限。跑分、测速另按资源预算管理。请继续使用 `manifest.permissions` 声明具体能力，勿在 v1.1 清单中增加档位字段。
+**普通权限与高级权限**　[权限分档与接入流程](plugin-permissions.md)区分普通沙箱和需要逐次授权的高级功能。v1.1 通用执行器接受本机只读、HTTPS 和受限 ICMP。Agent 0.9.0 起提供可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)，仅向已审核的系统性能诊断 0.2.0 开放。普通插件不接收日志或新增权限。跑分、测速另按资源预算管理。请继续使用 `manifest.permissions` 声明具体能力，勿在 v1.1 清单中增加档位字段。
+
+社区 v1.1 仅接受能在普通沙箱内完成的检测，详见[投稿指南](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)。高级权限和高消耗需求请先[提交专项审核提案](https://github.com/milo-dev-tools/featherprobe-plugins/issues/new?template=capability-review.yml)，分别说明最小访问范围和资源上限。提案不会授予权限，现阶段请仅为独立的普通检测提交源码 PR。
 
 | 权限 | 适用场景 | 调用策略 |
 |---|---|---|

@@ -41,6 +41,16 @@ fn row(source: &str, index: usize) -> String {
     format!(r#"{{"window_min":{window},"load":{value},"status":"{status}"}}"#)
 }
 
+fn rows(source: std::io::Result<String>, selected: &[usize]) -> String {
+    // An unreadable file gives each requested window an unavailable value.
+    let source = source.unwrap_or_default();
+    selected
+        .iter()
+        .map(|&index| row(&source, index))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
 fn report(selected: &[usize]) -> ExitCode {
     let started = Instant::now();
     let Ok(time) = SystemTime::now().duration_since(UNIX_EPOCH) else {
@@ -48,15 +58,11 @@ fn report(selected: &[usize]) -> ExitCode {
         return ExitCode::FAILURE;
     };
     let source = if cfg!(target_os = "linux") {
-        std::fs::read_to_string("/proc/loadavg").unwrap_or_default()
+        std::fs::read_to_string("/proc/loadavg")
     } else {
-        String::new()
+        Err(std::io::ErrorKind::Unsupported.into())
     };
-    let rows = selected
-        .iter()
-        .map(|&index| row(&source, index))
-        .collect::<Vec<_>>()
-        .join(",");
+    let rows = rows(source, selected);
     println!(
         concat!(
             r#"{{"schema_version":1,"plugin":"{}","version":"{}","#,
@@ -105,6 +111,22 @@ mod tests {
         let source = "0.10 0.25 1.75 1/203 13891\n";
         assert_eq!(row(source, 2), r#"{"window_min":15,"load":1.75,"status":"ok"}"#);
         assert_eq!(row(source, 0), r#"{"window_min":1,"load":0.1,"status":"ok"}"#);
+    }
+
+    #[test]
+    fn denied_read_keeps_requested_windows_and_never_reports_zero() {
+        let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "private detail");
+        assert_eq!(
+            rows(Err(denied), &[2, 0]),
+            concat!(
+                r#"{"window_min":15,"load":null,"status":"unavailable"},"#,
+                r#"{"window_min":1,"load":null,"status":"unavailable"}"#
+            )
+        );
+        assert_eq!(
+            rows(Ok("0.00 0.25 1.75 1/203 13891\n".into()), &[0]),
+            r#"{"window_min":1,"load":0,"status":"ok"}"#
+        );
     }
 
     #[test]

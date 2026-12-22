@@ -2,6 +2,10 @@
 
 这是 FeatherProbe 插件标准 v1.1 的独立 Rust 示例，规范见仓库中的 `docs/plugin-standard.md`。每次调用读取一次 Linux 的 `/proc/loadavg`，只使用前三个负载均值，输出单行 JSON 后退出。权限为 `system.read`，无需网络或第三方依赖。
 
+这是普通权限示例。无法读取时保留所选窗口并返回 `unavailable` 和 `null`，真实的零负载仍为 `ok` 和 `0`。每次运行最多 5 秒，地址空间 16 MiB，标准输出 4096 字节，标准错误 1024 字节，最短调用间隔 60 秒，缓存 15 秒。
+
+社区投稿请从[社区模板](https://github.com/milo-dev-tools/featherprobe-plugins/tree/main/template)创建插件，按[权限规范](../../plugin-permissions.md)列明数据范围和失败行为。高级权限和高消耗需求请先[提交提案](https://github.com/milo-dev-tools/featherprobe-plugins/issues/new?template=capability-review.yml)。
+
 ## 本地试跑
 
 在本目录运行以下命令。开发环境需要 Rust 和 Cargo，编译后的程序可独立运行。
