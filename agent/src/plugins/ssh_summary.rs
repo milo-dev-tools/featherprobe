@@ -21,7 +21,7 @@ const RELEASES: [(&str, &str, &str); 2] = [
     (
         "nodepulse-security",
         "0.2.0",
-        "32965f7fc24a42b0b927c91442ff8474c980dc87e9817f5a1550666b738857e4",
+        "82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e",
     ),
 ];
 const MAX: u64 = 1 << 20;

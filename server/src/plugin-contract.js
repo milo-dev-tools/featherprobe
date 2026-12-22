@@ -29,7 +29,7 @@ export const sshSummary = Object.freeze({
     Object.freeze({id:"nodepulse-load", version:"0.2.0",
       descriptor_sha256:"2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa"}),
     Object.freeze({id:"nodepulse-security", version:"0.2.0",
-      descriptor_sha256:"32965f7fc24a42b0b927c91442ff8474c980dc87e9817f5a1550666b738857e4"}),
+      descriptor_sha256:"82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e"}),
   ]),
 });
 export function summaryRelease(id) {
