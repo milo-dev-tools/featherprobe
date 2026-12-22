@@ -122,6 +122,34 @@
 #plugin-runner-panel #pr-stop{box-shadow:none;background:var(--red-bg);color:var(--red)}
 #plugin-runner-panel #pr-hint{font-size:12px;margin-top:12px;text-align:center;color:var(--dim)}
 
+/* Keep sensitive output outside the report, including on mobile. */
+#plugin-runner-panel .pr-access{align-items:center;flex-wrap:wrap}
+#pr-ssh{margin-top:18px;padding-top:14px;border-top:1px solid var(--edge)}
+#pr-ssh .pr-row{justify-content:space-between;flex-wrap:wrap;row-gap:4px}
+#plugin-runner-panel #pr-ssh p{font-size:12px;line-height:1.65;color:var(--sub);margin:6px 0 0}
+#pr-ssh-setup{margin-top:8px;font-size:12px;color:var(--link);overflow-wrap:anywhere}
+#pr-ssh-setup summary{display:flex;align-items:center;gap:5px;min-height:28px}
+#plugin-runner-panel #pr-ssh button{
+  margin-top:12px;min-height:40px;width:100%;font-size:13px;font-weight:600;
+  border:1px solid var(--line);border-radius:9px;color:var(--link);
+}
+#plugin-runner-panel #pr-ssh button:enabled:hover{background:var(--purple-bg);border-color:var(--accent)}
+#plugin-runner-panel #pr-ssh #pr-ssh-stop{color:var(--red)}
+#pr-ssh-output:not(:empty){margin-top:12px;font-size:12px;color:var(--sub)}
+.pr-ssh-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.pr-ssh-counts span{padding:8px 12px;border-radius:8px;background:var(--light)}
+.pr-ssh-counts strong{display:block;color:var(--ink);font-size:19px;font-variant-numeric:tabular-nums}
+#pr-approval{margin:auto;width:min(410px,calc(100vw - 28px));max-height:92dvh;overflow:auto;padding:22px;
+  border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);box-shadow:var(--pop-shadow)}
+#pr-approval::backdrop{background:#111a354f;backdrop-filter:blur(3px)}
+#pr-approval .modal-head{margin-bottom:14px}
+#pr-approval h2{font-size:18px}
+#pr-approval p{line-height:1.65;font-size:13px;color:var(--sub);margin:12px 0 15px}
+#pr-approval-code{margin:7px 0 0;width:100%;height:42px;color:var(--ink);background:var(--surface);font-size:16px;letter-spacing:.15em}
+#pr-approval-code::placeholder{letter-spacing:normal;font-size:14px}
+#pr-approval #pr-approval-error{margin-bottom:0;color:var(--red)}
+#pr-approval-error:empty{display:none}
+
 /* Report summary, evidence and non-Media fallback */
 .pr-report{padding-bottom:17px}
 #plugin-runner-panel .pr-filter{gap:7px;cursor:pointer;font-size:12px;color:var(--sub)}

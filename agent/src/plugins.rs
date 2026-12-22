@@ -3,6 +3,7 @@ mod descriptor;
 mod icmp;
 mod management;
 mod restrict;
+mod ssh_summary;
 use descriptor::Descriptor;
 use management::install::{self, generic};
 
@@ -213,6 +214,12 @@ fn drain(pipe: &mut impl Read, data: &mut Vec<u8>, limit: usize) -> Result<()> {
     }
 }
 
+enum JobKind {
+    Media,
+    Generic(Descriptor, Value),
+    SshSummary,
+}
+
 struct Job {
     id: String,
     child: Child,
@@ -221,7 +228,7 @@ struct Job {
     out: Vec<u8>,
     err: Vec<u8>,
     reaped: bool,
-    generic: Option<(Descriptor, Value)>,
+    kind: JobKind,
     broker: Option<icmp::Broker>,
 }
 impl Job {
@@ -263,7 +270,15 @@ impl Job {
             let until = now + Duration::from_secs(desc.limit("min_interval_sec"));
             let version = desc.version().to_owned();
             let plan = icmp::Plan::for_job(&desc, &v["descriptor_sha256"], &params, managed)?;
-            let job = Self::spawn(id, file, version, args, seconds, Some((desc, params)), plan)?;
+            let job = Self::spawn(
+                id,
+                file,
+                version,
+                args,
+                seconds,
+                JobKind::Generic(desc, params),
+                plan,
+            )?;
             guard.cooldowns.insert(plugin.to_owned(), until);
             return Ok(job);
         }
@@ -302,7 +317,7 @@ impl Job {
             verified.version,
             args,
             seconds,
-            None,
+            JobKind::Media,
             None,
         )?;
         guard.last_start = Some(Instant::now());
@@ -315,10 +330,9 @@ impl Job {
         version: String,
         args: Vec<String>,
         seconds: u64,
-        generic: Option<(Descriptor, Value)>,
+        kind: JobKind,
         plan: Option<icmp::Plan>,
     ) -> Result<Self> {
-        let memory_mib = generic.as_ref().map_or(40, |(d, _)| d.limit("memory_mib"));
         let mut cmd = Command::new(format!("/proc/self/fd/{}", file.as_raw_fd()));
         cmd.args(args)
             .current_dir("/")
@@ -330,16 +344,25 @@ impl Job {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut filter = if plan.is_some() {
-            // No network syscalls in the delegated plugin. Its only extra
-            // input is a read-only pipe, never an open network descriptor.
-            cmd.env("NODEPULSE_ICMP_INPUT", "1").stdin(Stdio::piped());
-            Some(restrict::Filter::new(restrict::Network::None))
-        } else {
-            generic
-                .as_ref()
-                .map(|(d, _)| restrict::Filter::new(d.network()))
+        let (memory_mib, network) = match &kind {
+            JobKind::Media => (40, None),
+            JobKind::Generic(d, _) => {
+                let network = if plan.is_some() {
+                    // Delegated ping passes rows, never an open socket.
+                    cmd.env("NODEPULSE_ICMP_INPUT", "1").stdin(Stdio::piped());
+                    restrict::Network::None
+                } else {
+                    d.network()
+                };
+                (d.limit("memory_mib"), Some(network))
+            }
+            JobKind::SshSummary => {
+                // Only the separately pinned collector gets this descriptor.
+                cmd.stdin(ssh_summary::log_file()?);
+                (8, Some(restrict::Network::None))
+            }
         };
+        let mut filter = network.map(restrict::Filter::new);
         unsafe {
             cmd.pre_exec(move || {
                 isolate(memory_mib)?;
@@ -354,7 +377,7 @@ impl Job {
             id: id.to_owned(),
             child,
             version,
-            generic,
+            kind,
             deadline: Instant::now() + Duration::from_secs(seconds),
             out: vec![],
             err: vec![],
@@ -370,12 +393,14 @@ impl Job {
         Ok(job)
     }
     fn read(&mut self) -> Result<()> {
-        let (out, err) = self.generic.as_ref().map_or((65536, 4096), |(d, _)| {
-            (
+        let (out, err) = match &self.kind {
+            JobKind::Media => (65536, 4096),
+            JobKind::Generic(d, _) => (
                 d.limit("stdout_bytes") as usize,
                 d.limit("stderr_bytes") as usize,
-            )
-        });
+            ),
+            JobKind::SshSummary => (256, 0),
+        };
         drain(self.child.stdout.as_mut().unwrap(), &mut self.out, out)?;
         drain(self.child.stderr.as_mut().unwrap(), &mut self.err, err)
     }
@@ -397,15 +422,20 @@ impl Job {
         unsafe {
             libc::kill(-(self.child.id() as i32), libc::SIGKILL);
         }
-        if self.generic.is_some() && status.code() == Some(2) {
+        if matches!(self.kind, JobKind::SshSummary) && status.code() == Some(3) {
+            return Err("unavailable");
+        }
+        if matches!(self.kind, JobKind::Generic(..)) && status.code() == Some(2) {
             return Err("invalid_params");
         }
         if !status.success() {
             return Err("plugin_failed");
         }
         self.read()?;
-        if let Some((desc, params)) = &self.generic {
-            return desc.report(&self.out, params).map(Some);
+        match &self.kind {
+            JobKind::Generic(desc, params) => return desc.report(&self.out, params).map(Some),
+            JobKind::SshSummary => return ssh_summary::report(&self.out).map(Some),
+            JobKind::Media => {}
         }
         let report: Value = serde_json::from_slice(&self.out).map_err(|_| "invalid_report")?;
         if report["plugin"] != ID
@@ -449,6 +479,7 @@ pub struct Runner {
     check_at: Instant,
     installed: Installed,
     generic: generic::Inventory,
+    ssh: Option<ssh_summary::Policy>,
     install_authorized: bool,
     download: Option<install::Download>,
     manageable: bool,
@@ -468,6 +499,7 @@ impl Runner {
             check_at: Instant::now() + Duration::from_secs(10),
             installed,
             generic,
+            ssh: ssh_summary::Policy::new(url),
             manageable: management::authorized(),
             install_authorized,
             download: None,
@@ -482,6 +514,9 @@ impl Runner {
         }
         if self.install_authorized {
             capabilities.push("plugin_install_v1");
+        }
+        if self.ssh.is_some() {
+            capabilities.push("plugin_ssh_summary_v1");
         }
         msg["capabilities"] = json!(capabilities);
         let mut entries = vec![];
@@ -547,7 +582,13 @@ impl Runner {
         if v["type"] != "plugin_run" {
             return Some(error(id, "invalid_params"));
         }
-        match Job::start(id, v, guard, self.install_authorized) {
+        // A named action cannot fall through to a normal run, even on Media.
+        let job = if v.get("action").is_some() {
+            ssh_summary::start(self.ssh.as_ref(), id, v, guard)
+        } else {
+            Job::start(id, v, guard, self.install_authorized)
+        };
+        match job {
             Ok(job) => {
                 self.seen.insert(id.to_string());
                 let version = job.version.clone();

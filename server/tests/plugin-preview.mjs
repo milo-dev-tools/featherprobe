@@ -12,6 +12,7 @@ import loadSample from "../../plugins/load/report.example.json" with { type:"jso
 import traceSample from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceSample from "../../plugins/backtrace/report.example.json" with { type:"json" };
 import { catalog, normalize, validReport, PluginStore } from "../src/plugins.js";
+import { permissionProfile } from "../src/plugin-contract.js";
 import { ReportShares } from "../src/report-shares.js";
 
 const overview = process.argv.includes("--atlas");
@@ -300,7 +301,8 @@ const http = createServer(async (req, res) => {
       if (path === "/api/project") return reply({status:sample?"ok":"off",panel:"0.1.0",now:Date.now(),entries:sample?.ads||[]});
       if (path === "/api/me") return reply({logged_in:true});
       if (path === "/api/servers") return reply({servers:nodes, agent_release:agentRelease, groups:[...new Set(nodes.map(n => n.group).filter(Boolean))]});
-      if (path === "/api/plugins") return reply({plugins,supported:plugins.map(p => p.id)});
+      if (path === "/api/plugins") return reply({plugins,supported:plugins.map(p => p.id),
+        permission_profiles:Object.fromEntries(plugins.map(p=>[p.id,permissionProfile(p)]))});
       if (path === "/api/alerts") return reply({alerts:sample?.alerts || [],active_count:sample?.alerts.length || 0});
     }
     const share = /^\/api\/servers\/([\w-]+)\/plugin-shares(?:\/([\w-]+))?$/.exec(path);

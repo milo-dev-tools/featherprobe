@@ -4,7 +4,9 @@ import { updateApproval } from "./telegram.js";
 // browser ticket, HMAC, owner IP and callback code that must never be copied.
 function receipt(row) {
   const {config_id, message_id, purpose, match_code, server, server_name, audit_id} = row;
-  const action_target = purpose === "revoke" && row.action_target !== "others" ? "one" : row.action_target;
+  // Omit the plugin proof binding, which includes an internal connection ID.
+  const action_target = purpose === "plugin" ? ""
+    : purpose === "revoke" && row.action_target !== "others" ? "one" : row.action_target;
   return {config_id, message_id, purpose, match_code, server, server_name, audit_id, action_target};
 }
 
@@ -52,7 +54,8 @@ export class ApprovalFeedback {
     if (!row?.message_id) return;
     config ??= this.hub.auth.bot;
     if (!config.id || row.config_id !== config.id) return;
-    const payload = JSON.stringify({row:receipt(row), status, details});
+    const payload = JSON.stringify({row:receipt(row), status,
+      details:row.purpose === "plugin" ? {reason:details.reason} : details});
     // Newer states supersede queued edits. No bot credential in the outbox.
     this.sql.exec(`INSERT OR REPLACE INTO auth_feedback(config_id,message_id,payload)
       VALUES (?,?,?)`, config.id, row.message_id, payload);

@@ -25,6 +25,7 @@ window.auditUI = (() => {
     "terminal.attach":"重新连接终端", "terminal.disconnect":"终端连接中断", "terminal.restore":"恢复终端",
     "plugin.install":"安装插件", "plugin.update":"更新插件", "plugin.enable":"启用插件",
     "plugin.disable":"停用插件", "plugin.uninstall":"卸载插件", "plugin.run":"运行插件",
+    "plugin.authorize":"高级插件授权", "plugin.ssh_summary":"SSH 登录失败统计",
     "plugin.cancel":"取消插件任务", "audit.reveal":"查看完整来源 IP",
     "plugin.share":"分享插件报告", "plugin.unshare":"撤销报告分享",
     "session.revoke":"下线登录设备", "security.notifications":"修改登录提醒", "login.alert":"发送登录提醒",
@@ -46,7 +47,8 @@ window.auditUI = (() => {
     server_deleted:"服务器已删除", permission_revoked:"权限已撤销", lost:"会话丢失",
     stale:"会话已失效", authorization_revoked:"授权已撤销",
     offline:"节点离线", limit:"已达上限", duplicate:"重复请求", invalid_request:"请求无效",
-    verification_failed:"验证失败", failed:"操作失败", invalid_report_interval:"间隔无效",
+    verification_failed:"验证失败", verification_required:"需要本次授权", unavailable:"没有可用数据",
+    failed:"操作失败", invalid_report_interval:"间隔无效",
     timeout:"任务超时", invalid_report:"报告无效", install_disabled:"安装未授权",
     share_not_found:"分享不存在或已过期", share_limit:"分享数量已达上限", review_required:"需要审核公开字段",
     run_not_found:"未找到检测任务",
@@ -70,7 +72,7 @@ window.auditUI = (() => {
     tg_enabled:"Telegram 通知", webhook_enabled:"Webhook 通知",
     telegram_changed:"Telegram 配置变更", webhook_changed:"Webhook 配置变更",
     channel:"通知渠道", audit_id:"目标记录", stage:"阶段",
-    scope:"下线范围", revoked:"下线登录数", rows:"记录数", files:"文件数", category:"日志分类",
+    scope:"操作范围", revoked:"下线登录数", rows:"记录数", files:"文件数", category:"日志分类",
   };
   const icon = {server:"server", terminal:"panel-left", reporting:"activity", plugin:"puzzle", alerts:"settings-2",
     session:"monitor", archive:"hard-drive", "audit.export":"download"};
@@ -98,7 +100,7 @@ window.auditUI = (() => {
     if (key === "reason") return label(reasons,value);
     if (key === "source_changed") return value ? "扫码请求与登录来源不同" : "来源一致";
     if (key === "stage") return label({active:"已登记",queued:"已排队",completed:"已完成"},value);
-    if (key === "scope") return label({one:"指定设备",others:"除本机外的所有设备"},value);
+    if (key === "scope") return label({one:"指定设备",others:"除本机外的所有设备",ssh_summary:"SSH 登录失败统计"},value);
     if (key === "category") return label({login:"登录日志",operation:"操作日志",terminal:"终端审计"},value);
     if (key === "verification") return label({totp:"动态码",telegram:"Telegram"},value);
     if (key === "reviewed") return value ? "管理员逐次确认" : "内置审核表";

@@ -4,11 +4,13 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 ## 安装和升级
 
-[Agent 0.8.1](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.8.1) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
+[Agent 0.9.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.9.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
 
-0.8.1 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
+0.9.0 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
 
 ## 插件
+
+Agent 0.9.0 新增可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)。默认关闭，Agent 安装器不下载采集器。节点管理员在目标 VPS 上单独安装采集器并指定可信摘要后，系统性能诊断 0.2.0 才可申请该项高级权限。每次通过新的 TOTP 或 Telegram 私聊授权后运行，普通插件及终端授权保持独立。0.8.1 继续支持普通检测。
 
 从 0.8.0 起，Agent 直接从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 的 `<完整插件 ID>-v<版本>` 标签下载插件。下载请求不带面板地址、节点 ID 或令牌。请确保 VPS 能通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载失败不会改用其他镜像或覆盖原插件。旧版 Agent 仍通过面板的兼容路径下载。
 
@@ -66,7 +68,7 @@ serde / serde_json、libc、nix、ring、ureq。
 ./nodepulse-agent --server wss://panel.example.com --id '<server_id>' --token '<token>' --interval 5
 ```
 
-| 参数 | 环境变量（0.8.1 起） | 兼容变量 | 说明 |
+| 参数 | 环境变量 | 兼容变量 | 说明 |
 | --- | --- | --- | --- |
 | `--server` | `FEATHERPROBE_SERVER` | `NODEPULSE_SERVER` | 面板地址，不含路径。接受 `ws://`、`wss://`、`http://`、`https://`。Agent 使用对应的 WebSocket 协议连接 `/ws/agent` |
 | `--id` | `FEATHERPROBE_ID` 或 `FEATHERPROBE_SERVER_ID` | `NODEPULSE_ID` 或 `NODEPULSE_SERVER_ID` | 服务器 ID，作为 `X-Server-Id` 请求头 |
@@ -74,8 +76,9 @@ serde / serde_json、libc、nix、ring、ureq。
 | `--interval` | `FEATHERPROBE_INTERVAL` | `NODEPULSE_INTERVAL` | 本地上报间隔，正整数秒，默认 5 |
 | 仅环境变量 | `FEATHERPROBE_PLUGIN_INSTALL` | `NODEPULSE_PLUGIN_INSTALL` | 设为 `1` 允许面板安装、更新、启动、停用和卸载签名插件，默认关闭 |
 | 仅环境变量 | `FEATHERPROBE_ICMP_BROKER` | `NODEPULSE_ICMP_BROKER` | 设为 `0` 可关闭受限节点的 ICMP 代测 |
+| 仅环境变量 | `FEATHERPROBE_SSH_SUMMARY_SHA256` | `NODEPULSE_SSH_SUMMARY_SHA256` | 0.9.0 起，填写本机采集器的 64 位小写 SHA-256。默认不设置，撤销时删除两种变量并重启 Agent |
 
-例如，`FEATHERPROBE_INTERVAL=2` 与 `NODEPULSE_INTERVAL=2` 均可指定 2 秒上报。0.8.1 安装脚本另支持 `FEATHERPROBE_USER`、`FEATHERPROBE_BINARY`、`FEATHERPROBE_SHA256`，与同名的旧前缀变量对应。为便于回退，脚本生成的服务配置沿用 `NODEPULSE_*`。安装时用 `--allow-plugin-install` 或 `--disable-plugin-install` 明确设置插件授权。
+例如，`FEATHERPROBE_INTERVAL=2` 与 `NODEPULSE_INTERVAL=2` 均可指定 2 秒上报。从 0.8.1 起，安装脚本另支持 `FEATHERPROBE_USER`、`FEATHERPROBE_BINARY`、`FEATHERPROBE_SHA256`，与同名的旧前缀变量对应。为便于回退，脚本生成的服务配置沿用 `NODEPULSE_*`。安装时用 `--allow-plugin-install` 或 `--disable-plugin-install` 明确设置插件授权。
 
 `--help` 输出用法。日志打到 stderr，带 UTC 时间戳。
 

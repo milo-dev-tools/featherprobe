@@ -20,7 +20,7 @@
 
 现有服务器可以沿用原面板地址、节点 ID 和令牌。仅更换面板品牌无需重装 Agent。
 
-- **节点配置**　保留 `nodepulse-agent.service`、`/etc/nodepulse/agent.env` 和 `/usr/local/libexec/nodepulse/`。现有 `NODEPULSE_*` 设置继续有效。Agent 0.8.1 和安装器支持 [`FEATHERPROBE_*` 别名](agent/README.md#运行)。旧版请继续使用 `NODEPULSE_*`。
+- **节点配置**　保留 `nodepulse-agent.service`、`/etc/nodepulse/agent.env` 和 `/usr/local/libexec/nodepulse/`。现有 `NODEPULSE_*` 设置继续有效。自 0.8.1 起，Agent 和安装器支持 [`FEATHERPROBE_*` 别名](agent/README.md#运行)。旧版请继续使用 `NODEPULSE_*`。
 - **下载和更新**　插件 ID、版本标签和二进制文件名保留 `nodepulse-` 前缀。Agent 0.8.0 和同版安装脚本使用原仓库地址。若遇到额外的仓库重定向，它们会拒绝下载。请用更新后的面板重新复制安装命令，已有节点可先[升级 Agent](#升级-agent)，再安装或更新插件。
 - **自建面板**　升级时沿用原 Worker 名、域名及 Durable Object 绑定。默认部署名和测试环境名见 [Wrangler 配置](server/wrangler.toml)。
 
@@ -67,7 +67,9 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 
 默认采样 1 秒，列出可见进程中 CPU 和内存占用各前 10 名。进程短名称、PID 和占用量会随报告回传，登录后导出的 JSON 也包含这些数据。若只需系统指标，可在检测前将「进程采集」设为「仅系统指标」。公开分享会移除进程排行。
 
-系统性能诊断和[路由跟踪工具](plugins/trace/README.md) 都需要 Agent 0.5.0 或更高版本。路由跟踪工具从所选节点跟踪到预设 HTTPS 端点的 IPv4 或 IPv6 路径，用表格和折线图展示每一跳的地址与往返延迟。Media 的签名安装兼容 Agent 0.3.0 起的版本。
+从 Agent 0.9.0 起，系统性能诊断 0.2.0 还提供可选的 [SSH 登录失败统计](collectors/ssh-summary/README.md)。**默认关闭**。安装或升级 Agent 不会安装采集器。节点管理员需单独核验并授权，每次统计还需 TOTP 或 Telegram 确认。仅返回汇总，结果不进入普通报告、导出或分享。详见[插件权限分级](docs/plugin-permissions.md)。
+
+系统性能诊断的普通检测和[路由跟踪工具](plugins/trace/README.md) 都需要 Agent 0.5.0 或更高版本。路由跟踪工具从所选节点跟踪到预设 HTTPS 端点的 IPv4 或 IPv6 路径，用表格和折线图展示每一跳的地址与往返延迟。Media 的签名安装兼容 Agent 0.3.0 起的版本。
 
 在商店或插件详情中搜索服务器，按分组和状态筛选。选中一台后，核对目标名称和 ID 再确认安装或更新。新安装默认停用，更新保留原启停状态。运行页左上角可返回原服务器列表或当前服务器的「插件」标签。
 
@@ -82,6 +84,7 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 ```
 featherprobe/
 ├── agent/          Rust Agent（src/main.rs，构建见 agent/README.md）
+├── collectors/     节点管理员单独授权的按需采集器
 ├── plugins/        Media、系统性能诊断、路由跟踪与回程插件、签名发布工具、清单及测试
 ├── docs/           插件商店使用说明和插件标准
 ├── server/         Cloudflare Worker + Durable Object + 面板（public/）
@@ -136,7 +139,7 @@ Agent 与插件通过 [GitHub Releases](https://github.com/milo-dev-tools/feathe
 
 ## 升级 Agent
 
-[Agent 0.8.1](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.8.1) 和同版安装器直接从 `milo-dev-tools/featherprobe` 下载固定版本。监控、终端和插件管理仍通过原面板通信。管理员决定何时升级，发布新版本不会自动改动 VPS。
+[Agent 0.9.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.9.0) 和同版安装器直接从 `milo-dev-tools/featherprobe` 下载固定版本。监控、终端和插件管理仍通过原面板通信。管理员决定何时升级，发布新版本不会自动改动 VPS。
 
 1. 先结束目标服务器上的终端会话和检测任务。升级会重启 Agent。
 2. 用原脚本安装的 systemd 节点，打开「服务器详情 → 设置」，复制升级命令到该 VPS 执行。命令先校验 `install.sh` 的 SHA-256，再运行脚本。脚本固定两个 Linux 架构各自的 SHA-256，在校验通过前不会执行下载的程序。
@@ -149,12 +152,12 @@ Agent 与插件通过 [GitHub Releases](https://github.com/milo-dev-tools/feathe
 ## 添加服务器
 
 1. 面板点「添加服务器」，填写名称。HTTPS 面板默认勾选「允许面板在此节点安装和管理签名插件」，可在生成命令前取消。勾选时命令包含 `--allow-plugin-install`。生成的命令包含只显示一次的 token，请勿分享。
-2. 在 VPS 执行该命令。校验通过后，脚本按 `uname -m` 选择对应架构的 GitHub 发布包，安装 Agent、写入 `/etc/nodepulse/agent.env`（权限 600），并启动 `nodepulse-agent.service`。若目标路径空闲，0.8.1 安装器还会尝试创建命令别名 `/usr/local/bin/featherprobe-agent`。
+2. 在 VPS 执行该命令。校验通过后，脚本按 `uname -m` 选择对应架构的 GitHub 发布包，安装 Agent、写入 `/etc/nodepulse/agent.env`（权限 600），并启动 `nodepulse-agent.service`。若目标路径空闲，安装器还会尝试创建命令别名 `/usr/local/bin/featherprobe-agent`。
    - 首次离线安装可将已核验的脚本和对应版本的程序复制到 VPS，设置 `FEATHERPROBE_BINARY=<本地程序路径>` 后运行该脚本。离线文件也必须匹配脚本内置摘要。`FEATHERPROBE_SHA256` 可用于附加校验。安装器拒绝自定义下载地址。
    - 下载需能通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载请求不携带面板令牌。旧 Agent 通过原路径访问已批准的插件文件时，由 Worker 兼容转发。
 3. 回到面板，卡片变在线即成功。终端需在详情页逐台手动开启。
 
-手动运行 Agent 0.8.1 时可使用新变量。下载的文件按下方示例命名为 `nodepulse-agent`。
+手动运行 Agent 0.8.1 及以上版本时可使用新变量。下载的文件按下方示例命名为 `nodepulse-agent`。
 
 ```bash
 FEATHERPROBE_SERVER=https://panel.example.com FEATHERPROBE_SERVER_ID='<id>' \
@@ -191,6 +194,7 @@ py=.venv/bin/python
 # 按 docs/plugin-standard.md 第 1 节准备 Python 开发环境后校验通用签名包
 npm --prefix server run test:catalog
 npm --prefix server run test:plugins
+npm --prefix server run test:permissions
 
 # 1) 自动启动隔离的本地 Worker
 (cd server && EXPECT_NET=1 npm run test:e2e)

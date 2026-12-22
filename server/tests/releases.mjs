@@ -21,6 +21,8 @@ test("panel and installer point to the same version, script digest and architect
   assert.equal(lock.repository,"milo-dev-tools/featherprobe");
   assert.equal(agentRelease.version,lock.agent.version);
   assert.equal(agentRelease.page,base+"tag/"+tag);
+  assert.ok(readFileSync(new URL("../public/index.html",import.meta.url),"utf8")
+    .includes('id="bundled-agent-version">'+lock.agent.version+'</span>'));
   assert.deepEqual(script,readFileSync(new URL("../public/install.sh",import.meta.url)));
   assert.equal(createHash("sha256").update(script).digest("hex"),lock.agent.installer_sha256);
   assert.ok(script.includes("\nAGENT_VERSION="+lock.agent.version+"\n"));
@@ -29,6 +31,21 @@ test("panel and installer point to the same version, script digest and architect
     const file = lock.files["/agent/nodepulse-agent-"+arch];
     assert.equal(file.tag,tag);
     assert.ok(script.includes("\nSHA256_"+arch.toUpperCase()+"="+file.sha256+"\n"));
+  }
+});
+
+test("SSH collectors share the Agent tag and remain separate from automatic installation",()=>{
+  assert.ok(!script.includes("featherprobe-ssh-summary"));
+  for (const arch of ["aarch64","x86_64"]) {
+    const name = "featherprobe-ssh-summary-"+arch;
+    const file = lock.collectors[name], checksum = lock.collectors[name+".sha256"];
+    assert.equal(file.name,name);
+    assert.equal(file.tag,tag);
+    assert.match(file.sha256,/^[0-9a-f]{64}$/);
+    assert.ok(file.bytes>0 && file.bytes<=4*1024*1024);
+    const line = file.sha256+"  "+name+"\n";
+    assert.deepEqual(checksum,{name:name+".sha256",tag,bytes:line.length,
+      sha256:createHash("sha256").update(line).digest("hex")});
   }
 });
 

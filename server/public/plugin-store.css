@@ -83,6 +83,7 @@
 }
 .ps-meta {flex-wrap:wrap;gap:8px 15px;font-size:12px;color:var(--dim)}
 .ps-meta>span {white-space:normal;justify-content:flex-start}
+.ps-meta>.ps-access {flex-wrap:wrap;gap:6px 9px}
 .ps-card-body .ps-meta {margin-top:auto}
 .ps-card footer {margin-top:21px;min-height:62px;border-top:1px solid var(--edge)}
 .ps-count {color:var(--dim);font-size:12px}

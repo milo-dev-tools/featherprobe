@@ -3,13 +3,16 @@
 // Only server-registered manifests supply capabilities. Never accept an icon
 // URL, script, command or install source from an Agent's hello.
 let pluginDirectory = new Map(), previousPlugins = new Map(), catalogRequest, supportedPlugins;
+// Only the Hub can attach a permission profile to an exact release. Keep
+// profiles out of the signed manifest, listings and Agent inventory.
+const pluginProfiles = new WeakMap();
 // A null store index means the bundled catalog. An empty Map is a valid
 // project snapshot with no listings. Neither replaces the runner's manifests.
 let pluginListings = null, pluginListingStatus;
 const validPluginID = id => typeof id === "string" && id.length <= 48 && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id);
 function pluginCatalog(refresh = false) {
   if (catalogRequest && !refresh) return catalogRequest;
-  const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project,previous}) => {
+  const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project,previous,permission_profiles}) => {
     if (!Array.isArray(plugins)) throw new Error("invalid_report");
     const list = plugins.filter(p => validPluginID(p?.id) && p.manifest_version === 1 && p.schema_version === 1);
     if (state.loggedIn && request === catalogRequest) {
@@ -21,6 +24,13 @@ function pluginCatalog(refresh = false) {
       pluginListingStatus = project?.status;
       supportedPlugins = new Set(Array.isArray(supported) ? supported : ["nodepulse-media"]);
       pluginDirectory = new Map(list.map(p => [p.id,p]));
+      for (const p of list) {
+        const profile = permission_profiles?.[p.id];
+        pluginProfiles.delete(p);
+        if (profile && profile.version === p.version && profile.descriptor_sha256 === (p.descriptor_sha256 ?? null) &&
+            ["normal","advanced"].includes(profile.tier) && Array.isArray(profile.optional))
+          pluginProfiles.set(p,profile);
+      }
       previousPlugins = new Map((Array.isArray(previous) ? previous : [])
         .filter(p => pluginDirectory.has(p?.id) && p.standard_version === "1.1" &&
           /^[a-f0-9]{64}$/.test(p.descriptor_sha256))
@@ -55,6 +65,24 @@ const pluginPermissions = {
 };
 function pluginPermissionText(p) {
   return p.permissions.map(k => pluginPermissions[k] || k).join("、") || "无需额外权限";
+}
+
+function pluginAccess(p) {
+  const profile = pluginProfiles.get(p);
+  const advanced = profile?.tier === "advanced" ||
+    !!p.permissions?.some(key => !Object.hasOwn(pluginPermissions,key));
+  const ssh = !advanced && p.id === "nodepulse-load" && p.version === "0.2.0" &&
+    p.standard_version === "1.1" && !!profile?.optional.includes("ssh_summary");
+  const highCost = profile?.high_cost === true ||
+    !!p.permissions?.some(key => ["cpu.benchmark","network.bulk","disk.temporary"].includes(key));
+  const label = advanced ? "高级权限" : ssh ? "普通权限 · 可选高级权限" : "普通权限";
+  return {label,advanced,ssh,highCost};
+}
+
+function pluginAccessBadges(p) {
+  const {label,advanced,ssh,highCost} = pluginAccess(p);
+  return `<span class="np-access" data-pill="${advanced ? "warning" : ssh ? "accent" : "neutral"}">${label}</span>` +
+    (highCost ? '<span class="np-access" data-pill="warning">高消耗</span>' : "");
 }
 
 // Compare stable release components numerically (0.10.0 comes after 0.5.0).
@@ -118,7 +146,8 @@ function pluginInfo(node, manifest) {
   const entry = installed && {...installed,update_available:installed.version !== manifest.version &&
     pluginAgentAtLeast(manifest.version,installed.version)};
   const generic = manifest.standard_version === "1.1";
-  const unsupported = !supportedPlugins?.has(manifest.id) || (manifest.standard_version != null && !generic) ||
+  // The regular runner must never dispatch a standalone privileged task.
+  const unsupported = pluginAccess(manifest).advanced || !supportedPlugins?.has(manifest.id) || (manifest.standard_version != null && !generic) ||
     (generic && (!/^[a-f0-9]{64}$/.test(manifest.descriptor_sha256) || !manifest.metadata ||
       !manifest.permissions.every(p => ["system.read","network.https","network.icmp"].includes(p))));
   const agentUnsupported = !!(hello && !waiting && (!supported || (generic &&
@@ -483,7 +512,7 @@ function showPluginMenu(button, id, pid) {
     if (info.oldOrigin) add("store","查看 Agent 升级命令",() => openPluginStore(id,pid,true));
     else add("store",info.entry || info.needsUpgrade || info.badArch ? "前往商店查看详情" : "前往商店安装",() => openPluginStore(id,pid));
   } else if (managed) {
-    if (plugin.standard_version === "1.1") note("权限　" + pluginPermissionText(plugin));
+    note(pluginAccess(plugin).label + " · " + pluginPermissionText(plugin));
     const enabled = info.entry.enabled;
     add(enabled?"pause":"power",enabled?"停用":"启动",() => changePlugin(id,pid,enabled?"disable":"enable"),true);
     add("trash-2","卸载",() => confirmPluginRemoval(node,plugin,info),true,true);

@@ -32,7 +32,8 @@ test("the shipping catalog is separate from test manifests and checks IDs and de
   const shipped = (await catalog().json()).plugins;
   assert.deepEqual(shipped.find(p => p.id === media.id), media);
   assert.equal(shipped.some(p => p.id === sample.id), false);
-  assert.deepEqual(await catalog(registry).json(), {plugins:[sample, media], supported:[media.id]});
+  assert.deepEqual(await catalog(registry).json(), {plugins:[sample, media], supported:[media.id],
+    permission_profiles:{[media.id]:{version:media.version,descriptor_sha256:null,tier:"normal",optional:[],high_cost:false}}});
   assert.throws(() => createRegistry([media, media]));
   assert.throws(() => createRegistry([{ ...media, id:"nodepulse-../other" }]));
   assert.throws(() => createRegistry([{ ...sample, parameters:{ n:{type:"integer", minimum:1, maximum:2, default:3} } }]));

@@ -16,7 +16,7 @@ const MARKER: &CStr = c".media-managed";
 const MEDIA: &CStr = c"nodepulse-media";
 const DENIED: &str = "policy_denied";
 
-fn open_at(dir: &File, name: &CStr, flags: i32) -> Result<File> {
+pub(super) fn open_at(dir: &File, name: &CStr, flags: i32) -> Result<File> {
     let flags = flags | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK | libc::O_NOCTTY;
     let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
     if fd < 0 {
@@ -34,7 +34,7 @@ fn open_at(dir: &File, name: &CStr, flags: i32) -> Result<File> {
     Ok(unsafe { File::from_raw_fd(fd) })
 }
 
-fn trusted_dir(dir: &File) -> Result<()> {
+pub(super) fn trusted_dir(dir: &File) -> Result<()> {
     let m = dir.metadata().map_err(|_| DENIED)?;
     if !m.is_dir() || m.uid() != 0 || m.mode() & 0o022 != 0 {
         return Err(DENIED);
@@ -42,7 +42,7 @@ fn trusted_dir(dir: &File) -> Result<()> {
     Ok(())
 }
 
-fn plugin_dir() -> Result<File> {
+pub(super) fn plugin_dir() -> Result<File> {
     if unsafe { libc::geteuid() } != 0 {
         return Err(DENIED);
     }
@@ -136,7 +136,7 @@ fn apply(dir: &File, action: &str, version: &str, installer: bool) -> Result<()>
     }
 }
 
-fn valid_uuid(id: &str) -> bool {
+pub(super) fn valid_uuid(id: &str) -> bool {
     id.len() == 36
         && id.bytes().enumerate().all(|(i, b)| match i {
             8 | 13 | 18 | 23 => b == b'-',

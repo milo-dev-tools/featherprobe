@@ -1,5 +1,6 @@
 /* Shared plugin identities, card actions & destructive-action confirmation. */
 .np-icon,.np-logo{display:inline-block;flex:none;vertical-align:middle}
+.np-access{display:inline-flex;align-items:center;font-size:12px;font-weight:550;line-height:1.5;padding:3px 8px;border-radius:6px;white-space:nowrap}
 .np-logo{border-radius:50%}
 span.np-logo{display:inline-grid;place-items:center;background:linear-gradient(140deg,#8b7df9,#4631b8);color:#fff}
 span.np-globe{background:linear-gradient(145deg,#40c9e7,#1352ba)}

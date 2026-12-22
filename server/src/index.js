@@ -31,10 +31,11 @@
 // Agent tokens are stored only as SHA-256 hashes.
 
 import { PluginStore, inventory, catalog, currentPlugins } from "./plugins.js";
+import { AdvancedPlugins } from "./plugin-advanced.js";
 import { legacyDownload } from "./legacy-downloads.js";
 import { agentRelease, installCommand } from "./releases.js";
 import { ReportShares } from "./report-shares.js";
-import { strictTokens } from "./plugin-contract.js";
+import { strictTokens, sshSummary } from "./plugin-contract.js";
 import { PanelProject } from "./project.js";
 import { ProjectCatalog } from "./project-catalog.js";
 import { CloudflareUsage } from "./usage.js";
@@ -213,6 +214,7 @@ export class Hub {
     this.sql = ctx.storage.sql;
     this.audit = new Audit(this);
     this.plugins = new PluginStore(this);
+    this.advanced = new AdvancedPlugins(this);
     this.reportShares = new ReportShares(this);
     this.auth = new Auth(this);
     this.archive = new AuditArchive(this);
@@ -452,6 +454,8 @@ export class Hub {
     if (shares) return this.reportShares.manage(request,shares[1],shares[2],session);
     const manage = path.match(/^\/api\/servers\/([^/]+)\/plugins\/([^/]+)\/manage(?:\/([^/]+))?$/);
     if (manage) return this.plugins.manage(request, manage[1], manage[2], manage[3], session);
+    const advanced = path.match(/^\/api\/servers\/([^/]+)\/plugin-advanced(?:\/([^/]+)(\/cancel)?)?$/);
+    if (advanced) return this.advanced.route(request, advanced[1], advanced[2], !!advanced[3], session);
     const run = path.match(/^\/api\/servers\/([^/]+)\/plugin-runs(?:\/([^/]+)(\/cancel)?)?$/);
     if (run) return this.plugins.route(request, run[1], run[2], !!run[3], session);
 
@@ -907,6 +911,8 @@ export class Hub {
   async alarm() {
     await this.auth.sweep();
     this.plugins.sweep();
+    const privateWake = this.advanced.sweep();
+    if (privateWake != null) await this.wakeBy(privateWake);
     const shareWake = this.reportShares.sweep();
     if (shareWake != null) await this.wakeBy(shareWake);
     const auditWake = this.audit.sweep();
@@ -1233,6 +1239,7 @@ export class Hub {
           att.agent_version = typeof msg.agent_version === "string" && msg.agent_version.length <= 29 ?
             msg.agent_version : "";
           att.generic = info.capabilities.includes("plugin_generic_v1");
+          att.ssh_summary = info.capabilities.includes(sshSummary.capability);
           const seconds = msg.report_interval_secs;
           att.report_supported = Array.isArray(msg.capabilities) && msg.capabilities.includes("report_interval_v1") &&
             Number.isSafeInteger(seconds) && seconds > 0;
@@ -1243,6 +1250,10 @@ export class Hub {
         }
         // A later inventory must not negotiate support on behalf of a legacy hello.
         if (!att.generic) info.capabilities = info.capabilities.filter(c => c !== "plugin_generic_v1");
+        if (!att.ssh_summary) info.capabilities = info.capabilities.filter(c => c !== sshSummary.capability);
+        // Two inventories may arrive within the same millisecond. Never
+        // resurrect an approval after disabling and re-enabling a plugin.
+        if (att.ssh_summary) att.summary_generation = crypto.randomUUID();
         // Plugin inventory only knows plugin flags. Preserve the interval
         // capability from this connection's hello across inventory refreshes.
         if (att.report_supported) info.capabilities.push("report_interval_v1");
@@ -1432,7 +1443,7 @@ export class Hub {
 
   // Close every session of one server (permission off / server deleted).
   forceCloseTerminals(serverId, cause, source) {
-    this.auth.revokeServer(serverId);
+    this.auth.revokeServer(serverId, cause === "permission_revoked");
     const rows = this.sql.exec(
       "SELECT session_id FROM term_sessions WHERE server_id = ?", serverId,
     ).toArray();

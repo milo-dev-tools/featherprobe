@@ -17,6 +17,7 @@ window.telegramUI = (() => {
     already_enabled: "已绑定 Telegram，请重新打开设置查看。",
     telegram_disabled: "尚未开启 Telegram 登录。",
     rate_limited: "请求过于频繁，请稍后重试。",
+    busy: "节点正在执行其他任务，请等待完成后再授权。",
     invalid_proof: "授权已失效，请重新确认。",
     telegram_unavailable: "Telegram 服务暂时不可用，请稍后重试。",
     hub_updating: "服务正在更新，请稍后重新加载。",
@@ -33,6 +34,7 @@ window.telegramUI = (() => {
     unauthorized: "登录已过期，请刷新页面重新登录。",
     "server not found": "找不到这台服务器，请刷新页面。",
     terminal_disabled: "此服务器的终端权限已关闭。",
+    policy_denied: "当前节点未允许此操作，请核对插件状态和本机授权。",
     denied: "你已在 Telegram 中拒绝请求。",
     expired: "请求已过期，请重新发起。",
     device_not_found: "该设备已下线，请刷新设备列表。",
@@ -233,12 +235,15 @@ window.telegramUI = (() => {
   const purposes = {
     enable: "开启终端权限", terminal: "连接终端", disable: "关闭 Telegram 验证", totp: "设置两步验证器",
     audit: "查看完整来源 IP", revoke: "下线登录设备", archive: "R2 审计归档",
+    plugin: "授权本次 SSH 登录失败统计",
   };
   let approval;
-  async function approve(purpose, target, {device, grant_hours} = {}) {
-    if (dialog.open) return null;
+  async function approve(purpose, target, {device, grant_hours,action,signal:owner} = {}) {
+    if (dialog.open || owner?.aborted) return null;
     const controller = approval = new AbortController();
     const { signal } = controller;
+    const stop = () => controller.abort();
+    owner?.addEventListener("abort",stop,{once:true});
     const cancel = el("tg-approve-cancel");
     const container = el("tg-approve-request");
     el("tg-approve-title").textContent = purposes[purpose] || "Telegram 授权";
@@ -248,6 +253,7 @@ window.telegramUI = (() => {
       : purpose === "revoke" ? (target === "others" ? "下线除本机外的所有设备"
         : [device?.device || "未知设备",device?.ip].filter(Boolean).join(" · "))
       : purpose === "archive" ? ({enable:"启用自动归档",disable:"停用自动归档",run:"立即归档"})[target]
+      : purpose === "plugin" ? [name,target,"当前认证日志末尾最多 1 MiB"].filter(Boolean).join(" · ")
       : grant_hours ? [name,target,grant_hours + " 小时"].filter(Boolean).join(" · ") : target || "";
     message("tg-approve-error");
     container.textContent = "正在向 Telegram 发送请求…";
@@ -256,7 +262,8 @@ window.telegramUI = (() => {
     dialog.oncancel = e => { e.preventDefault(); controller.abort(); };
     dialog.showModal();
     try {
-      const data = await request("/api/telegram/start", { purpose, [field]:target, grant_hours }, signal);
+      const data = await request("/api/telegram/start", purpose === "plugin"
+        ? {purpose,server_id:target,action} : {purpose,[field]:target,grant_hours}, signal);
       signal.throwIfAborted();
       const result = await challenge(container, data, controller, "请打开 Telegram，核对操作和下方号码后确认。");
       if (!result.proof) throw new Error("invalid_proof");
@@ -270,6 +277,7 @@ window.telegramUI = (() => {
       }
       return null;
     } finally {
+      owner?.removeEventListener("abort",stop);
       dialog.close();
       container.replaceChildren();
       el("tg-approve-info").textContent = "";

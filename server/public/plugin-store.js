@@ -193,8 +193,13 @@ const pluginStore = (() => {
 
   function renderCards() {
     const q = query.trim().toLowerCase();
-    const visible = products.filter(p => (category === "all" || type(p) === category)
-      && [displayName(p),p.name,p.id,categories[type(p)],pluginAuthor(p),p.metadata?.author,origin(p)?.label,intro(p)].join(" ").toLowerCase().includes(q));
+    const visible = products.filter(p => {
+      if (category !== "all" && type(p) !== category) return false;
+      if (!q) return true;
+      const access = displayVersion(p) === p.version && p.permissions ? pluginAccess(p) : null;
+      return [displayName(p),p.name,p.id,categories[type(p)],pluginAuthor(p),p.metadata?.author,
+        origin(p)?.label,intro(p),access?.label,access?.highCost ? "高消耗" : ""].join(" ").toLowerCase().includes(q);
+    });
     const node = state.servers.get(target);
     const servers = node ? [] : [...state.servers.values()].filter(s => s.online);
     const list = $("ps-list");
@@ -213,7 +218,8 @@ const pluginStore = (() => {
         return `<article class="ps-card ps-box">${banner}
           <div class="ps-card-body">
             ${title(p)}<p>${esc(intro(p))}</p>
-            <div class="ps-meta">${minimum(p)}<span>当前面板暂不支持此版本，请升级面板。</span></div>
+            <div class="ps-meta">${pluginAccess(p).advanced && displayVersion(p) === p.version ? pluginAccessBadges(p) : ""}
+              ${minimum(p)}<span>当前面板暂不支持此版本，请升级面板。</span></div>
             <footer><span class="ps-badge" data-pill="neutral">待面板支持</span>
               ${button("unavailable","暂不可安装","ps-border","disabled")}</footer>
           </div>
@@ -223,7 +229,7 @@ const pluginStore = (() => {
       const installed = infos.filter(i => i.entry).length;
       const updates = infos.filter(i => i.entry?.update_available && !i.needsUpgrade && !i.mismatch && !i.badArch).length;
       const meta = `<div class="ps-meta">
-        <span>${icon("shield-check")}${esc(pluginPermissionText(p))}</span>
+        <span class="ps-access">${pluginAccessBadges(p)}${esc(pluginPermissionText(p))}</span>
         <span>${icon("cpu")}${esc(linux(p).map(k => platforms[k]).join(" / ") || "暂无 Linux 包")}</span>
         ${minimum(p)}
       </div>`;
@@ -278,6 +284,7 @@ const pluginStore = (() => {
           ${title(product)}
           <p>${esc(intro(product))}</p>
           <div class="ps-meta">
+            <span class="ps-access">${pluginAccessBadges(product)}</span>
             <span>${icon("shield-check")}${signed(product) ? "发布签名" : "SHA-256"}</span>
             <span>${icon("cpu")}${esc(linux(product).map(k => platforms[k]).join(" / ") || "暂无 Linux 包")}</span>
             ${minimum(product)}
@@ -598,7 +605,7 @@ const pluginStore = (() => {
 
   function howTo() {
     dialog("安装与运行指南", `<ol>
-      <li><b>选择插件</b><p>打开插件详情，查看权限、支持的架构和资源预算。</p></li>
+      <li><b>选择插件</b><p>打开插件详情，核对权限、架构和资源预算。高消耗任务运行前需确认用量。</p></li>
       <li><b>在目标节点安装</b><p>选择服务器，核对名称和 ID 后点击「确认安装」。若节点未授权，请先打开「升级授权」查看说明。</p></li>
       <li><b>到服务器页面启动</b><p>新安装的插件默认停用。点击服务器卡片上的插件图标，选择「启动」，再按需运行。</p></li>
     </ol>${location.protocol === "https:" ? `<details><summary>升级 Agent 并授权一键安装和更新</summary>${upgradeInstructions()}</details>` : ""}`);
@@ -618,7 +625,10 @@ const pluginStore = (() => {
       ${p.metadata ? (author || row("作者",pluginAuthor(p))) + row("接入标准","v"+p.standard_version) : ""}
       ${pluginMinimum(p) ? row("最低 Agent 版本","v"+pluginMinimum(p)) : ""}
       ${signed(p) && pluginReleaseTag(p) ? `<dt>发布来源</dt><dd><a href="${githubReleases}/tag/${pluginReleaseTag(p)}" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a></dd>` : ""}
-      ${row("权限",pluginPermissionText(p))}
+      ${row("权限等级",pluginAccess(p).label)}
+      ${row("基础权限",pluginPermissionText(p))}
+      ${pluginAccess(p).ssh ? row("可选高级权限","SSH 登录失败统计需要节点本机开启，每次通过动态码或 Telegram 单独授权。安装时不会开启。") : ""}
+      ${pluginAccess(p).highCost ? row("资源提示","高消耗，运行前需确认预算") : ""}
       ${linux(p).map(k => row("Linux "+platforms[k],fmtBytes(p.artifacts[k].bytes))).join("")}
       ${row("校验方式",p.standard_version === "1.1" ? "描述和程序双签名 · SHA-256" : signed(p) ? "Ed25519 + SHA-256" : "SHA-256")}
       ${row("内存预算",p.limits.memory_mib+" MiB")}

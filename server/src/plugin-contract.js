@@ -14,6 +14,29 @@ const printable = (value, max) => typeof value === "string" && value.length <= m
 
 export const isDigest = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 
+// This is a separate policy over verified releases. Display metadata, a
+// community signature or an Agent announcement cannot opt a release in.
+export const sshSummary = Object.freeze({
+  id:"nodepulse-load", version:"0.2.0",
+  descriptor_sha256:"2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa",
+  action:"ssh_summary", capability:"plugin_ssh_summary_v1",
+});
+export function allowsSummary(item) {
+  return item?.id === sshSummary.id && item.version === sshSummary.version &&
+    item.descriptor_sha256 === sshSummary.descriptor_sha256;
+}
+
+const costly = new Set(["cpu.benchmark","network.bulk","disk.temporary"]);
+const normal = new Set(["system.read","network.https","network.icmp",...costly]);
+export function permissionProfile(item) {
+  const {version, permissions, descriptor_sha256 = null} = item;
+  // A capability outside the ordinary sandbox must never be labelled
+  // ordinary. This classification grants nothing: unknowns still fail
+  // descriptor validation, and optional actions have a separate gate.
+  return {version, descriptor_sha256, tier:permissions.every(p => normal.has(p)) ? "normal" : "advanced",
+    high_cost:permissions.some(p => costly.has(p)), optional:allowsSummary(item) ? [sshSummary.action] : []};
+}
+
 // JSON.parse has already validated syntax, but discards repeated object
 // members and turns 1.0 into 1. Check the original tokens before accepting
 // parameters or a generic response. Only declared number columns may use

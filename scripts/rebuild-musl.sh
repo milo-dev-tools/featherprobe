@@ -26,6 +26,7 @@ chmod 700 "$tmp"/*
 export CC_x86_64_unknown_linux_musl="$tmp/cc-x86_64" CC_aarch64_unknown_linux_musl="$tmp/cc-aarch64"
 export AR_x86_64_unknown_linux_musl="$tmp/zig-ar" AR_aarch64_unknown_linux_musl="$tmp/zig-ar"
 cargo build --manifest-path agent/Cargo.toml --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
+cargo build --manifest-path collectors/ssh-summary/Cargo.toml --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
 for arch in x86_64 aarch64; do
-  shasum -a 256 "$CARGO_TARGET_DIR/$arch-unknown-linux-musl/release/nodepulse-agent"
+  shasum -a 256 "$CARGO_TARGET_DIR/$arch-unknown-linux-musl/release/nodepulse-agent" "$CARGO_TARGET_DIR/$arch-unknown-linux-musl/release/featherprobe-ssh-summary"
 done

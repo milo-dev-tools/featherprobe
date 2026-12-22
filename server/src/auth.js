@@ -1,5 +1,6 @@
 import { registerBot, unregisterBot, sendApproval, sendLoginAlert, handleWebhook, validBotToken } from "./telegram.js";
 import { ApprovalFeedback } from "./approval-feedback.js";
+import { sshSummary } from "./plugin-contract.js";
 
 const SESSION_TTL_SEC = 7 * 24 * 3600;
 // Only omission selects the default. Never coerce untrusted JSON or accept
@@ -25,6 +26,7 @@ const APPROVAL_ACTIONS = {
   totp: ["operation", "totp.enable"],
   enable: ["terminal", "terminal.authorize"],
   terminal: ["terminal", "terminal.authorize"],
+  plugin: ["operation", "plugin.authorize"],
   audit: ["operation", "audit.reveal"],
   revoke: ["operation", "session.revoke"],
 };
@@ -745,6 +747,9 @@ export class Auth {
     if (reason) detail.reason = reason;
     if (row.audit_id) detail.audit_id = row.audit_id;
     if (row.purpose === "revoke") detail.scope = row.action_target === "others" ? "others" : "one";
+    if (row.purpose === "plugin") Object.assign(detail, {
+      plugin:sshSummary.id, version:sshSummary.version, scope:sshSummary.action,
+    });
     this.hub.audit.record(JSON.parse(row.audit_context), category, action, status, {
       server_id:row.server, server_name:row.server_name, detail,
       ...(row.purpose === "revoke" && deviceId(row.action_target) ? {ref:row.action_target} : {}),
@@ -885,7 +890,7 @@ export class Auth {
         }
         return this.start(c,purpose,null,context);
       }
-      if (!["enable","terminal","totp","disable","audit","revoke","archive"].includes(purpose)) return error("invalid_purpose", 400);
+      if (!["enable","terminal","totp","disable","audit","revoke","archive","plugin"].includes(purpose)) return error("invalid_purpose", 400);
       if (!this.active(session.id)) return error("unauthorized",401);
       let actionTarget = "", device = null;
       if (purpose === "revoke") {
@@ -906,16 +911,26 @@ export class Auth {
         if (!Number.isSafeInteger(auditId) || auditId <= 0) return error("invalid_audit_id", 400);
         if (!this.hub.audit.exists(auditId)) return error("audit_not_found", 404);
       }
-      const target = ["enable","terminal"].includes(purpose);
-      if (target) {
+      const terminal = ["enable","terminal"].includes(purpose);
+      if (terminal) {
         const hours = grantHours(body.grant_hours);
         if (!hours) return error("invalid_grant_hours",400);
         // Scope the one-use proof to the exact duration displayed by the Bot.
         // Pre-upgrade requests have no target and cannot grant longer access.
         actionTarget = String(hours);
       }
-      const server = target && typeof server_id === "string" ? this.hub.serverRow(server_id) : null;
-      if (target && !server) return error("server not found", 404);
+      const needsServer = terminal || purpose === "plugin";
+      const server = needsServer && typeof server_id === "string" ? this.hub.serverRow(server_id) : null;
+      if (needsServer && !server) return error("server not found", 404);
+      if (purpose === "plugin") {
+        if (body.action !== sshSummary.action || Object.keys(body).some(k => !["purpose","server_id","action"].includes(k)))
+          return error("invalid_target",400);
+        // Bind the proof to the current, trusted descriptor and live connection.
+        actionTarget = this.hub.advanced.target(server_id,body.action);
+        if (typeof actionTarget !== "string" || !actionTarget) return error("policy_denied",409);
+        const reason = this.hub.advanced.blocked(server_id);
+        if (reason) return error(reason,reason === "busy" ? 409 : 429);
+      }
       if (purpose === "terminal" && !server.terminal_enabled) return error("terminal_disabled");
       const context = this.hub.audit.context(request, session);
       if (this.limit("push", 6)) {
@@ -923,6 +938,9 @@ export class Auth {
           audit_context:JSON.stringify(context), audit_id:auditId, action_target:actionTarget }, "limited", "rate_limited");
         return limited();
       }
+      if (purpose === "plugin") this.challengeEvent({
+        purpose, server:server.id, server_name:server.name, audit_context:JSON.stringify(context),
+      }, "pending");
       return this.start(c,purpose,session,context,server,auditId,actionTarget,device);
     }
     const cancel = url.pathname === "/api/telegram/cancel";
@@ -987,6 +1005,22 @@ export class Auth {
     if (!valid || this.limit("action:" + session.id,12)) return false;
     if (body.totp) return await this.useTotp(body.totp) && this.active(session.id);
     return this.telegramEnabled(new URL(request.url)) && this.consume(request,body.proof,session,purpose,"",0,target);
+  }
+
+  // A terminal grant never authorizes a plugin. Use the existing single-use
+  // TOTP counter or atomically redeem this operation's Telegram proof.
+  async verifyPlugin(request, session, serverId, target, body) {
+    if (!session?.id || !this.active(session.id) || typeof serverId !== "string" ||
+        typeof target !== "string" || !target || body?.action !== sshSummary.action ||
+        Object.keys(body).length !== 2 || Object.hasOwn(body,"totp") === Object.hasOwn(body,"proof") ||
+        this.limit("plugin:" + session.id,12) ||
+        target !== this.hub.advanced.target(serverId,body.action)) return false;
+    if (Object.hasOwn(body,"totp")) {
+      return await this.useTotp(body.totp) && this.active(session.id) &&
+        target === this.hub.advanced.target(serverId,body.action);
+    }
+    return this.telegramEnabled(new URL(request.url)) &&
+      this.consume(request,body.proof,session,"plugin",serverId,0,target);
   }
 
   // Revealing one full IP always requires a fresh factor, even with an active
@@ -1058,10 +1092,10 @@ export class Auth {
     return null;
   }
 
-  revokeServer(id) {
+  revokeServer(id, terminalOnly = false) {
     this.sql.exec("DELETE FROM auth_grant_audit WHERE server=?",id);
     this.sql.exec("DELETE FROM auth_grants WHERE server=?",id);
-    this.clearChallenges("server=?",id);
+    this.clearChallenges(terminalOnly ? "server=? AND purpose IN ('enable','terminal')" : "server=?",id);
   }
 
   resetTerminalAccess() {

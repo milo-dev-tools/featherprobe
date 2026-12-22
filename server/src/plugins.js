@@ -1,6 +1,6 @@
 import media from "../../plugins/media/manifest.json" with { type: "json" };
 import approved from "./generic-catalog.json" with { type: "json" };
-import { genericManifest, isDigest, strictTokens, validGenericRows } from "./plugin-contract.js";
+import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary } from "./plugin-contract.js";
 import { descriptorProof, restoreDescriptor } from "./project-catalog.js";
 import { officialPlugin } from "./plugin-release.js";
 
@@ -106,6 +106,7 @@ export function catalog(entries = registry, listing, previous) {
     ...((dynamic || listing && listing.status !== "off") &&
         {project:{status:listing?.status || "off",entries:listings}}),
     plugins, supported:plugins.filter(m => adapters.has(m)).map(m => m.id),
+    permission_profiles:Object.fromEntries(plugins.filter(m => adapters.has(m)).map(m => [m.id,permissionProfile(m)])),
     ...(previous?.size && {previous:[...previous.values()]}),
   });
 }
@@ -118,6 +119,8 @@ export function inventory(msg, entries = registry, keepUnknown = false) {
     if (msg.capabilities.includes("plugin_install_v1")) capabilities.push("plugin_install_v1");
   }
   if (supported && msg.capabilities.includes("plugin_generic_v1")) capabilities.push("plugin_generic_v1");
+  if (capabilities.includes("plugin_generic_v1") && msg.capabilities.includes(sshSummary.capability))
+    capabilities.push(sshSummary.capability);
   const pending = { capabilities, plugins_reported_at:null, plugins:[] };
   if (!supported || !Array.isArray(msg.plugins)) return pending;
   const items = new Map();
@@ -165,7 +168,7 @@ export function currentPlugins(att, row) {
   return hello?.plugins_reported_at === att.plugins_reported_at ? hello.plugins : null;
 }
 
-function genericError(att, manifest) {
+export function genericError(att, manifest) {
   if (!manifest.descriptor_sha256) return null;
   if (!att?.capabilities?.includes("plugin_generic_v1") || !att.capabilities.includes("plugins_v1") ||
       !releaseVersion(att.agent_version) || canUpdate(att.agent_version, manifest.metadata.min_agent_version))
@@ -496,6 +499,7 @@ export class PluginStore {
   }
 
   removeServer(server) {
+    this.hub.advanced?.removeServer(server);
     const rows = this.sql.exec(`SELECT audit_id,created_at FROM plugin_runs WHERE server_id=? AND ${active}`, server);
     this.auditResults(rows, "server_deleted", Date.now());
     this.sql.exec("DELETE FROM plugin_runs WHERE server_id=?", server);
@@ -503,6 +507,7 @@ export class PluginStore {
 
   disconnect(att) {
     if (!att?.connection) return;
+    this.hub.advanced?.disconnect(att);
     const run = this.one(`server_id=? AND connection=? AND ${active}`, att.server_id, att.connection);
     if (run) this.finish(run, "failed", "offline");
   }
@@ -525,7 +530,7 @@ export class PluginStore {
   message(att, msg, raw) {
     if (msg.protocol_version !== 1 || typeof msg.run_id !== "string" || !att.connection) return;
     const run = this.run(`server_id=? AND connection=? AND run_id=? AND ${active}`, att.server_id, att.connection, msg.run_id);
-    if (!run) return;
+    if (!run) return this.hub.advanced?.message(att,msg,raw);
     if (run.deadline <= Date.now()) return this.finish(run, "timed_out", "timeout");
     const manifest = this.resolve(run.plugin,run);
     if (!adapters.has(manifest)) return this.finish(run, "failed", "unsupported_version");
@@ -614,7 +619,7 @@ export class PluginStore {
     if (!att?.connection || !att.capabilities?.includes("plugin_manage_v1")) return reject("management_disabled", 409);
     const plugins = currentPlugins(att, node);
     if (!plugins) return reject("inventory_pending", 409);
-    if (this.pending(server)) return reject("busy", 409);
+    if (this.pending(server) || this.hub.advanced?.busy(server)) return reject("busy", 409);
     const item = plugins.find(plugin => plugin.id === id);
     if (descriptor_sha256 && item?.version === version && item.descriptor_sha256 !== descriptor_sha256)
       return reject("verification_failed", 409);
@@ -761,6 +766,7 @@ export class PluginStore {
     const p = normalize(body.params, manifest);
     if (!p) return reject("invalid_params");
     if (!ws) return reject("offline", 409);
+    if (this.hub.advanced?.busy(server)) return reject("busy",409);
     if (pending && (pending.trigger === "manage" || pending.plugin !== id)) return reject("busy", 409);
     if (!att?.capabilities?.includes("plugins_v1")) return reject("unsupported_version", 409);
     const incompatible = genericError(att, manifest);
