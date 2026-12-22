@@ -11,7 +11,7 @@
 | 接入 | 社区通用插件经审核、重建、签名、官方发布及上架后由面板动态登记 | 不支持从任意 URL 动态加载清单 |
 | 安装 | 按版本标签获取描述、分离签名和本机架构制品 | WSS、节点安装授权、root、安全目录、受信发布公钥 |
 | 运行 | `system` 或 `network` 分类，可声明 `system.read`、`network.https` 或第 4.4 节的独立权限 `network.icmp` | 单程序最多 4 MiB，地址空间最多 40 MiB。普通插件拒绝高开销权限及 `cost` |
-| 高消耗运行 | Agent 0.10.0 可协商 `plugin_benchmark_v1`，仅支持官方[硬件测评 0.1.0](../plugins/benchmark/README.md) | 每次在服务器页核对资源消耗并独立确认，详见[第 7.3 节](#73-硬件测评逐次确认) |
+| 高消耗运行 | Agent 0.12.0 支持官方[硬件测评 0.2.0](../plugins/benchmark/README.md) | 每次在服务器页核对资源消耗并独立确认，详见[第 7.3 节](#73-硬件测评逐次确认) |
 | 展示 | 三类参数，表格、指标、状态、柱状图或折线图 | 复杂跨字段业务校验仍需专用适配器，Media 保留专用流程 |
 
 **版本分层**　外层 `standard_version` 为字符串 `"1.1"`，内层 `manifest_version`、报告 `schema_version` 和 WSS `protocol_version` 仍为整数 `1`。插件二进制另有自己的发布版本。禁止把外层字段写入严格的 v1 清单，或向未协商能力的旧 Agent 发送扩展字段。
@@ -178,11 +178,11 @@ plugins/<slug>/
 2. Agent 从本机编译的[固定目标表](../plugins/backtrace/src/targets.rs)解析所选 ID，独立拒绝地址、重复目标和多余字段。每次限 13 个目标，每个最多 30 跳，每跳一次空载荷 IPv4 Echo，每跳超时 100–800 毫秒。同时最多 3 个目标，沿用 150 秒总超时与 60 秒启动间隔。断线、取消和超时均停止代测。Agent 缺少权限时返回 `unavailable`，不尝试修改系统设置。
 3. 代测时插件使用禁网过滤器，保留降权和 `no_new_privs`。Agent 不向插件交付套接字或命令接口。它设置 `NODEPULSE_ICMP_INPUT=1`，仅通过标准输入单向写入最多 64 KiB 的 JSON 数组，每项包含 `target`、`hop`、`address`、`rtt_ms`、`status`。插件核对目标、顺序、跳数与终止条件，离线补全 AS 和线路。对外任务协议和报告格式不变。
 
-**高开销插件**　下列任一权限将任务升为高开销。本版只允许官方签名的 `nodepulse-benchmark` 0.1.0 在 `benchmark` 分类中同时声明 `cpu.benchmark`、`disk.temporary`、`system.read`。签发工具、管理端、Hub 和 Agent 各自校验执行范围。`network.bulk`、其他高开销组合及社区高消耗投稿仍被拒绝。高消耗提示与普通或高级权限分开判断。
+**高开销插件**　下列任一权限将任务升为高开销。仅允许官方签名的 `nodepulse-benchmark` 在 `benchmark` 分类采用审核过的配置。0.1.0 包含 `cpu.benchmark`、`disk.temporary`、`system.read`。0.2.0 额外包含 `network.bulk`，要求 Agent 0.12.0。该升级需要在更新时显式确认新增权限，面板向管理接口提交 `{"action":"update","approved_permissions":["network.bulk"]}`。Hub 与 Agent 同时校验。其他高开销组合和社区高开销投稿仍被拒绝。
 
 | 高开销权限 | 必填的 `cost` 字段 | 强制上限 |
 |---|---|---|
-| `network.bulk` | `network_bytes` | 预留，本版禁止网络测速 |
+| `network.bulk` | `network_bytes` | 仅硬件测评 0.2.0，最高 524288000 字节测试负载，协议开销另计 |
 | `disk.temporary` | `temporary_bytes` | 临时文件合计占用字节数 |
 | `cpu.benchmark` | `cpu_threads` | 本版固定为 1，禁止创建其他线程和进程 |
 
@@ -323,11 +323,13 @@ Hub 只使用当前连接的 `hello.arch` 选择 `linux-x86_64` 或 `linux-aarch
 
 仅在所选节点已安装、已启用、上报能力且版本和签名描述摘要一致时允许申请。每次都由登录后的浏览器同源调用 `POST /api/servers/{id}/plugin-runs`。下列步骤只适用于硬件测评。
 
-1. 发送 `{"plugin":"nodepulse-benchmark","params":{"items":["cpu","memory","disk"],"seconds":2,"disk_mib":64},"confirmation":"prepare"}`。成功返回 HTTP 200，含 `server_id`、`server_name`、`plugin`、`version`、`descriptor_sha256`、规范化 `params`、实际 `budget`、随机 `confirmation_id` 和 Unix 秒 `expires_at`。此操作不会启动任务。
-2. 面板核对返回值，展示节点、版本、CPU 和内存各自的高负载时长、磁盘写入与读回量、最低可用空间、超时与冷却。可用时间最多 60 秒。用户点击「仅运行这一次」后，提交 `plugin`、相同的 `params`、`confirmation_id` 和 `confirm:true`。用户取消时只提交 `plugin`、`confirmation_id` 和 `confirm:false`。
+1. 发送 `{"plugin":"nodepulse-benchmark","params":{"items":["cpu","memory","disk"],"seconds":2,"disk_mib":64,"network_mib":10,"ip":"auto"},"confirmation":"prepare"}`。成功返回 HTTP 200，含 `server_id`、`server_name`、`plugin`、`version`、`descriptor_sha256`、规范化 `params`、实际 `budget`、随机 `confirmation_id` 和 Unix 秒 `expires_at`。此操作不会启动任务。
+2. 面板核对返回值，展示节点、版本、CPU 和内存各自的高负载时长、磁盘写入与读回量、最低可用空间、网络测试负载与 IP 版本、超时与冷却。可用时间最多 60 秒。用户点击「仅运行这一次」后，提交 `plugin`、相同的 `params`、`confirmation_id` 和 `confirm:true`。用户取消时只提交 `plugin`、`confirmation_id` 和 `confirm:false`。
 3. Hub 重新核验会话、当前连接、清单、启停状态、节点名、版本、摘要、参数和预算，使用 SQLite 的 `DELETE … RETURNING` 一次性消费确认。重新申请、更新清单、断线或登出会使旧确认失效。禁止批量、后台自动运行、缓存复用和自动重试。任务被受理后返回 HTTP 202，按第 7 节查询或取消。只读历史保留 7 天。
-4. Hub 向 Agent 发送 `plugin_run`，除正常字段外增加 `benchmark` 对象，默认示例为 `{"confirmed":true,"cpu_threads":1,"temporary_bytes":67108864,"expires_at":1800000000}`。实际有效期取自本次确认的 Unix 秒时间戳，运行 ID 为新 UUID。确认 ID 不进入 WSS、报告、审计或 URL。Agent 信任已配置的 WSS 面板做用户确认，同时独立复核启用状态、签名、规范参数、时限、实际字节数与冷却。请保持面板和节点时钟同步。
-5. CPU、内存各可选 1–5 秒，默认各 2 秒。单线程、禁网、32 MiB 地址空间、60 秒总超时，同一节点两次启动至少间隔 600 秒。磁盘默认 64 MiB，可选 16–256 MiB。未选择磁盘时 `temporary_bytes=0`，不创建测评文件。超时、取消、空间不足和失败任务均不自动重试。
+4. Hub 向 Agent 发送 `plugin_run`，除正常字段外增加 `benchmark` 对象，默认示例为 `{"confirmed":true,"cpu_threads":1,"temporary_bytes":67108864,"network_bytes":0,"expires_at":1800000000}`。实际有效期取自本次确认的 Unix 秒时间戳，运行 ID 为新 UUID。确认 ID 不进入 WSS、报告、审计或 URL。Agent 信任已配置的 WSS 面板做用户确认，同时独立复核启用状态、签名、规范参数、时限、实际字节数与冷却。请保持面板和节点时钟同步。
+5. CPU、内存各可选 1–5 秒，默认各 2 秒。单线程、32 MiB 地址空间、60 秒总超时，同一节点两次启动至少间隔 600 秒。磁盘默认 64 MiB，可选 16–256 MiB。未选择磁盘时 `temporary_bytes=0`，不创建测评文件。超时、取消、空间不足和失败任务均不自动重试。
+
+**网络预算**　0.1.0 保持禁网，确认对象中无 `network_bytes`。0.2.0 默认也禁网并要求该字段为 0。单测可提交 `{"items":["network"],"network_mib":10,"ip":"auto"}`，联测则把 `network` 加入原项目列表。选择网络后，`network_bytes` 必须等于 `network_mib × 1048576`。默认 10 MiB，可选 10–500 MiB，上传和下载各一半，协议开销另计。`ip` 限 `auto`、`4`、`6`。插件按固定 Cloudflare HTTPS 地址测速，不接受用户输入的 URL，也不使用 ICMP。网络结果不计入硬件分，详见[测量方法](../plugins/benchmark/README.md#网络测速)。
 
 **磁盘隔离**　[Agent](../agent/src/plugins/benchmark.rs) 在 root 私有目录 `/var/lib/featherprobe-benchmark` 内独占创建本次 `run` 目录及单个文件。可用空间必须达到本次写入量的两倍。Agent 在交付前移除文件名并删除空目录，插件仅经 `FEATHERPROBE_BENCHMARK_FD=0` 使用该文件。插件写入前再次确认空间。Linux [文件大小限制](https://man7.org/linux/man-pages/man2/getrlimit.2.html)设为本次批准值，普通插件的路径写入限制继续生效。[最后一个文件描述符关闭时](https://man7.org/linux/man-pages/man2/unlink.2.html)释放匿名文件。Agent 启动及下次磁盘任务前仅清理已知位置的私有单链接普通文件和空目录，遇到异常链接或清理失败即拒绝使用该目录。
 

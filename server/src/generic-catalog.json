@@ -195,6 +195,7 @@
   {
     "cost": {
       "cpu_threads": 1,
+      "network_bytes": 524288000,
       "temporary_bytes": 268435456
     },
     "manifest": {
@@ -217,11 +218,21 @@
           "minimum": 16,
           "type": "integer"
         },
+        "ip": {
+          "choices": [
+            "auto",
+            "4",
+            "6"
+          ],
+          "default": "auto",
+          "type": "enum"
+        },
         "items": {
           "choices": [
             "cpu",
             "memory",
-            "disk"
+            "disk",
+            "network"
           ],
           "default": [
             "cpu",
@@ -229,6 +240,12 @@
             "disk"
           ],
           "type": "enum_list"
+        },
+        "network_mib": {
+          "default": 10,
+          "maximum": 500,
+          "minimum": 10,
+          "type": "integer"
         },
         "seconds": {
           "default": 2,
@@ -240,28 +257,29 @@
       "permissions": [
         "cpu.benchmark",
         "disk.temporary",
-        "system.read"
+        "system.read",
+        "network.bulk"
       ],
       "schema_version": 1,
-      "version": "0.1.0",
+      "version": "0.2.0",
       "artifacts": {
         "linux-aarch64": {
-          "bytes": 418560,
-          "sha256": "6b7e8556b8a9750e776ae2fc92135adbd823ef161e1c07decd31db9f33165df6",
-          "signature": "03befaeae6412b52a0bc62f9b964ab026bfa43ae0e37d4491143c95c1a5f93403757086fc6b97d79596148ef9cf91a0621a5b0b549cf5a6eacfe774b6a770604"
+          "bytes": 1483296,
+          "sha256": "cd6a1d217d4c3545f385534ab2b69833d8c7bd9e29953f979ff946bb41d179fc",
+          "signature": "a465b946ce62b1014cd902196e53208e654d6796a276a14636f7eb2965c696e9f3f971369fd8a1b28f15462877cc4e17e204505a37f56f75d076bb5522ff6008"
         },
         "linux-x86_64": {
-          "bytes": 466952,
-          "sha256": "df45bcc3fa156c77aa0965af1b1773b2fa03f06fb83ebac997adb4ed63b598d9",
-          "signature": "df0549e3f4cca158b04d9e172779d7f92367496e35692050098dc93c8ddaad915051175b4c3433a1399dd75e902df79e10c33b379e128f66fb2d5570a6474706"
+          "bytes": 1767120,
+          "sha256": "9be3e076e3bb991ef35123c21a855a98387c645f3a23aa739a7873f60541487d",
+          "signature": "a8e44008e452075f7d68b0c2a4dfe48f66da9538c408f87c49678e80c91250fb562a2a7fe52474c409b462e2bc0b4c66e36dd2e7ebdbc69b6c9e526e39b3380c"
         }
       }
     },
     "metadata": {
       "author": "FeatherProbe",
-      "description": "测量单核 CPU、内存带宽和磁盘顺序读写，汇总综合分。每次运行前需确认。CPU 和内存测试会占用单核，磁盘项写入并读回 16–256 MiB 临时数据，不使用网络。",
+      "description": "可单测网络，也可与 CPU、内存、磁盘一起测。默认不联网。选择网络时向 Cloudflare 测速，上传和下载合计 10–500 MiB，协议开销另计。磁盘项写入并读回 16–256 MiB 临时数据。每次运行需确认。",
       "icon": "gauge",
-      "min_agent_version": "0.10.0"
+      "min_agent_version": "0.12.0"
     },
     "report": {
       "fields": {
@@ -276,7 +294,17 @@
             "cores",
             "mem_total_mib",
             "disk_file_mib",
-            "network"
+            "download_mbps",
+            "upload_mbps",
+            "download_peak_mbps",
+            "upload_peak_mbps",
+            "latency_ms",
+            "jitter_ms",
+            "download_bytes",
+            "upload_bytes",
+            "ip_version",
+            "download_sample",
+            "upload_sample"
           ],
           "label": "指标",
           "type": "enum"
@@ -288,8 +316,8 @@
           "type": "string"
         },
         "rank": {
-          "label": "排名",
-          "maximum": 0,
+          "label": "样本序号",
+          "maximum": 5,
           "minimum": 0,
           "type": "integer"
         },
@@ -310,8 +338,8 @@
           "type": "number"
         }
       },
-      "max_rows": 10,
-      "min_rows": 10,
+      "max_rows": 28,
+      "min_rows": 18,
       "row_key": [
         "kind",
         "rank"
@@ -340,7 +368,7 @@
         "type": "status"
       }
     ],
-    "descriptor_sha256": "029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be"
+    "descriptor_sha256": "e97c02e4a90a7afcad70fac74923b1c3621f0a6a9b2ff844defd5acc0c4af237"
   },
   {
     "manifest": {

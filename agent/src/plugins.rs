@@ -379,7 +379,7 @@ impl Job {
                 cmd.env("FEATHERPROBE_BENCHMARK_FD", "0").stdin(scratch);
             }
             (
-                Some(restrict::Filter::benchmark()),
+                Some(restrict::Filter::benchmark(permit.allow_network)),
                 Some((std::process::id() as i32, permit.bytes)),
             )
         } else {

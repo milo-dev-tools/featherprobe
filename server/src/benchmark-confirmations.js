@@ -5,7 +5,8 @@ export function benchmarkPlan(node, manifest, params) {
   return {
     server_id:node.id, server_name:node.name, plugin:manifest.id, version:manifest.version,
     descriptor_sha256:manifest.descriptor_sha256, params,
-    budget:{cpu_threads:manifest.cost.cpu_threads, temporary_bytes},
+    budget:{cpu_threads:manifest.cost.cpu_threads, temporary_bytes,
+      ...(manifest.cost.network_bytes && {network_bytes:params.items.includes("network") ? params.network_mib * 1048576 : 0})},
   };
 }
 
@@ -30,8 +31,9 @@ export class BenchmarkConfirmations {
     const confirmation_id = crypto.randomUUID();
     const expires_at = Math.floor(now / 1000) + 60;
     const audit = record("pending", {
-      items:params.items.join(","), seconds:params.items.some(x => x !== "disk") ? params.seconds : 0,
+      items:params.items.join(","), seconds:params.items.some(x => x === "cpu" || x === "memory") ? params.seconds : 0,
       disk_mib:budget.temporary_bytes / 1048576,
+      ...(budget.network_bytes && {network_mib:budget.network_bytes / 1048576, ip:params.ip}),
     });
     this.sql.exec(`INSERT INTO benchmark_confirmations
       (server,owner,token,connection,generation,plan,expires,audit_id) VALUES(?,?,?,?,?,?,?,?)`,

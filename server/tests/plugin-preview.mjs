@@ -11,6 +11,7 @@ import media from "../../plugins/media/manifest.json" with { type:"json" };
 import loadSample from "../../plugins/load/report.example.json" with { type:"json" };
 import traceSample from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceSample from "../../plugins/backtrace/report.example.json" with { type:"json" };
+import {benchmarkPlan} from "../src/benchmark-confirmations.js";
 import benchmarkDraft from "../../plugins/benchmark/plugin.draft.json" with { type:"json" };
 import benchmarkSample from "../../plugins/benchmark/report.example.json" with { type:"json" };
 import { catalog, normalize, validReport, PluginStore } from "../src/plugins.js";
@@ -80,7 +81,7 @@ const nodes = [
   server("kr","首尔 · KR-01","Oracle Cloud",0,0,0,0,[installed(media,false)]),
 ];
 for (const node of nodes.filter(n => n.id === "de" || n.id === "jp")) {
-  node.hello.agent_version = "0.10.0";
+  node.hello.agent_version = "0.12.0";
   node.hello.capabilities.push("plugin_benchmark_v1");
 }
 // Optional fleet for testing search, paging, and routing with duplicate names.
@@ -150,14 +151,22 @@ function results(node, plugin, params) {
   if (plugin === system) return params.metrics.map(metric => ({metric, used_pct:Math.round({
     cpu:node.latest.cpu_pct, memory:100*node.latest.mem_used/node.latest.mem_total,
     disk:100*node.latest.disk_used/node.latest.disk_total}[metric])}));
-  if (plugin === benchmark) return benchmarkSample.results.map(row => {
-    const item = row.kind.split("_")[0];
-    if (["cpu","memory","disk"].includes(item) && !params.items.includes(item))
-      return {...row,status:"unavailable",value:null,note:"not_selected"};
-    if (row.kind === "disk_file_mib") return {...row,value:params.disk_mib};
-    if (row.kind === "total_score" && params.items.length < 3) return {...row,status:"partial",note:"模拟数据"};
-    return row;
-  });
+  if (plugin === benchmark) {
+    const hardware = params.items.filter(item => item !== "network").length;
+    return benchmarkSample.results.flatMap(row => {
+      const item = row.kind.split("_")[0];
+      if (row.rank) return params.items.includes("network") ? [row] : [];
+      const skipped = {...row,status:"unavailable",value:null,note:"not_selected"};
+      if (row.kind === "total_score") return !hardware ? skipped :
+        hardware < 3 ? {...row,status:"partial",note:"模拟数据"} : row;
+      if (row.kind === "cores" || row.kind === "mem_total_mib") return row;
+      if (!params.items.includes(["cpu","memory","disk"].includes(item) ? item : "network")) return skipped;
+      if (row.kind === "disk_file_mib") return {...row,value:params.disk_mib};
+      if (row.kind === "ip_version") return {...row,value:params.ip === "6" ? 6 : 4};
+      if (row.kind.endsWith("_bytes")) return {...row,value:params.network_mib*mib/2};
+      return row;
+    });
+  }
   return params.services.flatMap((service,i) => families(params).map(ip_version => {
     const v6 = ip_version === 6;
     const status = service === "disneyplus" || (v6 && service === "claude") ? "restricted"
@@ -398,9 +407,7 @@ const http = createServer(async (req, res) => {
     if (plugin === benchmark) {
       const now = Math.floor(Date.now()/1000);
       if (body.confirmation === "prepare") {
-        const review = {confirmation_id:randomUUID(),expires_at:now+60,plugin:plugin.id,version:plugin.version,
-          ...digest(plugin),server_id:node.id,server_name:node.name,params,
-          budget:{cpu_threads:1,temporary_bytes:params.items.includes("disk") ? params.disk_mib*mib : 0}};
+        const review = {confirmation_id:randomUUID(),expires_at:now+60,...benchmarkPlan(node,plugin,params)};
         reviews.set(key,review);
         return reply(review);
       }

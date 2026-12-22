@@ -582,6 +582,43 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "offline disposable VM with signed benchmark fixtures in /upgrade"]
+    fn signed_benchmark_upgrade_in_offline_vm() {
+        use crate::plugins::benchmark::{ID, LEGACY, WITH_NETWORK};
+        assert_eq!(std::env::var("FP_OFFLINE_BENCHMARK").as_deref(), Ok("1"));
+        // All files are fixtures in a temporary VM, never the live plugin dir.
+        let dir = File::open("/upgrade/installed").unwrap();
+        let old = inspect(&dir, ID).unwrap();
+        assert_eq!(old.desc.version(), LEGACY);
+        let raw = fs::read("/upgrade/plugin.json").unwrap();
+        let sig = fs::read("/upgrade/plugin.json.sig").unwrap();
+        let token = "12345678-dada-4000-b000-123456789abc";
+        let msg = json!({"type":"plugin_manage","protocol_version":1,"request_id":token,
+            "plugin":ID,"action":"update","version":WITH_NETWORK,
+            "approved_permissions":["network.bulk"],"descriptor_sha256":descriptor_hash(&raw),
+            "release":parse(&raw).unwrap()["manifest"]["artifacts"][platform()]});
+        check_request(&msg).unwrap();
+        let pkg = Package::from_bytes(&msg, &raw, &sig).unwrap();
+        let job = Download {
+            request_id: token.into(),
+            plugin: ID.into(),
+            version: WITH_NETWORK.into(),
+            action: "update".into(),
+            before: previous(&dir, true, ID, WITH_NETWORK, None).unwrap(),
+            deadline: Instant::now() + Duration::from_secs(60),
+            rx: std::sync::mpsc::sync_channel(1).1,
+        };
+        let mut temp = Temp::new(&dir, token, "bin").unwrap();
+        let artifact: Artifact = serde_json::from_value(msg["release"].clone()).unwrap();
+        transfer(&mut temp, &artifact, File::open("/upgrade/binary").unwrap()).unwrap();
+        commit(&job, &dir, &mut temp, pkg).unwrap();
+        let updated = matching(&dir, &msg).unwrap();
+        assert_eq!(updated.snapshot.enabled, old.snapshot.enabled);
+        assert_eq!(updated.desc.version(), WITH_NETWORK);
+        assert_eq!(fs::read_dir("/upgrade/installed").unwrap().count(), 2);
+    }
+
+    #[test]
     #[ignore = "requires root, executable scratch volume, and /proc on Linux"]
     fn signed_load_lifecycle() {
         let path = std::env::temp_dir().join(format!("np-load-test-{}", std::process::id()));

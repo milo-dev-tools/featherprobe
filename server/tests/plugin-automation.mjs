@@ -114,7 +114,7 @@ async function fixture(t) {
     }
     const inventory=(items=installed,type="plugins_updated")=>send({type,plugins:items,
       capabilities:["plugins_v1","plugin_generic_v1","plugin_benchmark_v1","plugin_ssh_summary_v1"],
-      hostname:"test-host.invalid",agent_version:"0.10.0",arch:"aarch64"});
+      hostname:"test-host.invalid",agent_version:"0.12.0",arch:"aarch64"});
     await inventory(installed,"hello");
     const run=(plugin=media,params=mediaParams)=>request(runs,{plugin,params,refresh:true},202);
     const result=(value=report(),frame=frames.at(-1))=>send({type:"plugin_result",run_id:frame.run_id,report:value});
@@ -387,7 +387,7 @@ test("high-cost runs remain interactive, SSH actions and process lists cannot be
   await f.alarm(interval);
   assert.equal(a.frames.length,0);
   await f.request(a.runs,{plugin:benchmark},403);
-  const challenge=await f.request(a.runs,{plugin:benchmark,params:{},confirmation:"prepare"});
+  const challenge=await f.request(a.runs,{plugin:benchmark,params:{items:["cpu","memory","disk","network"]},confirmation:"prepare"});
   const start={plugin:benchmark,params:challenge.params,confirm:true,confirmation_id:challenge.confirmation_id};
   await f.request(a.runs,start,202);
   assert.equal(a.frames.length,1);

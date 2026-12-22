@@ -421,7 +421,7 @@ const pluginStore = (() => {
     if (task?.pending) return "正在等待该服务器确认操作结果。";
     if (info.waiting) return "正在等待 Agent 上报插件清单。";
     if (info.oldOrigin) return pluginOriginHint;
-    if (info.needsUpgrade && benchmarkPlugin(product)) return benchmarkUpgradeHint;
+    if (info.needsUpgrade && benchmarkPlugin(product)) return benchmarkUpgradeHint(product);
     if (info.action === "install") return "仅安装到这台服务器。安装后默认停用，可在服务器页面启动。";
     if (info.action === "update") return "仅更新这台服务器上的插件，保留当前启停状态。";
     if (canOpenRunner(info)) return "进入插件页可查看这台服务器的检测设置和报告。";
@@ -657,7 +657,7 @@ const pluginStore = (() => {
     if (!command) return "<p>正在等待已核验的 Agent 发布信息，请刷新面板后重试。</p>";
     const version = product && pluginMinimum(product);
     if (product && benchmarkPlugin(product) && !pluginAgentAtLeast(state.agentRelease?.version,version))
-      return "<p>"+benchmarkUpgradeHint+" 当前面板提供的 Agent 安装版本过低。</p>";
+      return "<p>"+benchmarkUpgradeHint(product)+" 当前面板提供的 Agent 安装版本过低。</p>";
     const required = version ? `此插件需要 Agent v${esc(version)} 或更高版本${product.metadata ? "，并支持通用插件" : ""}。`
       : "Media 至少需要 Agent v0.3.0。通用插件请核对商店详情中的最低版本及节点能力。";
     return `<p>${required} 一键安装要求 Agent 以 root 身份连接 WSS 面板并获得本机授权。</p>
@@ -690,7 +690,8 @@ const pluginStore = (() => {
       ${row("权限等级",pluginAccess(p).label)}
       ${row("基础权限",pluginPermissionText(p))}
       ${pluginAccess(p).ssh ? row("可选高级权限","SSH 登录失败统计可在商店按节点安装官方采集器。安装、卸载和每次统计都需通过动态码或 Telegram 单独授权。") : ""}
-      ${benchmarkPlugin(p) ? row("资源提示","每次运行前单独确认。单线程测评可能占满一个 CPU 核心，磁盘项最多写入并读回 256 MiB 临时文件。安装不会自动运行。")
+      ${benchmarkPlugin(p) ? row("资源提示","每次运行前单独确认。单线程测评可能占满一个 CPU 核心，磁盘项最多写入并读回 256 MiB 临时文件。安装不会自动运行。"+
+          (p.version === "0.2.0" ? "网络测速默认关闭，可单独测或与硬件一起测。开启后，speed.cloudflare.com 可见节点出口 IP，上下行有效载荷合计上限可设为 10–500 MiB，协议开销另计。" : ""))
         : pluginAccess(p).highCost ? row("资源提示","高消耗，运行前需确认预算") : ""}
       ${linux(p).map(k => row("Linux "+platforms[k],fmtBytes(p.artifacts[k].bytes))).join("")}
       ${row("校验方式",p.standard_version === "1.1" ? "描述和程序双签名 · SHA-256" : signed(p) ? "Ed25519 + SHA-256" : "SHA-256")}
@@ -718,7 +719,7 @@ const pluginStore = (() => {
       infoOnly("此插件暂不支持该节点的架构。");
     } else if (info.needsUpgrade && benchmarkPlugin(product) &&
                !pluginAgentAtLeast(state.agentRelease?.version,pluginMinimum(product))) {
-      infoOnly(benchmarkUpgradeHint+" 当前面板提供的 Agent 安装版本过低。");
+      infoOnly(benchmarkUpgradeHint(product)+" 当前面板提供的 Agent 安装版本过低。");
     } else if (info.oldOrigin) {
       const release = state.agentRelease;
       const command = pluginAgentAtLeast(release?.version,"0.8.1") && release.upgrade;

@@ -125,11 +125,11 @@ function routeView(rows,hidden) {
     note("展开各线路可查看逐跳记录。平均延迟只统计已到达的目标。线路依据可见中间跳推断，无法区分 CN2 GIA 和 GT。")};
 }
 
-function plot(view,rows,fields,hideKeys) {
+function plot(view,rows,fields,hideKeys,caption) {
   const {x,y,style} = view;
   const title = key=>fields[key].label + (fields[key].unit ? " ("+pluginUnits[fields[key].unit]+")" : "");
   const values = rows.map(r=>r[y]).filter(Number.isFinite);
-  const heading = escapeText(title(y))+" · "+escapeText(title(x));
+  const heading = escapeText(caption || title(y)+" · "+title(x));
   if (!values.length) return `<figure><figcaption>${heading}</figcaption>暂无数据</figure>`;
   const lo = Math.min(0,...values), hi = Math.max(0,...values);
   const height = n=>(n-lo)/(hi-lo||1)*100;
@@ -198,7 +198,7 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
     const col = k=>escapeText(fieldName(k));
     return `<div class="scroll" tabindex="0" role="region" aria-label="数据明细">
       <table><thead><tr>${columns.map(k=>`<th scope="col">${col(k)}</th>`).join("")}</tr></thead>
-      <tbody>${rows.map(row=>`<tr>${columns.map(k=>
+      <tbody>${(benchmark?.details || rows).map(row=>`<tr>${columns.map(k=>
         `<td data-label="${col(k)}"><span>${cell(row,k)}</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   const tables = views.filter(v=>v.type==="table");
@@ -207,7 +207,9 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
   let stats;
   if (benchmark) {
     stats = benchmark.cards.map(({name,value,unit,icon},i)=>stat(name,value,unit,icon,["purple","blue","green","gold"][i])).join("");
-    return {stats,body:section("硬件测评明细",data,"",rows.length)+note(benchmark.caveat)};
+    const traces = benchmark.samples.map(({data,caption})=>plot({x:"rank",y:"value",style:"line"},data,fields,false,caption)).join("");
+    const chart = traces ? `<div class="benchmark-traces">${traces}</div>` : "";
+    return {stats,body:section("硬件测评明细",chart+data,"",benchmark.details.length)+note(benchmark.caveat)};
   } else if (plugin.id==="nodepulse-trace") {
     const last = rows.at(-1);
     const end = last.status==="reached" ? last.rtt_ms : null;

@@ -9,11 +9,11 @@ fn run(args: &[&str]) -> Output {
 
 #[test]
 fn metadata_and_validation() {
-    assert_eq!(run(&["--version"]).stdout, b"nodepulse-benchmark 0.1.0\n");
+    assert_eq!(run(&["--version"]).stdout, b"nodepulse-benchmark 0.2.0\n");
     let help = String::from_utf8(run(&["--help"]).stdout).unwrap();
     assert!(help.contains("--disk-mib") && help.contains("--items"));
-    // Help must warn about the disk write and state network is not tested.
-    assert!(help.contains("temporary file") && help.contains("Network speed is not tested"));
+    // Help must warn about the disk write and state the network budget.
+    assert!(help.contains("temporary file") && help.contains("10 MiB combined"));
     for args in [
         vec![],
         vec!["--json", "--disk-mib", "15"],
@@ -23,7 +23,7 @@ fn metadata_and_validation() {
         vec!["--json", "--seconds", "6"],
         vec!["--json", "--seconds", "02"],
         vec!["--json", "--items", "cpu,cpu"],
-        vec!["--json", "--items", "network"],
+        vec!["--json", "--items", "network", "--network-mib", "501"],
         vec!["--json", "--items", ""],
         vec!["--json", "--disk-mib", "64", "--disk-mib", "32"],
         vec!["--json", "--path", "/tmp"],
@@ -58,14 +58,22 @@ fn disk_only_report_shape() {
     assert_eq!(v["version"], schema["manifest"]["version"]);
     assert_eq!(v["plugin"], schema["manifest"]["id"]);
     let rows = v["results"].as_array().unwrap();
-    assert_eq!(rows.len(), 10);
+    assert_eq!(rows.len(), 18);
     for (i, r) in rows.iter().enumerate() {
         assert_eq!(r["kind"], schema["report"]["fields"]["kind"]["choices"][i]);
         assert_eq!(r["rank"], 0);
     }
     let by_kind = |kind: &str| rows.iter().find(|r| r["kind"] == kind).unwrap();
-    // Unselected items and the never-tested network row stay unavailable.
-    for kind in ["cpu_score", "cpu_ops", "memory_mib_s", "network"] {
+    // Unselected items stay unavailable.
+    for kind in [
+        "cpu_score",
+        "cpu_ops",
+        "memory_mib_s",
+        "download_mbps",
+        "upload_mbps",
+        "download_bytes",
+        "ip_version",
+    ] {
         assert_eq!(by_kind(kind)["status"], "unavailable", "{kind}");
         assert!(by_kind(kind)["value"].is_null(), "{kind}");
     }

@@ -4,15 +4,19 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 ## 安装和升级
 
-[Agent 0.11.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.11.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
+[Agent 0.12.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.12.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
 
-0.11.0 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
+0.12.0 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
 
 ## 插件
 
-0.10.0 增加硬件测评能力 `plugin_benchmark_v1`。0.9.0 及更早版本 不支持此能力。仅通过 WSS 连接且服务用户为 root 时声明。Agent 每次重新校验签名、版本、描述摘要、启用状态、规范化参数、预算和有效期。面板的逐次确认有效 60 秒，请保持节点时钟同步。节点级冷却为 600 秒，进程内使用单调时钟，同时以 `/run/featherprobe-benchmark` 私有空目录的修改时间跨 Agent 重启限频。服务需要该目录的创建和修改权限。
+0.10.0 增加硬件测评能力 `plugin_benchmark_v1`。0.9.0 及更早版本不支持此能力。仅通过 WSS 连接且服务用户为 root 时声明。Agent 每次重新校验签名、版本、描述摘要、启用状态、规范化参数、预算和有效期。面板的逐次确认有效 60 秒，请保持节点时钟同步。节点级冷却为 600 秒，进程内使用单调时钟，同时以 `/run/featherprobe-benchmark` 私有空目录的修改时间跨 Agent 重启限频。服务需要该目录的创建和修改权限。
 
-测评子进程以 UID/GID 65534 单线程执行，禁止联网。仅选 CPU 或内存不会创建磁盘测试文件。选择磁盘时，Agent 在 `/var/lib/featherprobe-benchmark` 下独占创建本次专用目录 `run`，要求文件系统可用空间至少为请求量的两倍。Agent 在启动子进程之前删除文件名和空目录，仅将已打开的文件交给子进程作为文件描述符 0，文件长度硬上限为确认的 16–256 MiB。启动和每次磁盘测评前检查残留，只清理已知位置的私有普通文件及空目录。遇到 `scratch_cleanup_failed` 请检查该路径的权限、链接或意外文件。清理失败时拒绝运行，不递归删除其他内容。
+Agent 0.12.0 兼容硬件测评 0.1.0，并支持[硬件测评 0.2.0](../plugins/benchmark/README.md) 单测网络或同时测 CPU、内存、磁盘和网络。0.1.0 原位更新到 0.2.0 须明确同意新增的 `network.bulk` 权限，面板在更新命令中附带 `approved_permissions: ["network.bulk"]`。仅此版本组合允许扩展权限。更新保留启停状态，默认仍只测 CPU、内存和磁盘。
+
+测评子进程以 UID/GID 65534 单线程执行。0.1.0 和未选网络的 0.2.0 全程禁止联网。0.2.0 每次运行都要求确认字段 `network_bytes`，未选网络时必须为 0。选中网络时，Agent 核对该字段与 `network_mib` 换算后的字节数，范围为 10–500 MiB，默认 10 MiB。核对通过后才允许 DNS 和 HTTPS 所需的 TCP、UDP 套接字，仍禁止 ICMP、原始套接字和额外线程。签名插件只向 `speed.cloudflare.com` 测速，限制上传下载合计的有效数据量。实际计费流量还可能包含 DNS、协议开销和重传。
+
+未选磁盘时不会创建磁盘测试文件。选择磁盘时，Agent 在 `/var/lib/featherprobe-benchmark` 下独占创建本次专用目录 `run`，要求文件系统可用空间至少为请求量的两倍。Agent 在启动子进程之前删除文件名和空目录，仅将已打开的文件交给子进程作为文件描述符 0，文件长度硬上限为确认的 16–256 MiB。启动和每次磁盘测评前检查残留，只清理已知位置的私有普通文件及空目录。遇到 `scratch_cleanup_failed` 请检查该路径的权限、链接或意外文件。清理失败时拒绝运行，不递归删除其他内容。
 
 0.11.0 起支持通过插件商店按节点安装和卸载 [SSH 登录失败统计采集器](../collectors/ssh-summary/README.md)。Agent 沿用 WSS 和节点插件安装授权，只接受系统性能诊断 0.2.0 和安全巡检 0.2.0 对应的固定操作。用户通过 Telegram 或动态码确认后，Agent 按架构从固定 GitHub Release 下载，校验内置长度和 SHA-256，原子安装并上报新清单，无需重启。安装不会启用主插件或访问日志，每次统计需独立验证。沿用 0.9.0 起的本机配置时，本机摘要优先。
 
@@ -51,9 +55,11 @@ serde / serde_json、libc、nix、ring、ureq。
 
 ## 硬件测评回归测试
 
-Linux 下的 `cargo test --locked benchmark` 覆盖清单白名单、确认有效期、预算复算、剩余空间和 seccomp 限制。已有签名插件的测试依赖对应的构建产物，请先备好本架构的 `plugins/load/dist` 文件。
+Linux 下的 `cargo test --locked benchmark` 覆盖两版清单、升级授权、确认有效期、磁盘和网络预算复算、剩余空间和 seccomp 限制。已有签名插件的测试依赖对应的构建产物，请先备好本架构的 `plugins/load/dist` 文件。
 
-端到端测试 `signed_benchmark_in_offline_vm` 仅限一次性离线 Linux 虚拟机。以独立源码副本、临时签名密钥和单独的 `CARGO_TARGET_DIR` 构建测试程序，确保其中的通用插件公钥对应测试密钥。虚拟机内须有已启用的签名硬件测评插件及 `.v11` 安装记录、空白的 48 MiB 独立 `/var/lib` 文件系统和干净的 `/run`。两个目录都须归 root 所有且其他用户不可写，tmpfs 使用 `mode=0755`。以 root 运行 `FP_OFFLINE_BENCHMARK=1 cargo test --locked signed_benchmark_in_offline_vm -- --ignored --nocapture`，覆盖空间不足、残留清扫、符号链接拒绝、冷却、取消、超时、强杀、断线及一次完整测评。此测试会重置虚拟机内的冷却目录。
+端到端测试 `signed_benchmark_in_offline_vm` 仅限一次性离线 Linux 虚拟机。以独立源码副本、临时签名密钥和单独的 `CARGO_TARGET_DIR` 构建测试程序，确保其中的通用插件公钥对应测试密钥。虚拟机内须有已启用的签名硬件测评插件及 `.v11` 安装记录、空白的 48 MiB 独立 `/var/lib` 文件系统和干净的 `/run`。两个目录都须归 root 所有且其他用户不可写，tmpfs 使用 `mode=0755`。以 root 运行 `FP_OFFLINE_BENCHMARK=1 cargo test --locked signed_benchmark_in_offline_vm -- --ignored --nocapture`，覆盖空间不足、残留清扫、符号链接拒绝、冷却、取消、超时、强杀、断线及一次完整测评。使用 0.2.0 时还会核验离线单测网络及组合测评，确保 DNS 失败时仍返回本机项目结果。此测试会重置虚拟机内的冷却目录。
+
+验证签名升级时，在同一隔离环境的 `/upgrade/installed` 放置 0.1.0 二进制及对应的 `.v11` 记录。将签名的 0.2.0 版本描述、签名及当前架构的程序分别放到 `/upgrade/plugin.json`、`/upgrade/plugin.json.sig` 和 `/upgrade/binary`。运行 `FP_OFFLINE_BENCHMARK=1 cargo test --locked signed_benchmark_upgrade_in_offline_vm -- --ignored`，检查旧包验签、升级、启停状态保留及旧记录清理。
 
 ## 回程检测回归测试
 

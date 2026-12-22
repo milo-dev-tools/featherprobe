@@ -140,6 +140,9 @@ td {height:58px;color:var(--text);max-width:28em}
 td:first-child {font-weight:570;color:var(--ink)}
 tr+tr td {border-top:1px solid var(--line)}
 figure {padding:0 28px 18px}
+.benchmark-traces{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr))}
+.benchmark-traces figure:nth-child(2){--bar:var(--pill-success-fg);--key:var(--pill-success-fg)}
+.benchmark-traces .plot{min-width:calc(60px * var(--size))}
 figcaption {font-size:14px;gap:8px;color:var(--text);font-weight:500}
 figcaption .icon {color:var(--key)}
 .plot {display:flex;position:relative;min-width:calc(84px * var(--size));height:144px;margin:44px 0;

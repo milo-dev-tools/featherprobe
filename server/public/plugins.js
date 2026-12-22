@@ -12,7 +12,7 @@ let pluginListings = null, pluginListingStatus;
 const validPluginID = id => typeof id === "string" && id.length <= 48 && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id);
 function pluginCatalog(refresh = false) {
   if (catalogRequest && !refresh) return catalogRequest;
-  const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project,previous,permission_profiles}) => {
+  const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project,previous,permission_profiles,previous_permission_profiles}) => {
     if (!Array.isArray(plugins)) throw new Error("invalid_report");
     const list = plugins.filter(p => validPluginID(p?.id) && p.manifest_version === 1 && p.schema_version === 1);
     if (state.loggedIn && request === catalogRequest) {
@@ -24,17 +24,18 @@ function pluginCatalog(refresh = false) {
       pluginListingStatus = project?.status;
       supportedPlugins = new Set(Array.isArray(supported) ? supported : ["nodepulse-media"]);
       pluginDirectory = new Map(list.map(p => [p.id,p]));
-      for (const p of list) {
-        const profile = permission_profiles?.[p.id];
+      function bindProfile(p,profile) {
         pluginProfiles.delete(p);
         if (profile && profile.version === p.version && profile.descriptor_sha256 === (p.descriptor_sha256 ?? null) &&
             ["normal","advanced"].includes(profile.tier) && Array.isArray(profile.optional))
           pluginProfiles.set(p,profile);
       }
+      for (const p of list) bindProfile(p,permission_profiles?.[p.id]);
       previousPlugins = new Map((Array.isArray(previous) ? previous : [])
         .filter(p => pluginDirectory.has(p?.id) && p.standard_version === "1.1" &&
           /^[a-f0-9]{64}$/.test(p.descriptor_sha256))
         .map(p => [p.descriptor_sha256,p]));
+      for (const [digest,p] of previousPlugins) bindProfile(p,previous_permission_profiles?.[digest]);
       scheduleRender();
     }
     return list;
@@ -88,14 +89,23 @@ function pluginAccessBadges(p) {
 // Only the audited benchmark gets a cost review and a dedicated executor.
 // Unrecognized costly releases must never fall back to the ordinary runner.
 function benchmarkPlugin(p) {
-  return p.id === "nodepulse-benchmark" && p.version === "0.1.0" && p.standard_version === "1.1" &&
+  const legacy = p.version === "0.1.0";
+  const permissions = ["cpu.benchmark","disk.temporary","system.read"];
+  if (!legacy) permissions.push("network.bulk");
+  return p.id === "nodepulse-benchmark" && (legacy || p.version === "0.2.0") && p.standard_version === "1.1" &&
     p.category === "benchmark" && pluginProfiles.get(p)?.high_cost === true &&
-    p.metadata?.min_agent_version === "0.10.0" && p.cache_ttl_sec === 0 &&
+    p.metadata?.min_agent_version === (legacy ? "0.10.0" : "0.12.0") && p.cache_ttl_sec === 0 &&
     p.cost?.cpu_threads === 1 && p.cost.temporary_bytes === 256 * 1024 ** 2 &&
-    p.permissions.length === 3 && ["cpu.benchmark","disk.temporary","system.read"].every(k => p.permissions.includes(k));
+    Object.keys(p.cost).length === (legacy ? 2 : 3) &&
+    p.permissions.length === permissions.length && permissions.every(k => p.permissions.includes(k)) &&
+    JSON.stringify(p.parameters?.items?.default) === '["cpu","memory","disk"]' &&
+    JSON.stringify(p.parameters.items.choices) === (legacy ? '["cpu","memory","disk"]' : '["cpu","memory","disk","network"]') &&
+    (legacy || (p.cost.network_bytes === 500 * 1024 ** 2 && p.parameters.network_mib?.minimum === 10 &&
+      p.parameters.network_mib.maximum === 500 && p.parameters.network_mib.default === 10 &&
+      p.parameters.ip?.default === "auto" && JSON.stringify(p.parameters.ip.choices) === '["auto","4","6"]'));
 }
 
-const benchmarkUpgradeHint = "需要 Agent v0.10.0 或更高版本，且节点须上报硬件测评能力。";
+const benchmarkUpgradeHint = p => `需要 Agent v${p.metadata.min_agent_version} 或更高版本，且节点须上报硬件测评能力。`;
 
 // Compare stable release components numerically (0.10.0 comes after 0.5.0).
 function pluginAgentAtLeast(version, minimum) {
@@ -246,7 +256,7 @@ const mediaErrors = {
   already_installed:"此节点已安装插件", already_current:"插件已是最新版本",
   plugin_not_found:"此插件未上架",
   confirmation_required:"请先核对本次测评的资源用量", confirmation_expired:"确认已过期，本次未运行。请重新核对用量",
-  confirmation_invalid:"节点、插件或参数已变化，请重新核对用量", benchmark_unsupported:benchmarkUpgradeHint,
+  confirmation_invalid:"节点、插件或参数已变化，请重新核对用量", benchmark_unsupported:"请升级 Agent 并确认节点上报硬件测评能力。",
   insufficient_space:"临时磁盘空间不足，请预留至少两倍于临时文件大小的可用空间",
   scratch_unavailable:"无法准备测评临时文件，请检查可用空间和目录权限",
   scratch_cleanup_failed:"临时目录清理失败，请检查节点上的测评目录",
@@ -475,6 +485,9 @@ async function changePlugin(id, pluginId, action) {
   if (!node?.online || pluginChanges.get(key)?.pending) return;
   if (download ? info.action !== action : !info.managed || !info.current) return;
   const verb = mediaVerbs[action];
+  const speedTest = benchmarkPlugin(manifest) && manifest.version === "0.2.0";
+  if (speedTest && (download || action === "enable") &&
+      !window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n权限　${pluginPermissionText(manifest)}\n\n网络测速（network.bulk）默认关闭。仅在勾选并单次确认后消耗流量，speed.cloudflare.com 可见节点出口 IP。安装或更新不会自动执行测评。`)) return;
   if (manifest.standard_version === "1.1" && manifest.permissions.some(p => ["network.https","network.icmp"].includes(p)) &&
       (action === "enable" || (action === "update" && info.entry.enabled)) &&
       !window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n${manifest.metadata.description}\n\n权限　${pluginPermissionText(manifest)}\n运行时会从此节点向外部服务发起请求。`)) return;
@@ -488,6 +501,7 @@ async function changePlugin(id, pluginId, action) {
   const timeout = setTimeout(() => controller.abort(), download ? 65000 : 15000);
   try {
     const body = action === "uninstall" ? {action, confirm:true} : {action};
+    if (speedTest && action === "update") body.approved_permissions = ["network.bulk"];
     let job = await api(path, {method:"POST",body:JSON.stringify(body),signal});
     const request = job.request_id;
     if (!request || job.action !== action) throw new Error("invalid_report");

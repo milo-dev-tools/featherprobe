@@ -30,36 +30,92 @@ const pluginStatusLabels = {
 
 // Used by both the private runner and redacted snapshots. Never recover
 // hidden notes or assume an unavailable metric measured zero.
-function benchmarkDisplay(plugin,rows,hidden = []) {
-  if (plugin.id !== "nodepulse-benchmark" || plugin.version !== "0.1.0" || hidden.some(k => k !== "note")) return;
-  const labels = {
+function benchmarkDisplay(plugin,rows,hidden = [],items) {
+  const legacy = plugin.version === "0.1.0";
+  if (plugin.id !== "nodepulse-benchmark" || (!legacy && plugin.version !== "0.2.0") || hidden.some(k => k !== "note")) return;
+  const hardware = {
     total_score:["综合分","分","gauge"], cpu_score:["CPU 单核","分","cpu"], cpu_ops:["CPU 运算","ops/s"],
     memory_mib_s:["内存带宽","MiB/s","activity"], disk_write_mib_s:["磁盘写入","MiB/s","hard-drive"],
     disk_read_mib_s:["磁盘读取","MiB/s"], cores:["逻辑核心","核"], mem_total_mib:["总内存","MiB"],
-    disk_file_mib:["临时文件","MiB"], network:["网络测速",""],
+    disk_file_mib:["临时文件","MiB"],
   };
-  const byKind = new Map(rows.map(r => [r.kind,r]));
-  if (rows.length !== Object.keys(labels).length || byKind.size !== rows.length ||
-      rows.some(r => r.rank !== 0 || !Object.hasOwn(labels,r.kind))) return;
-  const cards = [];
-  for (const [kind,[title,unit,icon]] of Object.entries(labels)) {
-    if (!icon) continue;
+  const network = {
+    download_mbps:["下载速度","Mbps","download"], upload_mbps:["上传速度","Mbps","arrow-up-from-line"],
+    download_peak_mbps:["下载峰值","Mbps"], upload_peak_mbps:["上传峰值","Mbps"],
+    latency_ms:["延迟","ms","clock-3"], jitter_ms:["抖动","ms","activity"],
+    download_bytes:["实际下载",""], upload_bytes:["实际上传",""], ip_version:["测速协议",""],
+  };
+  const labels = {...hardware,...(legacy ? {network:["网络测速",""]} : network)};
+  const fixed = rows.filter(r => r.rank === 0);
+  const byKind = new Map(fixed.map(r => [r.kind,r]));
+  if (fixed.length !== Object.keys(labels).length || byKind.size !== fixed.length ||
+      fixed.some(r => !Object.hasOwn(labels,r.kind))) return;
+  const samples = [];
+  if (!legacy) {
+    for (const [kind,caption] of [["download_sample","下载分段速度（Mbps）"],["upload_sample","上传分段速度（Mbps）"]]) {
+      const data = rows.filter(r => r.kind === kind);
+      if (data.length > 5 || data.some((r,i) => r.rank !== i+1 || !Number.isFinite(r.value))) return;
+      if (data.length) samples.push({data,caption});
+    }
+  }
+  if (fixed.length + samples.reduce((size,s) => size + s.data.length,0) !== rows.length) return;
+
+  // Snapshots deliberately omit run parameters and may suppress all notes.
+  // Only infer a measurement from a visible row, including a zero byte count.
+  const group = kind => Object.hasOwn(network,kind) ? "network" :
+    kind.startsWith("cpu_") ? "cpu" : kind.startsWith("memory_") ? "memory" :
+    kind.startsWith("disk_") ? "disk" : null;
+  const selected = new Set(Array.isArray(items) ? items : fixed.filter(r =>
+    r.value != null || (!hidden.includes("note") && r.note && r.note !== "not_selected")
+  ).map(r => group(r.kind)).filter(Boolean));
+  const measuredNetwork = !legacy && selected.has("network");
+  const measuredHardware = !measuredNetwork || ["cpu","memory","disk"].some(k => selected.has(k));
+  const details = legacy ? fixed : fixed.filter(r => {
+    const key = group(r.kind);
+    return key === "network" ? measuredNetwork : key ? selected.has(key) : measuredHardware;
+  });
+  const highlights = measuredNetwork ? ["download_mbps","upload_mbps","latency_ms",measuredHardware ? "total_score" : "jitter_ms"] :
+    ["total_score","cpu_score","memory_mib_s","disk_write_mib_s"];
+  const megaBytesPerSec = mbps => Number((mbps / 8).toFixed(3))+" MB/s";
+  const cards = highlights.filter(kind => details.includes(byKind.get(kind))).map(kind => {
+    const [title,unit,icon] = labels[kind];
     const row = byKind.get(kind);
     const name = row.status === "partial" ? title+"（部分）" : title;
-    cards.push({name,value:row.value ?? "—",unit:row.value == null ? "" : unit,icon});
-  }
-  const notes = {not_selected:"未选择",alloc_failed:"内存分配失败",unavailable:"无法测量",timeout:"超时",
+    const suffix = unit === "Mbps" && row.value != null ? unit+" · "+megaBytesPerSec(row.value) : unit;
+    return {name,value:row.value ?? "—",unit:row.value == null ? "" : suffix,icon};
+  });
+  const notes = {not_selected:"未选择",alloc_failed:"内存分配失败",unavailable:"无法测量",timeout:"测量超时，请稍后重试",
     insufficient_space:"可用空间不足",space_unknown:"无法确定可用空间",invalid_scratch:"临时文件无效",
     create_failed:"临时文件创建失败",cleanup_failed:"临时文件清理失败",write_failed:"写入失败",
-    sync_failed:"落盘失败",read_failed:"读取失败",verify_failed:"读取校验失败"};
+    sync_failed:"落盘失败",read_failed:"读取失败",verify_failed:"读取校验失败",
+    invalid_params:"测速参数无效，请检查流量上限和协议",dns_failed:"无法解析测速域名，请检查节点 DNS",
+    no_public_address:"所选协议没有可用的公网地址，请尝试自动选择",tls_error:"HTTPS 握手失败，请检查节点时间和证书",
+    connection_failed:"无法连接测速服务，请检查节点网络和出站 HTTPS",http_error:"测速服务返回错误，请稍后重试",
+    rate_limited:"测速服务限流，请稍后重试",redirect:"测速服务发生重定向，已停止请求",
+    invalid_response:"测速响应无效，请稍后重试",body_length:"收到的数据量与预期不符",stream_failed:"传输中断，请检查节点网络"};
+  const bytes = n => n < 1024 ? n+" B" : n < 1048576 ? +(n/1024).toFixed(2)+" KiB" : +(n/1048576).toFixed(2)+" MiB";
   const text = (r,k) => {
     if (k === "kind") return labels[r.kind][0];
-    if (k === "value" && r.value != null) return [r.value,labels[r.kind][1]].filter(Boolean).join(" ");
+    if (k === "value" && r.value != null) {
+      if (r.kind === "ip_version") return "IPv"+r.value;
+      if (r.kind.endsWith("_bytes")) return bytes(r.value);
+      if (r.kind.endsWith("_mbps")) return r.value+" Mbps · "+megaBytesPerSec(r.value);
+      return [r.value,labels[r.kind][1]].filter(Boolean).join(" ");
+    }
     if (k === "note" && !hidden.includes(k) && Object.hasOwn(notes,r.note)) return notes[r.note];
   };
   const skipped = r => r.status === "unavailable" && (r.kind === "network" || (!hidden.includes("note") && r.note === "not_selected"));
-  const caveat = "分数受 CPU 配额与当前负载影响。磁盘项只反映临时目录的读写速度，可能受内存文件系统或页缓存影响。";
-  return {cards,text,skipped,caveat};
+  const caveats = [];
+  if (measuredNetwork) {
+    const down = byKind.get("download_bytes").value, up = byKind.get("upload_bytes").value;
+    const total = down != null && up != null ? "上下行实际传输 "+bytes(down+up)+"，不含协议开销。" : "";
+    caveats.push("单连接测速至 speed.cloudflare.com（自动就近）。"+total+"结果仅代表节点到 Cloudflare 的线路，不计入硬件综合分。");
+    if (!samples.length && byKind.get("download_mbps").value == null && byKind.get("upload_mbps").value == null)
+      caveats.push("本次未取得有效速度数据。");
+  }
+  if (legacy || measuredHardware) caveats.push("分数受 CPU 配额与当前负载影响。");
+  if (legacy || selected.has("disk")) caveats.push("磁盘项只反映临时目录的读写速度，可能受内存文件系统或页缓存影响。");
+  return {cards,text,skipped,caveat:caveats.join(""),samples,details};
 }
 
 // v1.1 views come from the catalog only. Rows supply plain values, never markup,
@@ -98,7 +154,7 @@ function pluginReportViews(plugin, run) {
   if (plugin.id === "nodepulse-load" && plugin.version === "0.2.0") return diagnosticReport(rows,run.params);
   if (plugin.id === "nodepulse-backtrace") return returnPathReport(rows,run.params,fail);
   if (!rows.length) return '<div class="pr-empty">检测完成，没有符合条件的记录。</div>';
-  const benchmark = benchmarkDisplay(plugin,rows);
+  const benchmark = benchmarkDisplay(plugin,rows,[],run.params?.items);
 
   const unit = key => pluginUnits[fields[key].unit] || "";
   const title = key => fields[key].label + (unit(key) ? "（" + unit(key) + "）" : "");
@@ -133,14 +189,13 @@ function pluginReportViews(plugin, run) {
     const badges = columns.map(key => views.find(v => v.type === "status" && v.field === key));
     return `<div class="pr-scroll"><table class="pr-table" style="--columns:${columns.length}">
       <thead><tr>${headings.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead>
-      <tbody>${rows.map(row => `<tr>${columns.map((key,i) =>
+      <tbody>${(benchmark?.details || rows).map(row => `<tr>${columns.map((key,i) =>
         `<td data-field="${headings[i]}">${badges[i] ? status(row,badges[i]) : esc(benchmark?.text(row,key) ?? cell(key,row[key]))}</td>`).join("")}</tr>`).join("")}</tbody>
     </table></div>`;
   };
 
-  function chart({x,y,style}) {
-    const values = rows.map(row => row[y]).filter(value => value !== null);
-    const caption = title(y) + " · " + title(x);
+  function chart({x,y,style,data=rows,caption=title(y) + " · " + title(x)}) {
+    const values = data.map(row => row[y]).filter(value => value !== null);
     if (!values.length) return `<figure class="pr-chart"><figcaption>${esc(caption)}</figcaption>暂无数据</figure>`;
     if (!values.every(Number.isFinite)) fail();
     // Zero is an explicit baseline, including for negative and all-zero data.
@@ -148,7 +203,7 @@ function pluginReportViews(plugin, run) {
     const height = value => (value-low) / span * 100;
     const zero = height(0), line = style === "line";
     let path = "", connect = false;
-    const lanes = rows.map((row,i) => {
+    const lanes = data.map((row,i) => {
       const value = row[y], key = measured(row,x), text = measured(row,y);
       let mark = "";
       if (value !== null) {
@@ -164,13 +219,15 @@ function pluginReportViews(plugin, run) {
       return `<div class="pr-lane" title="${esc(key)} · ${esc(text)}">
         <span>${esc(key)}</span><b>${esc(text)}</b>${mark}</div>`;
     }).join("");
-    const curve = line ? `<svg aria-hidden="true" viewBox="0 0 ${rows.length} 100" preserveAspectRatio="none">
+    const curve = line ? `<svg aria-hidden="true" viewBox="0 0 ${data.length} 100" preserveAspectRatio="none">
       <path d="${path}" vector-effect="non-scaling-stroke"/></svg>` : "";
     return `<figure class="pr-chart"><figcaption>${esc(caption)}</figcaption>
-      <div class="pr-scroll"><div class="pr-plot" style="--zero:${zero}%;--points:${rows.length}">
+      <div class="pr-scroll"><div class="pr-plot" style="--zero:${zero}%;--points:${data.length}">
         ${curve}${lanes}</div></div></figure>`;
   }
-  return summariesHtml + views.filter(v => v.type === "chart").map(chart).join("") +
+  const traces = benchmark?.samples.map(s => chart({...s,x:"rank",y:"value",style:"line"})).join("") || "";
+  return summariesHtml + (traces && `<div class="pr-benchmark-traces">${traces}</div>`) +
+    views.filter(v => v.type === "chart").map(chart).join("") +
     views.filter(v => v.type === "table").map(table).join("");
 }
 

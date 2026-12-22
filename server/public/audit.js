@@ -74,7 +74,7 @@ window.auditUI = (() => {
     from:"变更前", to:"变更后", seconds:"上报间隔", source:"配置来源",
     notifications:"消息通知", schedule:"定时运行", interval_min:"间隔（分钟）",
     plugin:"插件", version:"版本", from_version:"原版本", duration_ms:"持续时间",
-    items:"测评项目", disk_mib:"临时文件大小",
+    items:"测评项目", disk_mib:"临时文件大小", network_mib:"上下行总上限", ip:"测速协议",
     share_hours:"分享有效期", include_text:"公开额外文本", reviewed:"字段审核",
     group:"服务器分组", threshold:"告警阈值", cooldown_min:"通知冷却",
     tg_enabled:"Telegram 通知", webhook_enabled:"Webhook 通知",
@@ -117,7 +117,9 @@ window.auditUI = (() => {
     if (key === "grant_hours" || key === "share_hours") return value + " 小时";
     if (key === "grant_expires_at") return time(value,true);
     if (key === "duration_ms") return duration(value);
-    if (key === "items") return String(value).split(",").map(k => label({cpu:"CPU",memory:"内存",disk:"磁盘"},k)).join("、");
+    if (key === "items") return String(value).split(",").map(k => label({cpu:"CPU",memory:"内存",disk:"磁盘",network:"网络测速"},k)).join("、");
+    if (key === "network_mib") return value ? value + " MiB" : "不测速";
+    if (key === "ip") return label({auto:"自动",4:"IPv4",6:"IPv6"},value);
     if (key === "disk_mib") return value ? value + " MiB" : "不写盘";
     if (key === "source") return label({local:"本机",node:"单台设置",global:"全局设置",default:"全局设置",manual:"手动",automatic:"自动"},value);
     if (key === "channel") return label({telegram:"Telegram",webhook:"Webhook"},value);

@@ -1,6 +1,7 @@
 {
   "cost": {
     "cpu_threads": 1,
+    "network_bytes": 524288000,
     "temporary_bytes": 268435456
   },
   "manifest": {
@@ -23,11 +24,21 @@
         "minimum": 16,
         "type": "integer"
       },
+      "ip": {
+        "choices": [
+          "auto",
+          "4",
+          "6"
+        ],
+        "default": "auto",
+        "type": "enum"
+      },
       "items": {
         "choices": [
           "cpu",
           "memory",
-          "disk"
+          "disk",
+          "network"
         ],
         "default": [
           "cpu",
@@ -35,6 +46,12 @@
           "disk"
         ],
         "type": "enum_list"
+      },
+      "network_mib": {
+        "default": 10,
+        "maximum": 500,
+        "minimum": 10,
+        "type": "integer"
       },
       "seconds": {
         "default": 2,
@@ -46,16 +63,17 @@
     "permissions": [
       "cpu.benchmark",
       "disk.temporary",
-      "system.read"
+      "system.read",
+      "network.bulk"
     ],
     "schema_version": 1,
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "metadata": {
     "author": "FeatherProbe",
-    "description": "测量单核 CPU、内存带宽和磁盘顺序读写，汇总综合分。每次运行前需确认。CPU 和内存测试会占用单核，磁盘项写入并读回 16–256 MiB 临时数据，不使用网络。",
+    "description": "可单测网络，也可与 CPU、内存、磁盘一起测。默认不联网。选择网络时向 Cloudflare 测速，上传和下载合计 10–500 MiB，协议开销另计。磁盘项写入并读回 16–256 MiB 临时数据。每次运行需确认。",
     "icon": "gauge",
-    "min_agent_version": "0.10.0"
+    "min_agent_version": "0.12.0"
   },
   "report": {
     "fields": {
@@ -70,7 +88,17 @@
           "cores",
           "mem_total_mib",
           "disk_file_mib",
-          "network"
+          "download_mbps",
+          "upload_mbps",
+          "download_peak_mbps",
+          "upload_peak_mbps",
+          "latency_ms",
+          "jitter_ms",
+          "download_bytes",
+          "upload_bytes",
+          "ip_version",
+          "download_sample",
+          "upload_sample"
         ],
         "label": "指标",
         "type": "enum"
@@ -82,8 +110,8 @@
         "type": "string"
       },
       "rank": {
-        "label": "排名",
-        "maximum": 0,
+        "label": "样本序号",
+        "maximum": 5,
         "minimum": 0,
         "type": "integer"
       },
@@ -104,8 +132,8 @@
         "type": "number"
       }
     },
-    "max_rows": 10,
-    "min_rows": 10,
+    "max_rows": 28,
+    "min_rows": 18,
     "row_key": [
       "kind",
       "rank"

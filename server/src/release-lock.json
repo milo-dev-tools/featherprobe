@@ -1,32 +1,32 @@
 {
   "repository": "milo-dev-tools/featherprobe",
   "agent": {
-    "version": "0.11.0",
-    "installer_sha256": "e50e9b5878c55d8a9d0a84c6ebbc9df38a595322445a908ce7dfcc7afe1369e0"
+    "version": "0.12.0",
+    "installer_sha256": "b0601760d9a3a32d90da6e4c2af14fc5f83f5ded8e441339e71320c6a7a8bbcb"
   },
   "files": {
     "/agent/nodepulse-agent-x86_64": {
-      "tag": "nodepulse-agent-v0.11.0",
+      "tag": "nodepulse-agent-v0.12.0",
       "name": "nodepulse-agent-x86_64",
-      "sha256": "89e761e592660acba923db529ea4b8eab77ccc342193a82137f8ab97b93ca8ba",
-      "bytes": 2284480
+      "sha256": "661f3a533de623ec6795f1afdfd872574c676002297930c558928b4e75fac240",
+      "bytes": 2289088
     },
     "/agent/nodepulse-agent-x86_64.sha256": {
-      "tag": "nodepulse-agent-v0.11.0",
+      "tag": "nodepulse-agent-v0.12.0",
       "name": "nodepulse-agent-x86_64.sha256",
-      "sha256": "41acfe225ecb6b12485f57b4fe6174c184542a0986777d00cecb62fd04499fe2",
+      "sha256": "063ac5905bb5d516f184e09ca2867516894452bfca0c72fe2cd339f258816f75",
       "bytes": 89
     },
     "/agent/nodepulse-agent-aarch64": {
-      "tag": "nodepulse-agent-v0.11.0",
+      "tag": "nodepulse-agent-v0.12.0",
       "name": "nodepulse-agent-aarch64",
-      "sha256": "e969bfd192f75f1b908bec84d5cf3ddf3404b8e4a319e8dff4b3dbeed14dab00",
-      "bytes": 1938152
+      "sha256": "3aa8af32f5899a0ebfc6e25015876d5d8b7166a7aaa64ac90d21392c4b5063a0",
+      "bytes": 1941856
     },
     "/agent/nodepulse-agent-aarch64.sha256": {
-      "tag": "nodepulse-agent-v0.11.0",
+      "tag": "nodepulse-agent-v0.12.0",
       "name": "nodepulse-agent-aarch64.sha256",
-      "sha256": "2d3edb38c024db92dede08c7941f840865498fc4749baf264313852a55a84569",
+      "sha256": "eb3b1eb682f3bb47e4ae667ebcf83f8f69ae17db30476180da67164c530c4e59",
       "bytes": 90
     },
     "/plugins/media/nodepulse-media-linux-x86_64": {
@@ -65,29 +65,29 @@
       "sha256": "026111d6974ac2f267ab652fad605f9f613f10d2f02a80a6578659af662f4d9f",
       "bytes": 2560968
     },
-    "/plugins/benchmark/0.1.0/plugin.json": {
-      "tag": "nodepulse-benchmark-v0.1.0",
+    "/plugins/benchmark/0.2.0/plugin.json": {
+      "tag": "nodepulse-benchmark-v0.2.0",
       "name": "plugin.json",
-      "sha256": "029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be",
-      "bytes": 3405
+      "sha256": "e97c02e4a90a7afcad70fac74923b1c3621f0a6a9b2ff844defd5acc0c4af237",
+      "bytes": 4087
     },
-    "/plugins/benchmark/0.1.0/plugin.json.sig": {
-      "tag": "nodepulse-benchmark-v0.1.0",
+    "/plugins/benchmark/0.2.0/plugin.json.sig": {
+      "tag": "nodepulse-benchmark-v0.2.0",
       "name": "plugin.json.sig",
-      "sha256": "0f38d9d01140693cc77d75573fed4ea7fc06e237d08d165c4fd4be9f38e0e529",
+      "sha256": "0bff2ff86e7109312afd9bede8627ff61f7a7289527c02275fb5693ddc9c0299",
       "bytes": 129
     },
-    "/plugins/benchmark/0.1.0/nodepulse-benchmark-linux-x86_64": {
-      "tag": "nodepulse-benchmark-v0.1.0",
+    "/plugins/benchmark/0.2.0/nodepulse-benchmark-linux-x86_64": {
+      "tag": "nodepulse-benchmark-v0.2.0",
       "name": "nodepulse-benchmark-linux-x86_64",
-      "sha256": "df45bcc3fa156c77aa0965af1b1773b2fa03f06fb83ebac997adb4ed63b598d9",
-      "bytes": 466952
+      "sha256": "9be3e076e3bb991ef35123c21a855a98387c645f3a23aa739a7873f60541487d",
+      "bytes": 1767120
     },
-    "/plugins/benchmark/0.1.0/nodepulse-benchmark-linux-aarch64": {
-      "tag": "nodepulse-benchmark-v0.1.0",
+    "/plugins/benchmark/0.2.0/nodepulse-benchmark-linux-aarch64": {
+      "tag": "nodepulse-benchmark-v0.2.0",
       "name": "nodepulse-benchmark-linux-aarch64",
-      "sha256": "6b7e8556b8a9750e776ae2fc92135adbd823ef161e1c07decd31db9f33165df6",
-      "bytes": 418560
+      "sha256": "cd6a1d217d4c3545f385534ab2b69833d8c7bd9e29953f979ff946bb41d179fc",
+      "bytes": 1483296
     },
     "/plugins/docker/0.1.0/plugin.json": {
       "tag": "nodepulse-docker-v0.1.0",
@@ -112,6 +112,30 @@
       "name": "nodepulse-docker-linux-aarch64",
       "sha256": "680f99dd17e0ed6e74bf23f08ed32545e075abd52b74575e3adc16b050ca37b5",
       "bytes": 416832
+    },
+    "/plugins/ipquality/0.1.0/plugin.json": {
+      "tag": "nodepulse-ipquality-v0.1.0",
+      "name": "plugin.json",
+      "sha256": "852daeefb0d5b56ff27f37269c350f97b54907497b91c597e0cc5b4d8fae7f9b",
+      "bytes": 3057
+    },
+    "/plugins/ipquality/0.1.0/plugin.json.sig": {
+      "tag": "nodepulse-ipquality-v0.1.0",
+      "name": "plugin.json.sig",
+      "sha256": "3ee7f718e4c39eeaf1e0fd99159f3164f88f0bfbbb56c148c2a6ba226b8c2ceb",
+      "bytes": 129
+    },
+    "/plugins/ipquality/0.1.0/nodepulse-ipquality-linux-x86_64": {
+      "tag": "nodepulse-ipquality-v0.1.0",
+      "name": "nodepulse-ipquality-linux-x86_64",
+      "sha256": "fd9450764208f099c638fc0b534d9ac17d2aaedb7bcbff4b683659b5053f5296",
+      "bytes": 1835384
+    },
+    "/plugins/ipquality/0.1.0/nodepulse-ipquality-linux-aarch64": {
+      "tag": "nodepulse-ipquality-v0.1.0",
+      "name": "nodepulse-ipquality-linux-aarch64",
+      "sha256": "f6ef05a9e627c45d4bff8d8f318c3a8bf73bd445f1085dd7174c61964fd25cb3",
+      "bytes": 1552056
     },
     "/plugins/load/0.2.0/plugin.json": {
       "tag": "nodepulse-load-v0.2.0",
@@ -185,6 +209,30 @@
       "sha256": "095209aba354bd96b3025002046a643cb81476c2f00797f54afbe82e9199df65",
       "bytes": 378856
     },
+    "/plugins/benchmark/0.1.0/plugin.json": {
+      "tag": "nodepulse-benchmark-v0.1.0",
+      "name": "plugin.json",
+      "sha256": "029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be",
+      "bytes": 3405
+    },
+    "/plugins/benchmark/0.1.0/plugin.json.sig": {
+      "tag": "nodepulse-benchmark-v0.1.0",
+      "name": "plugin.json.sig",
+      "sha256": "0f38d9d01140693cc77d75573fed4ea7fc06e237d08d165c4fd4be9f38e0e529",
+      "bytes": 129
+    },
+    "/plugins/benchmark/0.1.0/nodepulse-benchmark-linux-x86_64": {
+      "tag": "nodepulse-benchmark-v0.1.0",
+      "name": "nodepulse-benchmark-linux-x86_64",
+      "sha256": "df45bcc3fa156c77aa0965af1b1773b2fa03f06fb83ebac997adb4ed63b598d9",
+      "bytes": 466952
+    },
+    "/plugins/benchmark/0.1.0/nodepulse-benchmark-linux-aarch64": {
+      "tag": "nodepulse-benchmark-v0.1.0",
+      "name": "nodepulse-benchmark-linux-aarch64",
+      "sha256": "6b7e8556b8a9750e776ae2fc92135adbd823ef161e1c07decd31db9f33165df6",
+      "bytes": 418560
+    },
     "/plugins/security/0.1.0/plugin.json": {
       "tag": "nodepulse-security-v0.1.0",
       "name": "plugin.json",
@@ -208,53 +256,29 @@
       "name": "nodepulse-security-linux-aarch64",
       "sha256": "13ab66192f685aca7ae5564534cf45537b889607e9ca42e7b1198939b5713635",
       "bytes": 452736
-    },
-    "/plugins/ipquality/0.1.0/plugin.json": {
-      "tag": "nodepulse-ipquality-v0.1.0",
-      "name": "plugin.json",
-      "sha256": "852daeefb0d5b56ff27f37269c350f97b54907497b91c597e0cc5b4d8fae7f9b",
-      "bytes": 3057
-    },
-    "/plugins/ipquality/0.1.0/plugin.json.sig": {
-      "tag": "nodepulse-ipquality-v0.1.0",
-      "name": "plugin.json.sig",
-      "sha256": "3ee7f718e4c39eeaf1e0fd99159f3164f88f0bfbbb56c148c2a6ba226b8c2ceb",
-      "bytes": 129
-    },
-    "/plugins/ipquality/0.1.0/nodepulse-ipquality-linux-x86_64": {
-      "tag": "nodepulse-ipquality-v0.1.0",
-      "name": "nodepulse-ipquality-linux-x86_64",
-      "sha256": "fd9450764208f099c638fc0b534d9ac17d2aaedb7bcbff4b683659b5053f5296",
-      "bytes": 1835384
-    },
-    "/plugins/ipquality/0.1.0/nodepulse-ipquality-linux-aarch64": {
-      "tag": "nodepulse-ipquality-v0.1.0",
-      "name": "nodepulse-ipquality-linux-aarch64",
-      "sha256": "f6ef05a9e627c45d4bff8d8f318c3a8bf73bd445f1085dd7174c61964fd25cb3",
-      "bytes": 1552056
     }
   },
   "collectors": {
     "featherprobe-ssh-summary-x86_64": {
-      "tag": "nodepulse-agent-v0.11.0",
+      "tag": "nodepulse-agent-v0.12.0",
       "name": "featherprobe-ssh-summary-x86_64",
       "sha256": "a556632fc0a1d481bc8bbf80654322f3a2bf71b630148ff92bb98c413c831351",
       "bytes": 377960
     },
     "featherprobe-ssh-summary-x86_64.sha256": {
-      "tag": "nodepulse-agent-v0.11.0",
+      "tag": "nodepulse-agent-v0.12.0",
       "name": "featherprobe-ssh-summary-x86_64.sha256",
       "sha256": "4f2060f1e77eef31d152157d508f997654850e40f24b2e19c405d3613cd0b351",
       "bytes": 98
     },
     "featherprobe-ssh-summary-aarch64": {
-      "tag": "nodepulse-agent-v0.11.0",
+      "tag": "nodepulse-agent-v0.12.0",
       "name": "featherprobe-ssh-summary-aarch64",
       "sha256": "9e247569a5f190f3cf742dc0f141ddcf7847dd1ce4564bb0fa9710f81c79a3ae",
       "bytes": 337328
     },
     "featherprobe-ssh-summary-aarch64.sha256": {
-      "tag": "nodepulse-agent-v0.11.0",
+      "tag": "nodepulse-agent-v0.12.0",
       "name": "featherprobe-ssh-summary-aarch64.sha256",
       "sha256": "92ed0157c88ec85bd0fc7a7aa5d3ed7dba37ee0e78abd6b2ecf86134b7487daf",
       "bytes": 99

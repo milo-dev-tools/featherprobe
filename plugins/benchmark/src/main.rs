@@ -1,5 +1,5 @@
 //! Single-threaded hardware benchmark: CPU, memory bandwidth, and a
-//! temporary-file sequential disk test. No network traffic is generated.
+//! temporary-file sequential disk test. Network speed is opt-in.
 //!
 //! For a confirmed disk test the Agent supplies one already-unlinked file
 //! on stdin. Path-based writes are only used by the standalone CLI.
@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(any(target_os = "linux", all(unix, test)))]
 mod quota;
+mod speed;
 
 const ID: &str = env!("CARGO_PKG_NAME");
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -49,6 +50,9 @@ struct Params {
     cpu: bool,
     memory: bool,
     disk: bool,
+    network: bool,
+    network_mib: u64,
+    ip: &'static str,
 }
 
 impl Default for Params {
@@ -59,6 +63,9 @@ impl Default for Params {
             cpu: true,
             memory: true,
             disk: true,
+            network: false,
+            network_mib: 10,
+            ip: "auto",
         }
     }
 }
@@ -77,31 +84,48 @@ fn parse_int(s: &str, min: u64, max: u64) -> Option<u64> {
 
 fn parse_items(s: &str, p: &mut Params) -> Option<()> {
     let (mut cpu, mut memory, mut disk) = (false, false, false);
+    let mut network = false;
     for item in s.split(',') {
         match item {
             "cpu" if !cpu => cpu = true,
             "memory" if !memory => memory = true,
             "disk" if !disk => disk = true,
+            "network" if !network => network = true,
             _ => return None,
         }
     }
-    if !(cpu || memory || disk) {
+    if !(cpu || memory || disk || network) {
         return None;
     }
     p.cpu = cpu;
     p.memory = memory;
     p.disk = disk;
+    p.network = network;
     Some(())
 }
 
 fn parse(args: &[&str]) -> Option<Params> {
     let mut p = Params::default();
     let (mut seen_disk, mut seen_seconds, mut seen_items) = (false, false, false);
+    let (mut seen_network, mut seen_ip) = (false, false);
     for pair in args.chunks(2) {
         match *pair {
             ["--disk-mib", v] if !seen_disk => {
                 seen_disk = true;
                 p.disk_mib = parse_int(v, 16, 256)?;
+            }
+            ["--network-mib", v] if !seen_network => {
+                seen_network = true;
+                p.network_mib = parse_int(v, 10, 500)?;
+            }
+            ["--ip", v] if !seen_ip => {
+                seen_ip = true;
+                p.ip = match v {
+                    "auto" => "auto",
+                    "4" => "4",
+                    "6" => "6",
+                    _ => return None,
+                };
             }
             ["--seconds", v] if !seen_seconds => {
                 seen_seconds = true;
@@ -561,6 +585,49 @@ struct Report {
     results: Vec<Row>,
 }
 
+fn network_rows(results: &mut Vec<Row>, measurement: Option<speed::Measurement>) {
+    let skipped = measurement.is_none().then_some("not_selected");
+    let m = measurement.unwrap_or_default();
+    let down = m.download;
+    let up = m.upload;
+    // Keep completed samples and account for transferred payload even if a
+    // later request fails. Do not substitute zero for a missing speed.
+    for (kind, value, error) in [
+        ("download_mbps", down.mbps, down.error),
+        ("upload_mbps", up.mbps, up.error),
+        ("download_peak_mbps", down.peak_mbps, down.error),
+        ("upload_peak_mbps", up.peak_mbps, up.error),
+        ("latency_ms", m.latency_ms, m.error),
+        ("jitter_ms", m.jitter_ms, m.error),
+        ("download_bytes", Some(down.bytes as f64), down.error),
+        ("upload_bytes", Some(up.bytes as f64), up.error),
+        ("ip_version", m.ip_version.map(f64::from), None),
+    ] {
+        let value = value.filter(|_| skipped.is_none());
+        let error = skipped
+            .or(error)
+            .or_else(|| value.is_none().then_some(m.error.unwrap_or("unavailable")));
+        let status = if value.is_none() {
+            "unavailable"
+        } else if error.is_some() {
+            "partial"
+        } else {
+            "ok"
+        };
+        results.push(row(kind, value, status, error.unwrap_or("")));
+    }
+    for (kind, samples) in [
+        ("download_sample", down.samples),
+        ("upload_sample", up.samples),
+    ] {
+        for (i, value) in samples.into_iter().enumerate() {
+            let mut sample = row(kind, Some(value), "ok", "Mbps");
+            sample.rank = i as u32 + 1;
+            results.push(sample);
+        }
+    }
+}
+
 fn run(params: Params) -> Option<()> {
     let checked_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -603,7 +670,7 @@ fn run(params: Params) -> Option<()> {
     };
 
     let not_selected = "not_selected";
-    let mut results = Vec::with_capacity(10);
+    let mut results = Vec::with_capacity(28);
     results.push(match cpu_points {
         Some(v) => row("cpu_score", Some(v), "ok", format!("单核分，{cpu_limit}")),
         None if !params.cpu => row("cpu_score", None, "unavailable", not_selected),
@@ -647,6 +714,9 @@ fn run(params: Params) -> Option<()> {
                 format!("{weights}。仅反映当前环境，{cpu_limit}{storage}"),
             )
         }
+        None if !params.cpu && !params.memory && !params.disk => {
+            row("total_score", None, "unavailable", not_selected)
+        }
         None => row("total_score", None, "unavailable", "无可用测评项"),
     });
     results.push(match cores {
@@ -665,8 +735,12 @@ fn run(params: Params) -> Option<()> {
         },
         None => row("disk_file_mib", None, "unavailable", not_selected),
     });
-    // Network speed is deliberately not measured: it would consume traffic.
-    results.push(row("network", None, "unavailable", "未测：避免流量消耗"));
+    network_rows(
+        &mut results,
+        params
+            .network
+            .then(|| speed::measure(params.network_mib, params.ip, deadline)),
+    );
 
     let report = Report {
         schema_version: 1,
@@ -692,11 +766,11 @@ fn main() -> ExitCode {
         .collect::<Option<Vec<_>>>();
     match args.as_deref() {
         Some(["--help"]) => {
-            println!("{ID} --json [--disk-mib 16-256] [--seconds 1-5] [--items cpu,memory,disk]");
+            println!("{ID} --json [--disk-mib 16-256] [--seconds 1-5] [--items cpu,memory,disk,network] [--network-mib 10-500] [--ip auto|4|6]");
             println!(
-                "Single-threaded hardware benchmark. Defaults: disk-mib 64, seconds 2, all items."
+                "Single-threaded hardware benchmark. Defaults: disk-mib 64, seconds 2, items cpu,memory,disk."
             );
-            println!("Warning: the disk item writes an anonymous temporary file of disk_mib MiB (default 64, max 256), fsyncs, then reads it back. CPU and memory items each run up to seconds. Network speed is not tested, so no traffic is consumed.");
+            println!("Warning: the disk item writes an anonymous temporary file of disk_mib MiB (default 64, max 256), fsyncs, then reads it back. CPU and memory items each run up to seconds. Only selecting network contacts speed.cloudflare.com (default 10 MiB combined download and upload payload, plus overhead).");
             println!("Agent runs require per-run confirmation and a dedicated scratch file. Standalone disk runs use TMPDIR or /tmp.");
             return ExitCode::SUCCESS;
         }
@@ -704,7 +778,7 @@ fn main() -> ExitCode {
             println!("{ID} {VERSION}");
             return ExitCode::SUCCESS;
         }
-        Some(["--json", rest @ ..]) if rest.len() <= 6 => {
+        Some(["--json", rest @ ..]) if rest.len() <= 10 => {
             if let Some(params) = parse(rest) {
                 if run(params).is_some() {
                     return ExitCode::SUCCESS;
@@ -733,7 +807,8 @@ mod tests {
                 seconds: 5,
                 cpu: true,
                 memory: false,
-                disk: true
+                disk: true,
+                ..Params::default()
             })
         );
         assert_eq!(parse(&["--disk-mib", "16"]).unwrap().disk_mib, 16);
@@ -752,7 +827,13 @@ mod tests {
             vec!["--seconds", "02"],
             vec!["--items", ""],
             vec!["--items", "cpu,cpu"],
-            vec!["--items", "cpu,network"],
+            vec!["--items", "network,network"],
+            vec!["--network-mib", "9"],
+            vec!["--network-mib", "501"],
+            vec!["--network-mib", "010"],
+            vec!["--network-mib", "10", "--network-mib", "500"],
+            vec!["--ip", "ipv4"],
+            vec!["--ip", "auto", "--ip", "4"],
             vec!["--items", "cpu,"],
             vec!["--items", "CPU"],
             vec!["--disk-mib", "64", "--disk-mib", "32"],
@@ -761,6 +842,28 @@ mod tests {
         ] {
             assert_eq!(parse(&args), None, "{args:?}");
         }
+    }
+
+    #[test]
+    fn network_selection_and_partial_report() {
+        let p = parse(&["--items", "network", "--ip", "6", "--network-mib", "500"]).unwrap();
+        assert!(p.network && !(p.cpu || p.memory || p.disk));
+        assert_eq!((p.ip, p.network_mib), ("6", 500));
+        let all = parse(&["--items", "cpu,memory,disk,network"]).unwrap();
+        assert!(all.cpu && all.memory && all.disk && all.network);
+        assert!(!parse(&["--network-mib", "10"]).unwrap().network);
+        let mut m = speed::Measurement::default();
+        m.download.mbps = Some(10.0);
+        m.download.peak_mbps = Some(10.0);
+        m.download.samples = vec![10.0];
+        m.download.error = Some("timeout");
+        m.upload.error = Some("http_error");
+        let mut rows = Vec::new();
+        network_rows(&mut rows, Some(m));
+        assert_eq!((rows[0].status, rows[0].value), ("partial", Some(10.0)));
+        assert_eq!((rows[1].status, rows[1].value), ("unavailable", None));
+        assert_eq!(rows[1].note, "http_error");
+        assert_eq!((rows[9].kind, rows[9].rank), ("download_sample", 1));
     }
 
     #[test]

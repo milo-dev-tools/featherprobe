@@ -449,6 +449,15 @@ impl Descriptor {
         self.manifest()["limits"][key].as_u64().unwrap()
     }
     pub(super) fn allows_update(&self, next: &Descriptor) -> bool {
+        if self.id() != next.id() {
+            return false;
+        }
+        if self.id() == benchmark::ID {
+            // Both versions must have passed benchmark::reviewed. Never relax
+            // the ordinary permission-subset rule for any other transition.
+            return self.version() == benchmark::LEGACY
+                && next.version() == benchmark::WITH_NETWORK;
+        }
         let current = &self.manifest()["permissions"];
         items(&next.manifest()["permissions"], 0, 2, |s| {
             contains(current, s)

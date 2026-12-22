@@ -1,6 +1,7 @@
 import media from "../../plugins/media/manifest.json" with { type: "json" };
+import offlineBenchmark from "../public/plugins/benchmark/0.1.0/plugin.json" with { type: "json" };
 import approved from "./generic-catalog.json" with { type: "json" };
-import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary, benchmark,
+import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary, benchmark, benchmarkNetworkUpgrade, sameStructure,
   readPluginBody, normalizeParameters } from "./plugin-contract.js";
 import { descriptorProof, restoreDescriptor } from "./project-catalog.js";
 import { PluginAutomation } from "./plugin-automation.js";
@@ -112,7 +113,8 @@ export function catalog(entries = registry, listing, previous) {
         {project:{status:listing?.status || "off",entries:listings}}),
     plugins, supported:plugins.filter(m => adapters.has(m)).map(m => m.id),
     permission_profiles:Object.fromEntries(plugins.filter(m => adapters.has(m)).map(m => [m.id,permissionProfile(m)])),
-    ...(previous?.size && {previous:[...previous.values()]}),
+    ...(previous?.size && {previous:[...previous.values()],
+      previous_permission_profiles:Object.fromEntries([...previous].map(([digest,m])=>[digest,permissionProfile(m)]))}),
   });
 }
 
@@ -219,6 +221,33 @@ export const diagnosticMetrics = Object.freeze([
   "cpu_psi","io_psi","mem_psi","running","blocked","visible","truncated",
 ]);
 
+// A benchmark report must describe the authorized selection. In particular,
+// reject unsolicited throughput samples and impossible transfer amounts.
+function validBenchmark(rows, params, kinds) {
+  if (!Array.isArray(params?.items) ||
+      !rows.slice(0,18).every((r,i) => r.rank === 0 && r.kind === kinds[i])) return false;
+  const skipped = r => r.value === null && r.status === "unavailable" && r.note === "not_selected";
+  if (!params.items.includes("network")) return rows.length === 18 && rows.slice(9).every(skipped);
+  if (!integer(params.network_mib,10,500) || (params.items.length === 1 && !skipped(rows[5]))) return false;
+  const max = params.network_mib * 524288;
+  const family = rows[17].value;
+  if (family !== null && (![4,6].includes(family) || (params.ip !== "auto" && String(family) !== params.ip))) return false;
+  let i = 18;
+  for (const [j,kind] of ["download_sample","upload_sample"].entries()) {
+    const bytes = rows[15+j].value;
+    if (!integer(bytes,0,max)) return false;
+    let count = 0, peak = null;
+    while (rows[i]?.kind === kind) {
+      const {rank,value,status} = rows[i++];
+      if (rank !== ++count || value === null || status !== "ok") return false;
+      peak = Math.max(peak ?? 0,value);
+    }
+    if (peak !== rows[11+j].value || (count === 0) !== (rows[9+j].value === null) ||
+        (count > 0 && (!bytes || family === null))) return false;
+  }
+  return i === rows.length;
+}
+
 function validDiagnostics(rows, params) {
   const values = {};
   for (const [i,kind] of diagnosticMetrics.entries()) {
@@ -312,17 +341,24 @@ function registerGeneric(item) {
   adapters.set(item, {
     validateRows: (rows, params) => validGenericRows(item.report, rows, params) &&
       (item.id !== "nodepulse-backtrace" || validReturnPaths(rows, params)) &&
-      (item.id !== "nodepulse-load" || validDiagnostics(rows, params)),
+      (item.id !== "nodepulse-load" || validDiagnostics(rows, params)) &&
+      (item.id !== benchmark.id || item.version !== benchmark.version ||
+        validBenchmark(rows,params,item.report.fields.kind.choices)),
     timeout: () => item.limits.timeout_sec,
     ttl: (_, max) => max,
   });
 }
 for (const item of generic) registerGeneric(item);
+// This bundled release predates dynamic catalog pins. Keep only its exact
+// signed descriptor for existing installs, never as an installation source.
+const legacyBenchmark = genericManifest({...offlineBenchmark,
+  descriptor_sha256:"029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be"});
+registerGeneric(legacyBenchmark);
 
 function safeSuccessor(current, next) {
   return canUpdate(current.version,next.version) &&
     descriptorProof(current)?.author_id === descriptorProof(next)?.author_id &&
-    next.permissions.every(p => current.permissions.includes(p)) &&
+    (next.permissions.every(p => current.permissions.includes(p)) || benchmarkNetworkUpgrade(current,next)) &&
     Object.keys(current.limits).every(k => k === "min_interval_sec"
       ? next.limits[k] >= current.limits[k] : next.limits[k] <= current.limits[k]);
 }
@@ -340,6 +376,8 @@ export class PluginStore {
     this.hub = hub;
     this.registry = new Map(entries);
     this.previous = new Map();
+    if (this.registry.get(benchmark.id)?.version === benchmark.version)
+      this.previous.set(legacyBenchmark.descriptor_sha256,legacyBenchmark);
     this.pinCount = 0;
     this.sql = hub.sql;
     this.confirmations = new BenchmarkConfirmations(hub);
@@ -600,7 +638,11 @@ export class PluginStore {
     const { version, schema_version, descriptor_sha256 } = manifest;
     if (!node) return fail("server_not_found", 404);
     const { record, reject } = this.operation(request, session, node, action, manifest);
-    if (!only(body, ["action","confirm"]) || (installs && body.confirm !== undefined)) return reject("invalid_params");
+    const addsNetwork = action === "update" && id === benchmark.id && version === benchmark.version;
+    if (!only(body, addsNetwork ? ["action","approved_permissions"] : ["action","confirm"]) ||
+        (installs && body.confirm !== undefined)) return reject("invalid_params");
+    if (addsNetwork && !sameStructure(body.approved_permissions,["network.bulk"]))
+      return reject("confirmation_required",403);
     if (action === "uninstall" && body.confirm !== true) return reject("confirmation_required");
     if (body.confirm !== undefined && body.confirm !== true) return reject("invalid_params");
     const listed = listing?.items?.find(p => p.manifest.id === id);
@@ -642,6 +684,12 @@ export class PluginStore {
             return reject("verification_failed", 409);
         }
         // The inventory may change while the download is in flight.
+        if (addsNetwork) {
+          if (item.descriptor_sha256 !== legacyBenchmark.descriptor_sha256 ||
+              item.version !== legacyBenchmark.version || !benchmarkNetworkUpgrade(legacyBenchmark,manifest))
+            return reject("verification_failed", 409);
+          params.approved_permissions = ["network.bulk"];
+        }
         params.from_version = item.version;
         params.enabled = item.enabled;
       }
@@ -666,7 +714,8 @@ export class PluginStore {
     this.hub.ctx.waitUntil(this.hub.wakeBy(deadline));
     try {
       ws.send(JSON.stringify({ type:"plugin_manage", protocol_version:1, request_id:token, plugin:id, version, action,
-        descriptor_sha256, ...(release ? { release } : {}) }));
+        descriptor_sha256, ...(release ? { release } : {}),
+        ...(params.approved_permissions && {approved_permissions:params.approved_permissions}) }));
     } catch {
       this.finish({run_id:token}, "failed", "offline");
       return fail("offline", 409);

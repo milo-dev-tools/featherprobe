@@ -1,12 +1,12 @@
-# 硬件测评 0.1.0
+# 硬件测评 0.2.0
 
-单线程测量 CPU、内存带宽和磁盘顺序读写，汇总为综合分。网络测速会消耗流量，本插件跳过该项，报告的 `network` 行固定为 `unavailable`。
+可只测网络，也可与 CPU、内存和磁盘一起测。默认不联网。勾选网络后，节点向 Cloudflare 测速，上传和下载合计 10–500 MiB，协议开销另计。网络结果不计入硬件综合分。
 
 ## 接入与确认
 
-[GitHub Release](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-benchmark-v0.1.0) 提供两种 Linux 架构的程序、签名描述和校验和。安装与运行要求 Agent 0.10.0 或更高版本，且节点已协商 `plugin_benchmark_v1`。每次运行前请核对节点、插件版本、选项、CPU 占用和磁盘写入量。取消、超时或更改参数都需要重新确认。已安装插件不会自动运行。
+[GitHub Release](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-benchmark-v0.2.0) 提供两种 Linux 架构的程序、签名描述和校验和。安装与运行要求 Agent 0.12.0 或更高版本，且节点已协商 `plugin_benchmark_v1`。每次运行前请核对节点、插件版本、选项、CPU 占用、磁盘写入量和网络流量。取消、超时或更改参数都需要重新确认。已安装插件不会自动运行。
 
-[插件标准](../../docs/plugin-standard.md)第 4.4 节规定了高开销权限。当前执行器只接受官方 `nodepulse-benchmark` 0.1.0 的审核配置，类别为 `benchmark`，权限为 `cpu.benchmark`、`disk.temporary`、`system.read`。最后一项用于读取逻辑核数、内存总量和当前进程可见的 CPU 配额。签名预算为单线程、临时文件最多 268435456 字节。社区提交和其他插件无法借用此配置。
+从 0.1.0 升级时需确认新增的 `network.bulk` 权限。已安装的旧版仍可运行原来的硬件项目。签名描述限定 `benchmark` 分类及 `cpu.benchmark`、`disk.temporary`、`system.read`、`network.bulk` 权限。未选择网络时，Agent 保持进程禁网。只有选中网络并逐次确认后，Agent 才允许本次进程使用 DNS 和 HTTPS。详见[插件标准](../../docs/plugin-standard.md#73-硬件测评逐次确认)。
 
 ## 测什么
 
@@ -15,8 +15,17 @@
 | CPU 单核 | 整数混合循环，使用 `black_box` 防止优化消除 | 可能占满一个逻辑核，计时 `seconds` 秒 |
 | 内存带宽 | 两个 8 MiB 半区来回顺序拷贝，计拷贝 MiB/s | 也会占用 CPU，计时 `seconds` 秒，缓冲 16 MiB |
 | 磁盘顺序读写 | 以 1 MiB 为单位顺序写，执行 `fsync`，读回并校验字节数 | 写入 `disk_mib` MiB，再读回相同容量 |
+| 网络测速 | HTTPS 单连接分段测速，报告下载、上传、峰值、往返延迟和抖动 | 上传和下载各占一半预算 |
 
-`items` 可选 `cpu`、`memory`、`disk`，默认全选。CPU 与内存按顺序逐项执行，`seconds` 为每项计时时长，整数 1–5，默认 2。磁盘项按容量运行，`disk_mib` 为整数 16–256，默认 64。未选项目对应行状态为 `unavailable`，说明为 `not_selected`，数值为空。
+`items` 可选 `cpu`、`memory`、`disk` 和 `network`，默认只选前三项。CPU 与内存按顺序逐项执行，`seconds` 为每项计时时长，整数 1–5，默认 2。磁盘项按容量运行，`disk_mib` 为整数 16–256，默认 64。未选项目对应行状态为 `unavailable`，说明为 `not_selected`，数值为空。
+
+## 网络测速
+
+在服务器的「硬件测评」中选择「只测网络」，或在原有项目上勾选「网络测速」。`ip` 可选 `auto`、`4` 或 `6`。插件仅向 [Cloudflare 测速服务](https://github.com/cloudflare/speedtest) 的固定 HTTPS 端点发送请求，对方可见节点出口 IP。程序按系统解析顺序选择符合条件的公网地址，不跟随重定向。代理返回保留地址、解析失败或证书异常时会显示失败原因。报告不含节点 IP。
+
+- 先用空请求预热，随后最多测量五次 HTTPS 往返耗时。延迟取中位数，抖动取相邻耗时差的绝对值均值。此项不要求 ICMP。
+- `network_mib` 默认为 10，范围为 10–500 的整数。下载和上传各五段，第一段 1 MiB，其余四段均分该方向剩余预算。每段速率按有效负载位数除以请求耗时计算，单位为 Mbps。平均速率按完整样本的总负载和总耗时计算，峰值取最高单段速率。超时或请求失败时保留已完成的样本。
+- 上传字节按交给 HTTP 客户端的测试负载计，下载字节按读取到的测试负载计。实际计费包括协议开销和可能发生的重传。结果反映节点到自动选定的 Cloudflare 边缘的单连接表现。小样本、延迟、服务限速、CPU 配额和其他业务均会影响结果。
 
 ## 临时文件与空间检查
 
@@ -36,7 +45,7 @@
 
 综合分 `total_score = 0.5 × CPU 分 + 0.25 × 内存分 + 0.25 × 磁盘分`。缺项（未选或测评失败、磁盘只有一个方向）时按可用项权重重新归一化计算，状态标为 `partial` 并注明「缺项已按可用项重算」。无任何可用项时综合分为空、状态 `unavailable`。
 
-[样本报告](report.example.json)使用默认参数和模拟数据。CPU 1.2 亿 ops/s（1200 分）、内存 12000 MiB/s（1200 分）、磁盘写 600、读 1400 MiB/s（平均 1000，2000 分），综合分 `0.5×1200 + 0.25×1200 + 0.25×2000 = 1400`。报告固定 10 行，行键为 `kind` 与 `rank`（`rank` 恒为 0），依次为 `cpu_score`、`cpu_ops`、`memory_mib_s`、`disk_write_mib_s`、`disk_read_mib_s`、`total_score`、`cores`、`mem_total_mib`、`disk_file_mib`、`network`。环境行给出逻辑核数、内存总量与临时文件实际大小（MiB，未创建时为空）。单行 JSON 加 LF 不超过 8192 字节。
+[样本报告](report.example.json)使用四项联测的模拟数据。CPU 1.2 亿 ops/s（1200 分）、内存 12000 MiB/s（1200 分）、磁盘写 600、读 1400 MiB/s（平均 1000，2000 分），综合分 `0.5×1200 + 0.25×1200 + 0.25×2000 = 1400`。报告含 18 个固定指标（`rank=0`）和最多 10 条带序号的分段速率。前九项为 `cpu_score`、`cpu_ops`、`memory_mib_s`、`disk_write_mib_s`、`disk_read_mib_s`、`total_score`、`cores`、`mem_total_mib`、`disk_file_mib`。其余九项为双向平均与峰值速率、延迟、抖动、双向字节数和 IP 版本。环境行给出逻辑核数、内存总量与临时文件实际大小（MiB，未创建时为空）。单行 JSON 加 LF 不超过 8192 字节。
 
 ## 资源预算与限频
 
@@ -48,7 +57,7 @@
 | CPU 线程 | 1（`cost.cpu_threads: 1`），CPU、内存两项都选时，合计计时约 `2 × seconds` 秒 |
 | 内存峰值 | 地址空间声明 32 MiB（通用执行器上限 40 MiB），其中拷贝缓冲 16 MiB、磁盘块 1 MiB |
 | 临时文件 | `disk_mib` MiB（默认 64、最大 256，`cost.temporary_bytes: 268435456`），写一遍读一遍，要求至少两倍可用空间 |
-| 网络流量 | 0 字节，不联网、不测速 |
+| 网络流量 | 未勾选为 0，选择时测试负载最高 524288000 字节，协议开销另计 |
 | 限频与缓存 | 面板两次启动最小间隔 600 秒，`cache_ttl_sec: 0` 不缓存、不自动重试 |
 
 stdout 上限 8192 字节、stderr 1024 字节。报告含测评数值、逻辑核数与内存总量，分享前请确认可以公开这些信息。**单次测量受邻居负载、宿主机抢占与缓存状态影响，结果只反映测量时刻，不代表商家承诺或长期性能。**
@@ -64,4 +73,11 @@ python3 -B ../../docs/plugin-v1.1/check.py --draft plugin.draft.json --report re
 cargo run --locked -- --json --disk-mib 16 --seconds 1
 ```
 
-参数错误时退出码为 2 且 stdout 为空。`--help` 含磁盘写入与网络不测的提示，`--version` 输出 `nodepulse-benchmark 0.1.0`，两者离线可用。
+以下命令分别执行单测和联测，**每次会产生最多 10 MiB 测试负载及额外协议流量**。第二条还会写入并读回 16 MiB 临时数据。
+
+```sh
+cargo run --release --locked -- --json --items network --network-mib 10 --ip auto
+cargo run --release --locked -- --json --items cpu,memory,disk,network --disk-mib 16 --seconds 1 --network-mib 10 --ip 4
+```
+
+参数错误时退出码为 2 且 stdout 为空。`--help` 含磁盘写入与网络流量的提示，`--version` 输出 `nodepulse-benchmark 0.2.0`，两者离线可用。

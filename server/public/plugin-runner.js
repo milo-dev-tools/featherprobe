@@ -5,8 +5,10 @@
 const nodePlugins = (() => {
   const panel = () => $("plugin-runner-panel");
   const mediaID = "nodepulse-media";
-  const benchmarkFields = {items:"测评项目",seconds:"CPU、内存单项时长（秒）",disk_mib:"临时文件大小（MiB）"};
-  const benchmarkItems = {cpu:"CPU",memory:"内存",disk:"磁盘"};
+  const benchmarkFields = {items:"测评项目",seconds:"CPU、内存单项时长（秒）",disk_mib:"临时文件大小（MiB）",
+    network_mib:"上下行合计上限（MiB）",ip:"测速协议"};
+  const benchmarkItems = {cpu:"CPU",memory:"内存",disk:"磁盘",network:"网络测速"};
+  const benchmarkIP = {auto:"自动",4:"IPv4",6:"IPv6"};
   const { names, statuses, sources, reasons } = mediaLabels;
   // Optional translations are keyed by field name, never by plugin URL.
   // Unrecognized fields stay visible with their original identifiers.
@@ -74,6 +76,7 @@ const nodePlugins = (() => {
       v.plugin = plugin;
       v.generic = plugin.standard_version === "1.1";
       v.benchmark = benchmarkPlugin(plugin);
+      v.speedTest = v.benchmark && plugin.version === "0.2.0";
       v.path = "/api/servers/" + encodeURIComponent(id) + "/plugin-runs";
       v.query = "?plugin=" + encodeURIComponent(pluginId);
       if (v.runId !== null) return openNotice(v,content);
@@ -155,6 +158,13 @@ const nodePlugins = (() => {
     }
   }
 
+  function previousBenchmark(run) {
+    if (run.plugin !== "nodepulse-benchmark" || run.version !== "0.1.0") return;
+    const previous = previousPlugins.get(run.descriptor_sha256);
+    if (previous?.id === run.plugin && previous.version === run.version &&
+        previous.schema_version === run.schema_version) return previous;
+  }
+
   // Login links refer to a single finished run. Keep this read-only view
   // outside the normal runner, including its latest-result fallback and polls.
   async function openNotice(v,content) {
@@ -186,11 +196,13 @@ const nodePlugins = (() => {
       const run = await api(v.path+"/"+encodeURIComponent(runId)+v.query,{cache:"no-store",redirect:"error"});
       if (view !== v) return;
       const report = run.report;
+      const descriptor = previousBenchmark(run) || plugin;
       if (run.run_id !== runId || run.server_id !== id || !run.finished_at || run.plugin !== v.pluginId ||
-          run.version !== plugin.version || run.schema_version !== plugin.schema_version ||
-          (run.descriptor_sha256 ?? null) !== (plugin.descriptor_sha256 ?? null) ||
+          run.version !== descriptor.version || run.schema_version !== descriptor.schema_version ||
+          (run.descriptor_sha256 ?? null) !== (descriptor.descriptor_sha256 ?? null) ||
           (report && (report.plugin !== run.plugin || report.version !== run.version ||
             report.schema_version !== run.schema_version))) throw Error("run_not_found");
+      if (descriptor !== plugin) content.querySelector(".pr-name p").textContent = node.name+" · "+id+" · v"+descriptor.version;
       $("pr-status").textContent = report ? "" : fmtDateTime(run.finished_at)+" · "+mediaFailure(new Error(run.code));
       if (report) {
         v.historical = true;
@@ -224,18 +236,21 @@ const nodePlugins = (() => {
     const {parameters, limits, cache_ttl_sec} = v.plugin;
     if (v.benchmark) $("pr-cost-error").textContent = "";
     v.protocol = parameters.ip?.type === "enum" && parameters.ip.choices.every(ip => ["both","4","6"].includes(ip));
-    const fields = [], advanced = [];
+    const fields = [], advanced = [], network = [];
     v.order.clear();
     for (const key of Object.keys(v.benchmark ? benchmarkFields : parameters)) {
       const spec = parameters[key];
+      if (v.benchmark && !spec) continue;
       const coverage = v.generic && v.plugin.report.coverage;
       const dimension = coverage && coverage.parameter === key ? v.plugin.report.fields[coverage.field] : null;
       const routes = v.plugin.id === "nodepulse-backtrace" && key === "targets";
       const title = v.benchmark ? benchmarkFields[key] : routes ? "回程目标" : v.plugin.id === "nodepulse-load" && key === "seconds" ? "采样间隔（秒）" : esc(dimension?.label || label(fieldLabels,key));
       const id = "pr-param-" + esc(key);
       const options = routes ? Object.fromEntries(Object.entries(returnDestinations).map(([id,[name]]) => [id,name])) :
-        v.benchmark && key === "items" ? benchmarkItems : Object.hasOwn(optionLabels,key) ? optionLabels[key] : {};
-      const dest = v.media && ["timeout","jobs"].includes(key) ? advanced : fields;
+        v.benchmark && key === "items" ? benchmarkItems : v.benchmark && key === "ip" ? benchmarkIP :
+        Object.hasOwn(optionLabels,key) ? optionLabels[key] : {};
+      const dest = v.benchmark && ["network_mib","ip"].includes(key) ? network :
+        v.media && ["timeout","jobs"].includes(key) ? advanced : fields;
       const mediaIP = v.protocol && key === "ip";
       const services = v.media && key === "services";
       if (spec.type === "integer") {
@@ -246,6 +261,8 @@ const nodePlugins = (() => {
           }).join("")}</select>`
           : `<input id="${id}" type="number" required step="1" min="${esc(spec.minimum)}" max="${esc(spec.maximum)}" value="${esc(spec.default)}">`;
         dest.push(`<label class="pr-scalar">${title}${control}</label>`);
+        if (dest === network) network.push(`<div id="pr-network-presets" role="group" aria-label="常用流量上限">
+          ${[10,50,100,500].map(mib => `<button type="button" data-mib="${mib}">${mib} MiB</button>`).join("")}</div>`);
       } else if (spec.type === "enum" && mediaIP) {
         dest.push(`<fieldset><legend>${title}</legend><div class="pr-proto">${spec.choices.map(ip =>
           `<label><input type="radio" name="pr-ip" value="${esc(ip)}" ${ip === spec.default ? "checked" : ""}>
@@ -258,7 +275,8 @@ const nodePlugins = (() => {
         dest.push(`<fieldset id="${id}" class="pr-list">
           <legend>${title} <small></small></legend>
           <button type="button" class="pr-all"></button>
-          <div class="pr-choices${v.benchmark || dimension && spec.choices.length === 3 && spec.choices.every(c => c.length <= 2) ? " pr-trio" : ""}">${spec.choices.map(value =>
+          ${v.speedTest ? '<button type="button" id="pr-network-only" class="pr-all">只测网络</button>' : ""}
+          <div class="pr-choices${(v.benchmark || dimension && spec.choices.every(c => c.length <= 2)) && spec.choices.length === 3 ? " pr-trio" : ""}">${spec.choices.map(value =>
             `<label title="${esc(routes ? returnDestinations[value].join(" · ") : services ? label(names,value) : value)}">
               ${services ? pluginServiceLogo(value) : ""}
               <span>${services ? serviceLabel(value) : esc(label(options,value))}${dimension?.unit ? " " + esc(pluginUnits[dimension.unit]) : ""}</span>
@@ -275,14 +293,33 @@ const nodePlugins = (() => {
     el.innerHTML = `<p class="pr-note pr-access">${pluginAccessBadges(v.plugin)}
         <span>${esc(pluginPermissionText(v.plugin))}${v.generic ? " · " + esc(pluginAuthor(v.plugin)) : ""}</span></p>
       ${fields.join("")}
+      ${v.benchmark ? '<p id="pr-cost-hint"></p>' : ""}
+      ${v.speedTest ? `<p id="pr-network-off" class="pr-note">网络测速默认关闭，可单独勾选或与硬件一起测。</p>
+        <fieldset id="pr-network" hidden>
+          <legend>网络测速 · Cloudflare 自动就近</legend>
+          ${network.join("")}
+          <p>可设 10–500 MiB，下载和上传各占一半。实际计费流量还包含协议开销。speed.cloudflare.com 可见节点出口 IP。</p>
+        </fieldset>` : v.benchmark ? '<p class="pr-note">网络测速需要硬件测评 v0.2.0 和 Agent v0.12.0 或更高版本。</p>' : ""}
       ${parameters.processes && v.plugin.id === "nodepulse-load" ?
         '<p class="pr-note">进程排行会将短名称、PID 和资源用量回传面板。选择「仅系统指标」可跳过进程采集。公开分享不包含排行。</p>' : ""}
-      ${v.benchmark ? '<p id="pr-cost-hint"></p>' : `<details><summary>${icon("sliders-horizontal")}更多设置${icon("chevron-down")}</summary>
+      ${v.benchmark ? "" : `<details><summary>${icon("sliders-horizontal")}更多设置${icon("chevron-down")}</summary>
         <div class="pr-advanced">${advanced.join("")}
           ${cache_ttl_sec ? '<label><input type="checkbox" id="pr-refresh">跳过缓存，重新检测</label>' : ""}
         </div>
         <p>${esc(tips.join(" · "))}</p>
       </details>`}`;
+    if (v.speedTest) {
+      const input = $("pr-param-network_mib");
+      const presets = $("pr-network-presets").querySelectorAll("button");
+      const mark = () => presets.forEach(b => b.setAttribute("aria-pressed",String(+b.dataset.mib === input.valueAsNumber)));
+      for (const b of presets) b.onclick = () => {
+        input.value = b.dataset.mib;
+        mark();
+        el.onchange();
+      };
+      input.oninput = mark;
+      mark();
+    }
     for (const [key,order] of v.order) {
       const group = $("pr-param-" + key);
       const choices = parameters[key].choices;
@@ -292,6 +329,12 @@ const nodePlugins = (() => {
         if (v.benchmark) {
           $("pr-param-seconds").disabled = !order.has("cpu") && !order.has("memory");
           $("pr-param-disk_mib").disabled = !order.has("disk");
+          if (v.speedTest) {
+            $("pr-network-off").hidden = order.has("network");
+            $("pr-network-only").hidden = order.has("network") && order.size === 1;
+            $("pr-network").hidden = $("pr-param-ip").disabled = $("pr-param-network_mib").disabled = !order.has("network");
+          }
+          $("pr-cost-hint").hidden = !order.has("disk") && order.has("network");
           $("pr-cost-hint").textContent = order.has("disk")
             ? "可选 16–256 MiB，至少需预留两倍可用空间。"
             : "未选择磁盘读写，本次不会创建测评临时文件。";
@@ -302,16 +345,17 @@ const nodePlugins = (() => {
         else order.delete(target.value);
         update();
       };
-      group.querySelector("button").onclick = () => {
-        const check = order.size !== choices.length;
+      const select = selected => {
         order.clear();
         for (const c of group.querySelectorAll("input")) {
-          c.checked = check;
-          if (check) order.add(c.value);
+          c.checked = selected.includes(c.value);
+          if (c.checked) order.add(c.value);
         }
         update();
-        controls(v);
+        el.onchange();
       };
+      group.querySelector("button").onclick = () => select(order.size !== choices.length ? choices : []);
+      if (v.speedTest) $("pr-network-only").onclick = () => select(["network"]);
       update();
     }
     el.onchange = () => {
@@ -329,7 +373,7 @@ const nodePlugins = (() => {
       if (spec.type === "enum_list") params[key] = [...v.order.get(key)];
       else if (spec.type === "integer") params[key] = field.disabled ? spec.default : Number(field.value);
       else if (v.protocol && key === "ip") params[key] = panel().querySelector("[name=pr-ip]:checked").value;
-      else params[key] = field.value;
+      else params[key] = field.disabled ? spec.default : field.value;
     }
     return params;
   }
@@ -411,7 +455,7 @@ const nodePlugins = (() => {
     }
     const hint = !node.online ? "重新连接后即可继续检测。" : info.waiting ? "清单到达后将自动刷新。" :
       info.oldOrigin ? pluginOriginHint :
-      info.needsUpgrade && v.benchmark ? benchmarkUpgradeHint :
+      info.needsUpgrade && v.benchmark ? benchmarkUpgradeHint(v.plugin) :
       info.needsUpgrade && v.generic ? `请升级至 Agent v${v.plugin.metadata.min_agent_version} 或更高版本并确认支持通用插件。` :
       info.mismatch ? "节点与商店的插件描述摘要未通过核对，已暂停管理和运行。" :
       symbol === "circle-pause" ? info.managed ? pluginPermissionText(v.plugin) + " · 启动后仍需手动发起检测。" : "此服务器尚未授权插件管理。" :
@@ -583,10 +627,17 @@ const nodePlugins = (() => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),15000);
     const inventory = v.info.time;
-    const sameParams = p => p && Object.keys(p).length === 3 && p.seconds === params.seconds &&
+    const sameParams = p => p && Object.keys(p).length === (v.speedTest ? 5 : 3) && p.seconds === params.seconds &&
+      p.network_mib === params.network_mib && p.ip === params.ip &&
       p.disk_mib === params.disk_mib && JSON.stringify(p.items) === JSON.stringify(params.items);
     const cpu = params.items.includes("cpu"), memory = params.items.includes("memory");
     const disk = params.items.includes("disk") ? params.disk_mib : 0;
+    const network = params.items.includes("network") ? params.network_mib : 0;
+    const risk = [
+      cpu || memory ? "测评可能占满一个 CPU 核心" : "",
+      disk ? (params.items.length === 1 ? "本次只测磁盘读写，会增加磁盘负载" : "增加磁盘负载") : "",
+      network ? "网络测速会占用带宽并消耗流量" : "",
+    ].filter(Boolean).join("，");
     const limits = v.plugin.limits;
     let dialog, timer, confirmation_id, accepted = false;
     v.cancelReview = () => { controller.abort(); dialog?.close(); };
@@ -600,6 +651,7 @@ const nodePlugins = (() => {
       if (review.plugin !== plugin || review.version !== v.plugin.version || review.server_id !== v.id ||
           review.descriptor_sha256 !== v.plugin.descriptor_sha256 || !sameParams(review.params) ||
           review.budget?.cpu_threads !== v.plugin.cost.cpu_threads || review.budget.temporary_bytes !== disk * 1024 ** 2 ||
+          ((v.speedTest || review.budget.network_bytes != null) && review.budget.network_bytes !== network * 1024 ** 2) ||
           !Number.isSafeInteger(review.expires_at) || !Number.isSafeInteger(expires)) throw Error("confirmation_invalid");
       function verify() {
         const node = state.servers.get(v.id);
@@ -620,13 +672,16 @@ const nodePlugins = (() => {
         <header><h2 id="pr-benchmark-title">确认本次硬件测评</h2>
           <span class="np-access" data-pill="warning">高消耗</span></header>
         <div id="pr-benchmark-node" class="term-auth-node"><b>${esc(review.server_name)}</b><span>${esc(v.id)}</span></div>
-        <p id="pr-benchmark-risk">${icon("triangle-alert",17)}<span>${cpu || memory ? "测评可能占满一个 CPU 核心" + (disk ? "并增加磁盘负载" : "") : "本次只测磁盘读写，会增加磁盘负载"}。为减少对线上业务的影响，建议在低峰期运行。</span></p>
+        <p id="pr-benchmark-risk">${icon("triangle-alert",17)}<span>${risk}。建议在低峰期运行。</span></p>
         <dl id="pr-benchmark-budget">
           ${cpu ? `<dt>${icon("cpu")}CPU</dt><dd>单核高负载，最长 <b>${esc(params.seconds)} 秒</b></dd>` : ""}
           ${memory ? `<dt>${icon("activity")}内存</dt><dd>拷贝 16 MiB 缓冲区，最长 <b>${esc(params.seconds)} 秒</b></dd>` : ""}
           <dt>${icon("hard-drive")}磁盘</dt>
           <dd>${disk ? `写入 <b>${esc(disk)} MiB</b> 并读回 <b>${esc(disk)} MiB</b>
             <small>至少需 ${esc(disk * 2)} MiB 可用空间，结束后自动清理临时文件。</small>` : "本次不写盘"}</dd>
+          <dt>${icon("globe")}网络</dt>
+          <dd>${network ? `下载与上传合计最多 <b>${esc(network)} MiB</b>（${esc(benchmarkIP[params.ip])}）
+            <small>下载和上传各 ${esc(network/2)} MiB，仅计算有效载荷。实际计费流量还包含协议开销。Cloudflare 自动就近，speed.cloudflare.com 可见节点出口 IP。</small>` : "本次不测速"}</dd>
           <dt>${icon("clock-3")}上限</dt><dd>总时长 ${esc(limits.timeout_sec)} 秒，内存 ${esc(limits.memory_mib)} MiB</dd>
         </dl>
         <p class="pr-benchmark-note">硬件测评 v${esc(review.version)} · 至少间隔 ${esc(limits.min_interval_sec / 60)} 分钟 · 不缓存</p>
@@ -851,7 +906,10 @@ const nodePlugins = (() => {
       output.insertAdjacentHTML("beforeend",mediaReport(run));
       return;
     }
-    if (!sameDescriptor) {
+    const previous = !sameDescriptor && previousBenchmark(run);
+    if (previous && report.version === previous.version && report.schema_version === previous.schema_version) {
+      output.insertAdjacentHTML("beforeend",pluginReportViews(previous,run));
+    } else if (!sameDescriptor) {
       output.insertAdjacentHTML("beforeend",'<p class="pr-note">这份报告与当前插件描述不一致，仅显示历史原始数据。</p>');
     } else if (v.generic) {
       output.insertAdjacentHTML("beforeend",pluginReportViews(v.plugin,run));

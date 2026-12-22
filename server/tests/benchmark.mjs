@@ -8,13 +8,14 @@ import {once} from "node:events";
 import {setTimeout as delay} from "node:timers/promises";
 import WebSocket from "ws";
 import {startLocalWorker} from "./auth-fixture.mjs";
+import prior from "../public/plugins/benchmark/0.1.0/plugin.json" with {type:"json"};
 import draft from "../../plugins/benchmark/plugin.draft.json" with {type:"json"};
 import report from "../../plugins/benchmark/report.example.json" with {type:"json"};
 import {KEYS,verifiedRelease,displayFields,officialPlugin} from "../src/plugin-release.js";
 import {snapshot} from "./feed-fixture.mjs";
-import {benchmark} from "../src/plugin-contract.js";
+import {benchmark,benchmarkNetworkUpgrade} from "../src/plugin-contract.js";
 import {BenchmarkConfirmations,benchmarkPlan} from "../src/benchmark-confirmations.js";
-import {catalog,inventory} from "../src/plugins.js";
+import {catalog,inventory,validReport} from "../src/plugins.js";
 
 const {publicKey,privateKey} = generateKeyPairSync("ed25519");
 KEYS.generic = Buffer.from(publicKey.export({format:"jwk"}).x,"base64url").toString("hex");
@@ -38,17 +39,18 @@ test("only the reviewed, signed hardware profile is eligible, never a display ov
   const release = await verifiedRelease(signed());
   assert(officialPlugin(plugin));
   assert.equal(release.category,"benchmark");
-  assert.equal(release.min_agent_version,"0.10.0");
+  assert.equal(release.min_agent_version,"0.12.0");
   assert(!(await catalog().json()).plugins.some(p=>p.descriptor_sha256===release.descriptor_sha256));
   assert.throws(()=>displayFields({...release,category:"tools"},release));
   assert.throws(()=>displayFields(release,{...release,id:"nodepulse-other"}));
   await assert.rejects(verifiedRelease({...signed(),community_json:"{}"}));
   for (const edit of [
-    d => d.manifest.id = "nodepulse-other", d => d.manifest.version = "0.2.0",
+    d => d.manifest.id = "nodepulse-other", d => d.manifest.version = "0.3.0",
     d => d.manifest.name = "other", d => d.metadata.author = "@someone",
     d => d.metadata.min_agent_version = "0.9.0", d => d.manifest.category = "system",
     d => d.manifest.permissions.push("network.https"), d => d.manifest.permissions.pop(),
-    d => d.manifest.parameters.items.choices.push("network"),
+    d => d.manifest.parameters.items.default.push("network"),
+    d => d.manifest.parameters.network_mib.maximum++, d => d.manifest.parameters.ip.choices.push("any"),
     d => d.manifest.parameters.seconds.maximum++, d => d.manifest.parameters.disk_mib.default++,
     d => d.manifest.limits.min_interval_sec--, d => d.manifest.limits.memory_mib++,
     d => d.manifest.limits.timeout_sec++, d => d.manifest.cache_ttl_sec++,
@@ -57,6 +59,22 @@ test("only the reviewed, signed hardware profile is eligible, never a display ov
     d => { delete d.cost; d.manifest.category="system"; d.manifest.permissions=["system.read"]; },
   ]) await assert.rejects(verifiedRelease(signed(edit)),String(edit));
   assert.deepEqual(inventory({capabilities:["plugins_v1",capability],plugins:[]}).capabilities,["plugins_v1"]);
+});
+
+test("only authorized payload, family and ordered speed samples enter the report",async () => {
+  const manifest = (await catalog().json()).plugins.find(p=>p.id===plugin);
+  const params = {items:["cpu","memory","disk","network"],network_mib:10,ip:"4"};
+  assert(validReport(report,params,manifest));
+  assert(!validReport(report,{...params,ip:"6"},manifest));
+  assert(!validReport(report,{...params,items:["disk"]},manifest));
+  for (const edit of [
+    rows=>rows[15].value++, rows=>rows[16].value++, rows=>rows[18].rank=3,
+    rows=>rows[11].value++, rows=>rows[0].rank=1, rows=>rows[17].value=5,
+  ]) {
+    const copy = structuredClone(report);
+    edit(copy.results);
+    assert(!validReport(copy,params,manifest));
+  }
 });
 
 test("one-use approvals survive hibernation and fail on expiry, connection, inventory, name, digest or budget changes", t => {
@@ -73,6 +91,12 @@ test("one-use approvals survive hibernation and fail on expiry, connection, inve
   const plan = benchmarkPlan(node,{...draft.manifest,cost:draft.cost,descriptor_sha256:"a".repeat(64)},
     {items:["cpu"],seconds:1,disk_mib:64});
   assert.equal(plan.budget.temporary_bytes,0);
+  assert.equal(plan.budget.network_bytes,0);
+  const offline = benchmarkPlan(node,{...prior.manifest,cost:prior.cost},{items:["cpu"],seconds:1,disk_mib:64});
+  assert(!Object.hasOwn(offline.budget,"network_bytes"));
+  assert(benchmarkNetworkUpgrade(prior.manifest,draft.manifest));
+  for (const patch of [{id:"nodepulse-other"},{version:"0.2.1"},{permissions:[...draft.manifest.permissions,"network.https"]}])
+    assert(!benchmarkNetworkUpgrade(prior.manifest,{...draft.manifest,...patch}));
   const now = Date.now();
   const issue = () => new BenchmarkConfirmations(hub).prepare("alice",att,plan,()=>1,now);
   const fresh = new BenchmarkConfirmations(hub);
@@ -84,7 +108,8 @@ test("one-use approvals survive hibernation and fail on expiry, connection, inve
   for (const change of [
     {att:{...att,connection:"new"}}, {att:{...att,benchmark_generation:"two"}},
     {plan:{...plan,server_name:"renamed"}},{plan:{...plan,descriptor_sha256:"b".repeat(64)}},
-    {plan:{...plan,version:"0.2.0"}}, {plan:{...plan,budget:{...plan.budget,temporary_bytes:1}}},
+    {plan:{...plan,budget:{...plan.budget,network_bytes:1}}},
+    {plan:{...plan,version:"0.3.0"}}, {plan:{...plan,budget:{...plan.budget,temporary_bytes:1}}},
   ]) {
     const c = issue();
     assert.equal(use(c,change).error,"confirmation_invalid");
@@ -177,14 +202,14 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   const manage = "servers/"+a.id+"/plugins/"+plugin+"/manage";
   const prepare = {plugin,confirmation:"prepare"};
   const run = ({params,confirmation_id}) => ({plugin,params,confirmation_id,confirm:true});
-  await connect(a,"0.9.0",caps,[]);
+  await connect(a,"0.11.0",caps,[]);
   assert.equal((await api(manage,{action:"install"},409)).error,"unsupported_version");
-  const legacy = await connect(a,"0.10.0",caps.slice(0,-1),[installed]);
+  const legacy = await connect(a,"0.12.0",caps.slice(0,-1),[installed]);
   legacy.send({type:"plugins_updated",capabilities:caps});
   assert.equal((await api(path,prepare,409)).error,"benchmark_unsupported");
   assert.equal((await api(manage,{action:"install"},409)).error,"benchmark_unsupported");
   assert.equal(frames.length,0);
-  let live = await connect(a,"0.10.0",caps,[]);
+  let live = await connect(a,"0.12.0",caps,[]);
   await api(manage,{action:"install"},202);
   await until(()=>frames.length);
   const job = frames.shift();
@@ -197,7 +222,7 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   await until(()=>frames.length);
   live.send({...frames.shift(),type:"plugin_managed",ok:true,plugins:[installed]});
   await until(async()=> (await live.hello()).plugins[0].enabled);
-  const peer = await connect(b,"0.10.0",caps,[installed]);
+  const peer = await connect(b,"0.12.0",caps,[installed]);
   for (const body of [{plugin},{plugin,refresh:true},{plugin,confirm:true},{plugin,benchmark:{confirmed:true}}])
     assert.equal((await api(path,body,403)).error,"confirmation_required");
   await api(path,{...prepare,params:{disk_mib:257}},400);
@@ -216,17 +241,26 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   await until(async()=>(await live.hello()).plugins[0].enabled);
   await api(path,run(invalidated),409);
   const stale = await api(path,prepare);
-  live = await connect(a,"0.10.1",caps,[installed]);
+  live = await connect(a,"0.12.1",caps,[installed]);
   assert.equal((await api(path,run(stale),409)).error,"confirmation_invalid");
   const revoked = await api(path,prepare,200,other);
   await api("logout",{},200,other);
   await api(path,run(revoked),401,other);
-  const challenge = await api(path,prepare);
+  const basePlan = await api(path,prepare);
+  assert.deepEqual(basePlan.budget,{cpu_threads:1,temporary_bytes:64*1048576,network_bytes:0});
+  assert(!basePlan.params.items.includes("network"));
+  await api(path,{...prepare,params:{items:["network"],network_mib:501}},400);
+  await api(path,{...prepare,params:{items:["network"],ip:"bad"}},400);
+  const speed = await api(path,{...prepare,params:{items:["network"],network_mib:500,ip:"4"}});
+  assert.deepEqual(speed.budget,{cpu_threads:1,temporary_bytes:0,network_bytes:524288000});
+  await api(path,{...run(speed),params:{...speed.params,ip:"6"}},409);
+  await api(path,run(speed),409);
+  const challenge = await api(path,{...prepare,params:{items:["cpu","memory","disk","network"]}});
   assert.equal(challenge.server_id,a.id);
   assert.equal(challenge.server_name,"测评 A");
   assert.equal(challenge.version,version);
   assert.equal(challenge.descriptor_sha256,descriptor_sha256);
-  assert.deepEqual(challenge.budget,{cpu_threads:1,temporary_bytes:64*1048576});
+  assert.deepEqual(challenge.budget,{cpu_threads:1,temporary_bytes:64*1048576,network_bytes:10485760});
   await api(path,run(challenge),409,await api("login",{password}));
   await api(second,run(challenge),409);
   assert.equal(frames.length,0);
@@ -252,9 +286,19 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   assert.equal(frames.shift().benchmark.temporary_bytes,16*1048576);
   peer.send({type:"plugin_error",run_id:runB.run_id,code:"insufficient_space"});
   await until(async()=> (await api(second+"/"+runB.run_id)).code==="insufficient_space");
+  const c = await api("servers",{name:"测评升级"},201);
+  const upgrade = "servers/"+c.id+"/plugins/"+plugin+"/manage";
+  const old = {id:plugin,version:"0.1.0",descriptor_sha256:"029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be",enabled:true,schema_version:1};
+  await connect(c,"0.12.0",caps,[old]);
+  for (const approved_permissions of [undefined,[],["network.bulk","network.https"]])
+    assert.equal((await api(upgrade,{action:"update",approved_permissions},403)).error,"confirmation_required");
+  await api(upgrade,{action:"update",approved_permissions:["network.bulk"]},202);
+  await until(()=>frames.length);
+  assert.deepEqual(frames.shift().approved_permissions,["network.bulk"]);
   const {events} = await api("audit?category=operation&limit=100");
   const approvals = events.filter(e=>e.action==="plugin.benchmark_confirm");
   for (const status of ["cancelled","success","denied"]) assert(approvals.some(e=>e.status===status),status);
+  assert(approvals.some(e=>e.detail.network_mib===500 && e.detail.ip==="4" && e.detail.seconds===0));
   assert(approvals.some(e=>e.detail.disk_mib===0 && e.detail.items==="cpu"));
   assert(events.some(e=>e.action==="plugin.run" && e.detail.reason==="insufficient_space"));
   assert(events.some(e=>e.action==="plugin.run" && e.status==="denied" && e.detail.reason==="confirmation_invalid"));

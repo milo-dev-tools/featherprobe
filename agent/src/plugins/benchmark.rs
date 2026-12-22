@@ -1,6 +1,6 @@
 //! The reviewed high-cost profile is a narrow exception. The Hub consumes
 //! the user's one-time grant; the node independently checks the WSS command,
-//! signed profile, actual disk budget and local cooldown before execution.
+//! signed profile, disk and network budgets and local cooldown before execution.
 use super::{management, Result};
 use serde_json::{json, Value};
 use std::ffi::CStr;
@@ -18,42 +18,71 @@ const SCRATCH: &str = "scratch_unavailable";
 const CLEANUP: &str = "scratch_cleanup_failed";
 const ROOT: &CStr = c"featherprobe-benchmark";
 
+pub(super) const LEGACY: &str = "0.1.0";
+pub(super) const WITH_NETWORK: &str = "0.2.0";
+
 pub(super) fn reviewed(doc: &Value) -> bool {
     let m = &doc["manifest"];
-    let all = ["cpu", "memory", "disk"];
+    let defaults = ["cpu", "memory", "disk"];
+    let mut parameters = json!({
+        "items":{"type":"enum_list","choices":defaults,"default":defaults},
+        "seconds":{"type":"integer","minimum":1,"maximum":5,"default":2},
+        "disk_mib":{"type":"integer","minimum":16,"maximum":256,"default":64}
+    });
+    let mut cost = json!({"cpu_threads":1, "temporary_bytes":268435456});
+    let (min_agent, permissions) = match m["version"].as_str() {
+        Some(LEGACY) => (
+            "0.10.0",
+            json!(["cpu.benchmark", "disk.temporary", "system.read"]),
+        ),
+        Some(WITH_NETWORK) => {
+            parameters["items"]["choices"] = json!(["cpu", "memory", "disk", "network"]);
+            parameters["network_mib"] =
+                json!({"type":"integer","minimum":10,"maximum":500,"default":10});
+            parameters["ip"] = json!({"type":"enum","choices":["auto","4","6"],"default":"auto"});
+            cost["network_bytes"] = json!(524288000);
+            (
+                "0.12.0",
+                json!([
+                    "cpu.benchmark",
+                    "disk.temporary",
+                    "system.read",
+                    "network.bulk"
+                ]),
+            )
+        }
+        _ => return false,
+    };
     m["id"] == ID
         && m["name"] == "硬件测评"
-        && m["version"] == "0.1.0"
         && m["category"] == "benchmark"
         && doc["metadata"]["author"] == "FeatherProbe"
-        && doc["metadata"]["min_agent_version"] == "0.10.0"
+        && doc["metadata"]["min_agent_version"] == min_agent
         && m["cache_ttl_sec"] == 0
-        && m["permissions"] == json!(["cpu.benchmark", "disk.temporary", "system.read"])
-        && doc["cost"] == json!({"cpu_threads":1, "temporary_bytes":268435456})
+        && m["permissions"] == permissions
+        && doc["cost"] == cost
         && m["limits"]
             == json!({"memory_mib":32,"min_interval_sec":COOLDOWN,
             "stderr_bytes":1024,"stdout_bytes":8192,"timeout_sec":60})
-        && m["parameters"]
-            == json!({
-                "items":{"type":"enum_list","choices":all,"default":all},
-                "seconds":{"type":"integer","minimum":1,"maximum":5,"default":2},
-                "disk_mib":{"type":"integer","minimum":16,"maximum":256,"default":64}
-            })
+        && m["parameters"] == parameters
 }
 
-fn confirmation(v: &Value, params: &Value, now: u64) -> Result<u64> {
-    // params was already validated and expanded by Descriptor::arguments.
-    // Require explicit values on the wire so defaults cannot silently change.
+#[derive(Debug, PartialEq)]
+struct Budget {
+    disk_bytes: u64,
+    network_bytes: u64,
+}
+
+fn confirmation(v: &Value, params: &Value, now: u64) -> Result<Budget> {
+    // generic::executable matched the signed version, then Descriptor::arguments
+    // validated and expanded params. Do not accept implicit defaults on the wire.
     let grant = &v["benchmark"];
     let expiry = grant["expires_at"]
         .as_u64()
         .ok_or("confirmation_required")?;
-    let disk = params["items"]
-        .as_array()
-        .ok_or("invalid_params")?
-        .iter()
-        .any(|s| s == "disk");
-    let bytes = if disk {
+    let items = params["items"].as_array().ok_or("invalid_params")?;
+    let selected = |name: &str| items.iter().any(|s| s == name);
+    let disk_bytes = if selected("disk") {
         params["disk_mib"]
             .as_u64()
             .filter(|n| (16..=256).contains(n))
@@ -62,19 +91,36 @@ fn confirmation(v: &Value, params: &Value, now: u64) -> Result<u64> {
     } else {
         0
     };
+    let network_bytes = if selected("network") {
+        params["network_mib"]
+            .as_u64()
+            .filter(|n| (10..=500).contains(n))
+            .ok_or("invalid_params")?
+            << 20
+    } else {
+        0
+    };
+    let fields = match v["version"].as_str() {
+        Some(LEGACY) if network_bytes == 0 => 4,
+        Some(WITH_NETWORK) if grant["network_bytes"] == network_bytes => 5,
+        _ => return Err("confirmation_required"),
+    };
     if !management::valid_uuid(v["run_id"].as_str().unwrap_or(""))
         || v["params"] != *params
-        || !grant.as_object().is_some_and(|o| o.len() == 4)
+        || !grant.as_object().is_some_and(|o| o.len() == fields)
         || grant["confirmed"] != true
         || grant["cpu_threads"] != 1
-        || grant["temporary_bytes"] != bytes
+        || grant["temporary_bytes"] != disk_bytes
     {
         return Err("confirmation_required");
     }
     if expiry <= now || expiry - now > 60 {
         return Err("confirmation_expired");
     }
-    Ok(bytes)
+    Ok(Budget {
+        disk_bytes,
+        network_bytes,
+    })
 }
 
 fn trusted_path(names: &[&CStr]) -> Result<File> {
@@ -252,6 +298,7 @@ fn scratch(parent: &File, bytes: u64) -> Result<File> {
 pub(super) struct Permit {
     pub(super) file: Option<File>,
     pub(super) bytes: u64,
+    pub(super) allow_network: bool,
 }
 
 pub(super) fn prepare(v: &Value, params: &Value) -> Result<Permit> {
@@ -261,7 +308,8 @@ pub(super) fn prepare(v: &Value, params: &Value) -> Result<Permit> {
             .map(|d| d.as_secs())
             .map_err(|_| "confirmation_expired")
     };
-    let bytes = confirmation(v, params, now()?)?;
+    let budget = confirmation(v, params, now()?)?;
+    let bytes = budget.disk_bytes;
     let runtime = trusted_path(&[c"run"])?;
     // Reject replays before accessing disk, then recheck under the lock
     // at commit in case another Agent got there during preparation.
@@ -273,7 +321,11 @@ pub(super) fn prepare(v: &Value, params: &Value) -> Result<Permit> {
     };
     confirmation(v, params, now()?)?;
     cooldown(&runtime, true)?;
-    Ok(Permit { file, bytes })
+    Ok(Permit {
+        file,
+        bytes,
+        allow_network: budget.network_bytes != 0,
+    })
 }
 
 #[cfg(test)]

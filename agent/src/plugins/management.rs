@@ -1,7 +1,6 @@
-//! Management is opt-in on each node. The protocol carries an action and
-//! release identifier only. All possible filesystem targets are fixed here.
+//! Management is opt-in on each node. All possible filesystem targets are fixed here.
 pub(super) mod install;
-use super::{descriptor, verify_media, Guard, Result, ID};
+use super::{benchmark, descriptor, verify_media, Guard, Result, ID};
 use install::Download;
 use serde_json::{json, Value};
 use std::ffi::CStr;
@@ -158,6 +157,13 @@ fn change(
         return Err("unsupported_version");
     }
     let installs = matches!(action, "install" | "update");
+    // This grant is only for installing the reviewed new permission.
+    // Actual traffic always requires a separate, fresh per-run budget.
+    let network_upgrade =
+        action == "update" && plugin == benchmark::ID && v["version"] == benchmark::WITH_NETWORK;
+    if network_upgrade && v["approved_permissions"] != json!(["network.bulk"]) {
+        return Err("confirmation_required");
+    }
     let allowed = [
         "protocol_version",
         "plugin",
@@ -172,6 +178,7 @@ fn change(
             obj.keys().all(|k| {
                 allowed.contains(&k.as_str())
                     || (installs && k == "release")
+                    || (network_upgrade && k == "approved_permissions")
                     || (generic && k == "descriptor_sha256")
             })
         })

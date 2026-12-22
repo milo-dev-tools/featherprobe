@@ -45,6 +45,8 @@ bucket_name = "audit-local-fixture"
     // Snapshot the source and plugin catalog. Local edits must not reset
     // test WebSockets through Wrangler hot reload during TOTP waits.
     cpSync(join(root, "src"), "server/src", { recursive: true });
+    const legacy = "public/plugins/benchmark/0.1.0/plugin.json";
+    cpSync(join(root, legacy), join("server", legacy));
     // Exercise dynamic enrollment without colliding with a production
     // descriptor of the same ID/version. Only adjust this temporary copy.
     if (testPluginPublicKey && omitBundledPlugin) {

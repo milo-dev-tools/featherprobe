@@ -60,7 +60,7 @@ export function allowsSummary(item) {
 // A review covers exactly this execution profile. A signed community
 // descriptor, display override or new version cannot extend the budget.
 export const benchmark = Object.freeze({
-  id:"nodepulse-benchmark", version:"0.1.0", capability:"plugin_benchmark_v1",
+  id:"nodepulse-benchmark", version:"0.2.0", capability:"plugin_benchmark_v1",
 });
 export function sameStructure(a, b) {
   if (a === b) return true;
@@ -69,15 +69,31 @@ export function sameStructure(a, b) {
     Object.keys(a).every(k => Object.hasOwn(b,k) && sameStructure(a[k], b[k]));
 }
 
+const offlinePermissions = ["cpu.benchmark","disk.temporary","system.read"];
+const speedPermissions = [...offlinePermissions,"network.bulk"];
+
+// Only verified official descriptors can reach this transition. Existing
+// permission and limit checks stay in force for every other release.
+export function benchmarkNetworkUpgrade(from, to) {
+  return from.id === benchmark.id && to.id === benchmark.id &&
+    from.version === "0.1.0" && to.version === "0.2.0" &&
+    sameStructure(from.permissions,offlinePermissions) && sameStructure(to.permissions,speedPermissions);
+}
+
 function reviewedBenchmark(item) {
   const all = ["cpu","memory","disk"];
-  return item.version === benchmark.version && item.name === "硬件测评" && item.category === "benchmark" &&
-    item.metadata.author === "FeatherProbe" && item.metadata.min_agent_version === "0.10.0" &&
-    sameStructure(item.permissions,["cpu.benchmark","disk.temporary","system.read"]) &&
-    sameStructure(item.cost,{cpu_threads:1, temporary_bytes:268435456}) && item.cache_ttl_sec === 0 &&
+  const network = item.version === benchmark.version;
+  return (network || item.version === "0.1.0") && item.name === "硬件测评" && item.category === "benchmark" &&
+    item.metadata.author === "FeatherProbe" && item.metadata.min_agent_version === (network ? "0.12.0" : "0.10.0") &&
+    sameStructure(item.permissions,network ? speedPermissions : offlinePermissions) &&
+    sameStructure(item.cost,{cpu_threads:1, temporary_bytes:268435456, ...(network && {network_bytes:524288000})}) && item.cache_ttl_sec === 0 &&
     sameStructure(item.limits,{memory_mib:32, min_interval_sec:600, stderr_bytes:1024, stdout_bytes:8192, timeout_sec:60}) &&
     sameStructure(item.parameters,{
-      items:{type:"enum_list", choices:all, default:all},
+      items:{type:"enum_list", choices:network ? [...all,"network"] : all, default:all},
+      ...(network && {
+        network_mib:{type:"integer", minimum:10, maximum:500, default:10},
+        ip:{type:"enum", choices:["auto","4","6"], default:"auto"},
+      }),
       seconds:{type:"integer", minimum:1, maximum:5, default:2},
       disk_mib:{type:"integer", minimum:16, maximum:256, default:64},
     });

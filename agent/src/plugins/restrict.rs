@@ -93,8 +93,17 @@ impl Filter {
         Self::build(network, false)
     }
 
-    pub(super) fn benchmark() -> Self {
-        Self::build(Network::None, true)
+    pub(super) fn benchmark(allow_network: bool) -> Self {
+        // network.bulk does not grant ordinary socket access by itself.
+        // Only a confirmed, selected network item needs DNS and HTTPS.
+        Self::build(
+            if allow_network {
+                Network::Https
+            } else {
+                Network::None
+            },
+            true,
+        )
     }
 
     fn build(network: Network, benchmark: bool) -> Self {
@@ -266,6 +275,30 @@ mod tests {
             open_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP).unwrap();
             assert_eq!(open_socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP), Err(EPERM));
             assert_eq!(open_socket(AF_INET, SOCK_RAW, IPPROTO_TCP), Err(EPERM));
+        })
+        .join()
+        .unwrap();
+    }
+
+    #[test]
+    fn benchmark_network_retains_single_thread_and_file_restrictions() {
+        std::thread::spawn(|| {
+            assert_eq!(unsafe { prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }, 0);
+            Filter::benchmark(true).apply().unwrap();
+            open_socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_TCP).unwrap();
+            open_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP).unwrap();
+            assert_eq!(open_socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP), Err(EPERM));
+            assert_eq!(open_socket(AF_INET, SOCK_RAW, IPPROTO_TCP), Err(EPERM));
+            assert_eq!(open_socket(AF_UNIX, SOCK_STREAM, 0), Err(EPERM));
+            assert!(std::thread::Builder::new().spawn(|| {}).is_err());
+            assert_eq!(
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open("/dev/null")
+                    .unwrap_err()
+                    .raw_os_error(),
+                Some(EPERM)
+            );
         })
         .join()
         .unwrap();
