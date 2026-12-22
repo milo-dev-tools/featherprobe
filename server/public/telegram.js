@@ -127,17 +127,23 @@ window.telegramUI = (() => {
       });
     } finally {
       clearInterval(timer);
-      view.remove();
+      // Keep only the picture behind the login mask. A late response must
+      // never replace a newer scan or bring back a dismissed login view.
+      if (container === loginRequest && signIn === controller && data.link) {
+        container.replaceChildren(part("qr"));
+      } else view.remove();
     }
   }
 
   const passwordTab = el("login-method-password");
   const telegramTab = el("login-method-telegram");
+  const loginRequest = el("tg-login-request");
+  const refresh = el("tg-login-refresh");
   let signIn;
   function stop() {
     signIn?.abort();
     signIn = null;
-    el("tg-login-request").replaceChildren();
+    loginRequest.replaceChildren();
     show("tg-login-refresh", false);
     message("tg-login-error");
   }
@@ -180,9 +186,11 @@ window.telegramUI = (() => {
   }
 
   async function startScan() {
-    stop();
+    signIn?.abort();
     const controller = signIn = new AbortController();
     const { signal } = controller;
+    refresh.disabled = true;
+    show("tg-login-refresh", true);
     try {
       message("tg-login-error", "正在生成二维码…");
       const data = await request("/api/telegram/start", { purpose:"login" });
@@ -191,13 +199,17 @@ window.telegramUI = (() => {
         return;
       }
       message("tg-login-error");
-      await challenge(el("tg-login-request"), data, controller, "扫码后点击「开始」，核对号码并确认登录。");
+      show("tg-login-refresh", false);
+      await challenge(loginRequest, data, controller, "扫码后点「开始」，核对号码并确认。");
       if (!signal.aborted && !state.loggedIn) showApp();
     } catch (e) {
       if (signIn !== controller) return;
       if (e.message === "telegram_disabled") { login(false); return; }
-      message("tg-login-error", signal.aborted ? "已取消扫码登录" : reason(e));
+      const status = signal.aborted ? "已取消扫码登录" : e.message === "expired" ? "二维码已过期" : reason(e);
+      message("tg-login-error", status);
+      refresh.disabled = false;
       show("tg-login-refresh", true);
+      if (signal.aborted) refresh.focus({ preventScroll:true });
     }
   }
   passwordTab.onclick = () => {
@@ -214,7 +226,7 @@ window.telegramUI = (() => {
     next.click();
     next.focus();
   };
-  el("tg-login-refresh").onclick = startScan;
+  refresh.onclick = startScan;
 
   // Sensitive actions use a private push to the already verified account.
   const dialog = el("tg-approve");

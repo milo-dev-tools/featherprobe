@@ -1902,6 +1902,7 @@ function showLogin(telegramEnabled, expired = false) {
   if (state.view !== "overview") { showView("overview"); setNavActive("overview"); }
   pluginChanges.clear();
   pluginDirectory.clear();
+  previousPlugins.clear();
   pluginListings = null;
   pluginListingStatus = supportedPlugins = undefined;
   catalogRequest = null;

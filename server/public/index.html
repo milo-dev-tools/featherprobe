@@ -56,8 +56,10 @@
     </form>
     <section id="tg-login" class="hidden" role="tabpanel" aria-labelledby="login-method-telegram">
       <div id="tg-login-request"></div>
-      <p id="tg-login-error" class="small muted hidden" role="status"></p>
-      <button type="button" id="tg-login-refresh" class="btn hidden"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-refresh-cw"/></svg>刷新二维码</button>
+      <button type="button" id="tg-login-refresh" class="hidden" aria-label="刷新二维码" title="刷新二维码" aria-describedby="tg-login-error">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-refresh-cw"/></svg>
+      </button>
+      <p id="tg-login-error" class="hidden" role="status"></p>
     </section>
   </div>
 </section>

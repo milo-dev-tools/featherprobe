@@ -9,6 +9,9 @@ export const REPO = "milo-dev-tools/featherprobe";
 // and network requests go directly to the current repository.
 export const LEGACY_REPO = "milo-dev-tools/nodepulse";
 export const MEDIA = "nodepulse-media";
+const official = new Set([MEDIA,"nodepulse-load","nodepulse-trace","nodepulse-backtrace","nodepulse-docker","nodepulse-security"]);
+export const officialPlugin = id => official.has(id);
+export const COMMUNITY = "milo-dev-tools/featherprobe-plugins";
 export const PLATFORMS = ["linux-x86_64","linux-aarch64"];
 export const KEYS = {
   generic:"dc0357c784d2df718fc167317965d78d78bece78577b0ec6a4bdeaff2186092d",
@@ -37,6 +40,30 @@ async function verify(type, message, signature) {
     "raw",hexBytes(KEYS[type]),"Ed25519",false,["verify"]));
   if (!await crypto.subtle.verify("Ed25519",await keyCache.get(type),hexBytes(signature),encoder.encode(message)))
     throw Error("签名不匹配");
+}
+
+// The signed sidecar binds the reviewed PR and its author to one immutable
+// descriptor. Never grant a community badge based on a free-form author string.
+async function provenance(source, plugin, author) {
+  const {community_json:raw,community_signature:signature} = source;
+  if (officialPlugin(plugin.id)) {
+    if (raw != null || signature != null) throw Error("官方插件不能使用社区凭证");
+    return;
+  }
+  if (typeof raw !== "string" || encoder.encode(raw).length > 2048) throw Error("缺少社区审核凭证");
+  await verify("generic","featherprobe-community-v1\n"+raw,signature);
+  const proof = JSON.parse(raw);
+  const hash = x => typeof x === "string" && /^[0-9a-f]{40}$/.test(x);
+  const positive = n => Number.isSafeInteger(n) && n > 0;
+  if (!strictTokens(raw) || Object.keys(proof).length !== 12 ||
+      proof.repo !== COMMUNITY || !positive(proof.number) || !positive(proof.run_id) ||
+      !hash(proof.sha) || !hash(proof.base_sha) || !positive(proof.author_id) ||
+      typeof proof.author !== "string" || !/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(proof.author) ||
+      author !== "@"+proof.author || proof.id !== plugin.id || "nodepulse-"+proof.slug !== plugin.id ||
+      typeof proof.slug !== "string" || proof.version !== plugin.version ||
+      proof.descriptor_sha256 !== plugin.descriptor_sha256 || typeof proof.reviewed_at !== "string" ||
+      new Date(proof.reviewed_at).toISOString() !== proof.reviewed_at) throw Error("社区审核凭证不匹配");
+  Object.assign(plugin,{community_json:raw,community_signature:signature,community:proof});
 }
 
 function defaultsValid(parameters) {
@@ -106,6 +133,7 @@ export async function verifiedRelease(source, tag) {
     min_agent_version:meta.min_agent_version, featured:false, sort_order:100,
     release_url:releasePage(manifest),
     descriptor_json, descriptor_sha256, descriptor_signature, manifest:media ? manifest : null};
+  await provenance(source,plugin,meta.author);
   displayFields(plugin,plugin);
   return plugin;
 }

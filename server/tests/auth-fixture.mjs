@@ -16,8 +16,11 @@ function local(origin) {
   return origin;
 }
 
-export async function startLocalWorker({ password, vars = {}, allowedOrigins = [], mockJson = {}, mockFiles = {}, archive = false }) {
+export async function startLocalWorker({ password, vars = {}, allowedOrigins = [], mockJson = {}, mockFiles = {}, archive = false,
+  testPluginPublicKey }) {
   allowedOrigins.forEach(local);
+  if (testPluginPublicKey !== undefined && !/^[a-f0-9]{64}$/.test(testPluginPublicKey))
+    throw Error("Expected hex test public key");
   const tmp = mkdtempSync(join(tmpdir(), "nodepulse-e2e-"));
   const cwd = process.cwd();
   let worker;
@@ -55,6 +58,8 @@ bucket_name = "audit-local-fixture"
     writeFileSync(".dev.vars", Object.entries(config).map(([k,v]) => k + "='" + v + "'").join("\n"));
     writeFileSync("src/index.js", `
       export { default, Hub } from "../server/src/index.js";
+      // Isolated test issuer, only in this temporary local Worker entry.
+      ${testPluginPublicKey ? 'import {KEYS} from "../server/src/plugin-release.js"; KEYS.generic = '+JSON.stringify(testPluginPublicKey)+';' : ''}
       ${files.map((_,i) => 'import file' + i + ' from "./fixture-' + i + '.bin";').join("\n")}
       const localFetch = globalThis.fetch.bind(globalThis);
       const mockJson = ${JSON.stringify(mockJson)};

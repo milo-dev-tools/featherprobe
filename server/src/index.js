@@ -218,7 +218,7 @@ export class Hub {
     this.archive = new AuditArchive(this);
     this.usage = new CloudflareUsage(this);
     this.project = new PanelProject(ctx, env);
-    this.projectCatalog = new ProjectCatalog(this.project.origin);
+    this.projectCatalog = new ProjectCatalog(this.project.origin,items => this.plugins.accept(items));
     // In-memory latest metrics per server. Lost on hibernation by design:
     // snapshot falls back to the newest SQLite row until the agent's next
     // metrics frame (<=5s after wake) repopulates it.
@@ -358,7 +358,7 @@ export class Hub {
     try { hello = row.hello_json ? JSON.parse(row.hello_json) : null; } catch { hello = null; }
     // A newer deployment can change the catalog without a fresh hello.
     // Re-evaluate availability without changing the original report time.
-    if (hello?.plugins_reported_at) hello.plugins = inventory(hello).plugins;
+    if (hello?.plugins_reported_at) hello.plugins = inventory(hello,this.plugins.registry,true).plugins;
     let net = null;
     try { net = row.net_json ? JSON.parse(row.net_json) : null; } catch { net = null; }
     return {
@@ -425,6 +425,8 @@ export class Hub {
       return this.auth.telegram(request, url, session);
     }
     if (!session) return json({ error: "unauthorized" }, 401);
+    if (path === "/ws/browser" || path === "/api/plugins" || path === "/api/servers" || path.startsWith("/api/servers/"))
+      await this.plugins.ready();
     if (path === "/api/devices" || path === "/api/devices/revoke" || path === "/api/devices/notifications")
       return this.auth.devices(request, url, session);
     if (path === "/api/audit" && method === "GET") return this.audit.list(url);
@@ -444,7 +446,7 @@ export class Hub {
     }
     if (path === "/api/plugins" && method === "GET") {
       const listing = await this.projectCatalog.read(url.searchParams.get("refresh") === "1");
-      return catalog(this.plugins.registry, listing);
+      return catalog(this.plugins.registry, listing, this.plugins.previous);
     }
     const shares = path.match(/^\/api\/servers\/([^/]+)\/plugin-shares(?:\/([^/]+))?$/);
     if (shares) return this.reportShares.manage(request,shares[1],shares[2],session);
@@ -1200,7 +1202,7 @@ export class Hub {
   // -- Hibernation message handlers -------------------------------------------
 
   async webSocketMessage(ws, message) {
-    const att = ws.deserializeAttachment() || {};
+    let att = ws.deserializeAttachment() || {};
     const isBinary = typeof message !== "string";
 
     if (att.role === "agent") {
@@ -1213,10 +1215,12 @@ export class Hub {
         try { ws.send(JSON.stringify({ type: "pong", ts: num(msg.ts) })); } catch { /* ignore */ }
       }
       else if (msg.type === "hello" || msg.type === "plugins_updated" || msg.type === "plugin_managed") {
+        await this.plugins.ready();
         if (this.agentSocket(att.server_id) !== ws) return;
+        att = ws.deserializeAttachment(); // another frame may have refreshed the inventory while restoring
         if (message.length > 73728 || !strictTokens(message)) return;
         const managed = msg.type === "plugin_managed";
-        const info = managed ? this.plugins.managed(att, msg) : inventory(msg);
+        const info = managed ? this.plugins.managed(att, msg) : inventory(msg,this.plugins.registry,true);
         if (!info) return;
         const row = this.serverRow(att.server_id);
         if (!row) return;
@@ -1256,7 +1260,8 @@ export class Hub {
       }
       else if (msg.type === "report_interval") this.acknowledgeReportInterval(ws, att, msg.seconds);
       else if (["plugin_started","plugin_error","plugin_result"].includes(msg.type)) {
-        if (this.agentSocket(att.server_id) === ws) this.plugins.message(att, msg, message);
+        await this.plugins.ready();
+        if (this.agentSocket(att.server_id) === ws) this.plugins.message(ws.deserializeAttachment(), msg, message);
       }
       else if (msg.type === "metrics") this.onAgentMetrics(att.server_id, msg);
       else if (msg.type === "term_closed" && validSessionId(msg.session_id)) {

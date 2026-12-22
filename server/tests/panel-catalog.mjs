@@ -150,3 +150,16 @@ test("unavailable or malformed catalogs permit local fallback only before a veri
   assert.equal((await client.read(true)).items.length,4);
   assert.equal(get.mock.calls.at(-1).arguments[1].headers["if-none-match"],tag(empty));
 });
+
+test("compressed responses preserve the revision even with a weak ETag",async t => {
+  const get = t.mock.method(globalThis,"fetch",async () => reply(sample,"W/"+tag(sample)));
+  const client = new ProjectCatalog(origin);
+  assert.equal((await client.read()).status,"ok");
+  get.mock.mockImplementation(async () => unchanged("W/"+tag(sample)));
+  assert.equal((await client.read(true)).status,"ok");
+  assert.equal(get.mock.calls.at(-1).arguments[1].headers["if-none-match"],tag(sample));
+  get.mock.mockImplementation(async () => reply({...sample,plugins:[]},"W/"+tag(sample)));
+  assert.equal((await client.read(true)).status,"stale");
+  get.mock.mockImplementation(async () => unchanged('W/"wrong"'));
+  assert.equal((await client.read(true)).status,"stale");
+});

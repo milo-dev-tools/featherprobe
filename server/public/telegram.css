@@ -47,10 +47,25 @@
 #login-reveal{position:absolute;top:1px;right:1px;display:grid;place-items:center;width:44px;height:44px;border-radius:9px;border:0;color:var(--dim);background:transparent}
 #login-reveal:hover{color:var(--link)}
 #login-reveal[aria-pressed=false] .eye-line{display:none}
-#tg-login{text-align:center}
-#tg-login-error{margin:20px auto 12px;line-height:1.6;font-size:14px}
-#tg-login-refresh .ui-icon{width:16px;margin-right:8px}
-#tg-login .tg-qr{width:min(188px,100%)}
+#tg-login{--qr-size:min(188px,100%);position:relative;text-align:center;min-height:286px}
+#tg-login .tg-qr,#tg-login-request:empty,#tg-login-refresh{width:var(--qr-size);aspect-ratio:1;margin-inline:auto}
+#tg-login-request>.tg-qr svg{filter:blur(2.5px)}
+#tg-login-refresh{
+  position:absolute;inset:0 0 auto;display:grid;place-items:center;padding:0;
+  background:color-mix(in srgb,var(--surface) 76%,transparent);border:1px solid var(--line);border-radius:12px;
+  color:var(--primary);cursor:pointer
+}
+#tg-login-refresh .ui-icon{
+  width:54px;height:54px;padding:14px;border-radius:50%;background:var(--primary);color:white;
+  box-shadow:0 4px 14px #4433b833;stroke-width:2
+}
+#tg-login-refresh:enabled:hover .ui-icon{background:var(--accent)}
+#tg-login-refresh:disabled{cursor:wait}
+#tg-login-refresh:disabled .ui-icon{animation:tg-refresh 1s linear infinite}
+@keyframes tg-refresh{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#tg-login-refresh:disabled .ui-icon{animation:none}}
+#tg-login-error{margin:0;padding-top:22px;line-height:1.6;font-size:14px;color:var(--sub)}
+#tg-login-refresh:enabled + #tg-login-error::after{content:"点击上方图标刷新二维码";display:block;margin-top:4px;font-size:12px;color:var(--dim)}
 
 /* Settings */
 #settings-modal .settings-card{

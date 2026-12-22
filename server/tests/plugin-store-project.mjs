@@ -79,6 +79,14 @@ test("store shows escaped project copy, respects availability, refreshes and ret
     await page.route(origin+"/api/plugins*", async route => {
       if (route.request().url().endsWith("?refresh=1")) refreshes++;
       const local = await (await route.fetch()).json();
+      if (project.entries?.[0]?.community) {
+        const item = project.entries[0];
+        const example = structuredClone(local.plugins.find(p=>p.id===load.id));
+        Object.assign(example,{id:item.id,version:item.version,descriptor_sha256:item.community.descriptor_sha256});
+        example.metadata.author = "@octocat";
+        local.plugins.push(example);
+        local.supported.push(item.id);
+      }
       await route.fulfill({json:{...local,project}});
     });
     await page.goto(origin);
@@ -115,5 +123,44 @@ test("store shows escaped project copy, respects availability, refreshes and ret
     await page.getByText(/面板内置目录/).waitFor();
     assert.ok(await cards.count() >= 4);
     assert.equal(refreshes,3);
+    assert.equal(await page.locator(".ps-contribute").getAttribute("href"),
+      "https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md");
+    const id = "nodepulse-sample", version = "0.1.0", sha = "a".repeat(40);
+    project = {status:"ok",entries:[{...load,id,version,name:"社区测试",min_agent_version:"0.8.1",
+      community:{id,version,author:"octocat",number:7,sha,reviewed_at:"2026-12-22T00:00:00.000Z",descriptor_sha256:"f".repeat(64)}}]};
+    await page.click("[data-ps=refresh]");
+    await page.getByText("社区认证",{exact:true}).waitFor();
+    await page.click("[data-ps=detail]");
+    await page.click("[data-ps=about]");
+    const links=await page.locator("#ps-dialog a").evaluateAll(els=>els.map(el=>el.href));
+    assert(links.includes("https://github.com/octocat"));
+    assert(links.includes("https://github.com/milo-dev-tools/featherprobe-plugins/tree/"+sha+"/plugins/sample"));
+    assert(links.includes("https://github.com/milo-dev-tools/featherprobe-plugins/pull/7"));
+    for (const width of [320,375,1280]) {
+      await page.setViewportSize({width,height:820});
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth<=innerWidth &&
+        document.getElementById("ps-dialog").scrollWidth<=document.getElementById("ps-dialog").clientWidth));
+    }
     assert.deepEqual(errors,[]);
   });
+
+test("node actions use the installed signed descriptor while the store offers a newer release", async () => {
+  const base = await catalog().json();
+  const next = base.plugins.find(item => item.id === load.id);
+  const old = {...next,version:"0.1.0",descriptor_sha256:"a".repeat(64)};
+  const listener = {addEventListener(){}};
+  const ui = vm.createContext({
+    window:listener,document:{...listener,getElementById:()=>listener},state:{loggedIn:true},
+    api:async()=>({...base,previous:[old],project:{status:"ok",entries:[load]}}),scheduleRender(){},
+  });
+  vm.runInContext(await readFile(new URL("../public/plugins.js",import.meta.url),"utf8"),ui);
+  const node = {online:true,hello:{arch:"x86_64",agent_version:"0.8.1",plugins_reported_at:1,
+    plugins:[{id:old.id,version:old.version,schema_version:1,enabled:true,descriptor_sha256:old.descriptor_sha256}],
+    capabilities:["plugins_v1","plugin_manage_v1","plugin_install_v1","plugin_generic_v1"]}};
+  await ui.pluginCatalog();
+  assert.equal(ui.installedPlugins(node)[0],old);
+  assert(ui.pluginInfo(node,old).ready);
+  assert.equal(ui.pluginInfo(node,next).action,"update");
+  node.hello.plugins[0].descriptor_sha256 = "b".repeat(64);
+  assert(!ui.pluginInfo(node,ui.nodePlugin(node,old.id)).ready);
+});

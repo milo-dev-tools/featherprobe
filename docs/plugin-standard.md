@@ -1,12 +1,14 @@
 # FeatherProbe 插件开发与接入标准 v1.1
 
+**第三方投稿**　在 [featherprobe-plugins](https://github.com/milo-dev-tools/featherprobe-plugins) 使用 `tools/new.py` 创建独立 Rust 插件，按[投稿指南](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)提交源代码、测试、清单草稿和脱敏报告样本。维护者按[社区发布流程](community-plugins.md)审核和签名。本文的内置目录构建与签名命令供维护者使用。
+
 **插件作者从这里开始**　复制 [Rust 模板](plugin-v1.1/template/README.md)，修改[开发草稿](plugin-v1.1/template/plugin.draft.json)和[报告样本](plugin-v1.1/template/report.example.json)，按第 1 节本地校验。商店负责安装与更新。服务器页按节点展示插件图标，提供启停、卸载、运行与报告入口。
 
 **已实现范围**　Agent 0.5.0 起支持通用执行器，可安装[系统性能诊断 0.2.0](../plugins/load/README.md)和 [HTTPS 路由跟踪工具](../plugins/trace/README.md)。0.6.0 起支持非特权 ICMP。当前[回程线路检测 0.2.0](../plugins/backtrace/README.md) 要求 Agent 0.7.0 或更高版本，支持受限节点代测。Agent 0.8.0 起从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 直接下载签名插件，旧节点通过原面板路径获取兼容转发的文件。0.3.0、0.4.0 节点仍可按既有协议安装 [Media](plugin-store.md)。使用现有权限和声明式视图的插件只需发布签名包和目录。
 
 | 环节 | 通用执行器 | 边界 |
 |---|---|---|
-| 接入 | 审核签名，生成目录，发布 GitHub 版本，再部署 Worker | 不支持从任意 URL 动态加载清单 |
+| 接入 | 社区通用插件经审核、重建、签名、官方发布及上架后由面板动态登记 | 不支持从任意 URL 动态加载清单 |
 | 安装 | 按版本标签获取描述、分离签名和本机架构制品 | WSS、节点安装授权、root、安全目录、受信发布公钥 |
 | 运行 | `system` 或 `network` 分类，可声明 `system.read`、`network.https` 或第 4.4 节的独立权限 `network.icmp` | 单程序最多 4 MiB，地址空间最多 40 MiB。拒绝 `benchmark`、高开销权限及 `cost` |
 | 展示 | 三类参数，表格、指标、状态、柱状图或折线图 | 复杂跨字段业务校验仍需专用适配器，Media 保留专用流程 |
@@ -43,7 +45,7 @@ cargo run --offline --quiet --locked --manifest-path "$p/template/Cargo.toml" --
 
 ### 1.2 注册与上架
 
-1. **作者**　在 `plugins/<slug>/` 编写源码、测试与草稿，声明参数、权限、预算、行键和视图。使用第 9 节的发布流程补齐双架构制品和签名。开发样本与正式目录分离。
+1. **作者**　在 `plugins/<slug>/` 编写源码、测试与草稿，声明参数、权限、预算、行键和视图。社区作者提交源码，由维护者补齐双架构制品和签名。开发样本与正式目录分离。
 2. **审核者**　检查代码与声明是否一致，测试可执行文件、资源限制和脱敏。拒绝重复 ID、同版本替换、未知权限和未经审核的外部请求。公钥通过独立渠道预置。
 4. **运行时**　[Hub](../server/src/plugins.js) 对受信任目录应用[通用校验规则](../server/src/plugin-contract.js)，[Agent](../agent/src/plugins.rs) 按本机验证过的描述执行，[面板](../server/public/plugin-report.js) 按目录渲染。需要复杂业务约束时再写专用适配器，例如 Media 的服务与地址族组合。
 5. **上线验收**　登录后检查 `GET /api/plugins`。目录 `plugins` 与可执行子集 `supported` 分开核对，再验证目标节点的架构、连接能力和清单。依次完成安装、启用、运行、停用、卸载，并检查结果和审计记录。未适配条目不得下发。
@@ -284,7 +286,7 @@ plugins/<slug>/
 
 Hub 只使用当前连接的 `hello.arch` 选择 `linux-x86_64` 或 `linux-aarch64`。重连后等待新清单，`plugins_updated` 不能改变下载架构。Hub 在返回给浏览器的非当前版本条目中补充 `update_available`。严格低于商店版本的有效三段版本号得到 `true`，高于商店版本或未知版本得到 `false`，无法解析的版本用空字符串表示。当前版保留原四个字段。
 
-登录后同源提交 `POST /api/servers/{id}/plugins/{plugin_id}/manage`，请求体为 JSON。当前可用 ID 为 `nodepulse-media`、`nodepulse-load`、`nodepulse-trace` 和 `nodepulse-backtrace`。每次只能管理一个节点。浏览器不能指定架构、下载地址、路径、目标版本、摘要、签名或命令。
+登录后同源提交 `POST /api/servers/{id}/plugins/{plugin_id}/manage`，请求体为 JSON。内置 ID 包括 `nodepulse-media`、`nodepulse-load`、`nodepulse-trace` 和 `nodepulse-backtrace`。社区插件以面板验签登记的清单为准。每次只能管理一个节点。浏览器不能指定架构、下载地址、路径、目标版本、摘要、签名或命令。
 
 | 请求体 | 条件及成功状态 | Hub 等待上限 |
 |---|---|---|

@@ -36,6 +36,24 @@ const info = (plugins, extra={}, product=load) => ui.pluginInfo({
   online:true,hello:{arch:"aarch64",agent_version:"0.5.0",capabilities:caps,plugins_reported_at:1,plugins,...extra},
 },product);
 
+test("only Agent 0.8.0 needs the repository migration for new downloads", () => {
+  const previous = {...entry,version:"0.1.0",update_available:true,descriptor_sha256:"a".repeat(64)};
+  for (const p of [load,media,trace,backtrace]) {
+    const blocked = info([],{agent_version:"0.8.0"},p);
+    assert.equal(blocked.oldOrigin,true);
+    assert.equal(blocked.action,null);
+    assert.equal(blocked.label,"需升级 Agent");
+    assert.equal(info([],{agent_version:"0.8.1"},p).action,"install");
+  }
+  assert.equal(info([previous],{agent_version:"0.8.0"}).action,null);
+  for (const agent_version of ["0.7.0","0.8.1","0.10.0"])
+    assert.equal(info([previous],{agent_version}).action,"update");
+  const current = info([entry],{agent_version:"0.8.0"});
+  assert.ok(current.ready && current.managed && !current.needsUpgrade);
+  const disabled = info([{...entry,enabled:false}],{agent_version:"0.8.0"});
+  assert.ok(disabled.current && disabled.managed && !disabled.needsUpgrade);
+});
+
 test("store selection filters the entire fleet and keeps duplicate names distinct by ID", () => {
   const fleet = Array.from({length:142}, (_,i) => ({
     id:"srv_"+String(i).padStart(3,"0"), name:i===77 || i===78 ? "同名节点" : "节点"+i,

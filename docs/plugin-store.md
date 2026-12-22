@@ -37,11 +37,12 @@
 
 要体验节点较多时的操作，在 `server/` 运行 `PREVIEW_NODES=142 npm run preview:plugins`。可指定 6 至 254 台。搜索「边缘网关」可看到两个同名的香港节点，分别属于生产环境和测试环境，ID 为 `srv_demo007` 与 `srv_demo008`。两台的插件状态相互独立。
 
-正式目录包含 Media、系统性能诊断、路由跟踪工具和回程线路检测。IP Info、Network、System 和 Benchmark 的示例清单与数据仅存在于 `tests/plugin-preview.mjs`，不会随 Worker 静态资源发布。
+内置目录包含 Media、系统性能诊断、路由跟踪工具和回程线路检测。IP Info、Network、System 和 Benchmark 的示例清单与数据仅存在于 `tests/plugin-preview.mjs`，不会随 Worker 静态资源发布。
 
-- Hub 从 [注册表](../server/src/plugins.js) 返回 `GET /api/plugins`。其中 `plugins` 是已注册的清单，`supported` 列出具备服务端适配器的 ID。只有清单的条目标为「暂未适配」。节点上报的完整清单按已注册 ID 过滤，不能自行向商店添加插件。
+- Hub 从 [注册表](../server/src/plugins.js) 返回 `GET /api/plugins`。其中 `plugins` 是已注册的清单，`supported` 列出具备服务端适配器的 ID。只有清单的条目标为「暂未适配」。节点上报只提供安装状态。尚未登记的 ID 仅暂存版本和摘要等清单字段，不授予执行权限。
 - 面板用清单生成 `integer`、`enum` 和 `enum_list` 控件。通用插件按声明渲染表格、指标、状态和柱状图或折线图。管理员也可查看转义后的 JSON。Media 另有双栈视图。报告查询可携带 `?plugin=<id>`，省略时默认查询 Media。管理请求、缓存、结果和最近成功记录按节点与插件区分，每台节点仍只允许一个活动任务。
-- 通用插件按[发布流程](plugin-standard.md#通用插件上架命令)审核、签名、生成目录并部署。当前支持本机只读和经审核的 HTTPS、IPv4 ICMP 检测。高开销插件尚未开放。Agent 0.3.0 和 0.4.0 只识别 Media。
+- [社区插件](community-plugins.md)通过源码 PR 审核并由官方签名。点击商店「投稿插件」可查看指南。详情页的绿色「社区认证」标记提供审核来源，蓝色「官方插件」标记对应官方维护的项目。动态上架需要面板配置 `PROJECT_URL` 和节点 Agent ≥ 0.8.1。目录刷新失败时暂停动态安装，已登记的版本仍可按实机状态管理。
+- 内置通用插件按[发布流程](plugin-standard.md#通用插件上架命令)审核、签名、生成目录并部署。当前支持本机只读和经审核的 HTTPS、IPv4 ICMP 检测。高开销插件尚未开放。Agent 0.3.0 和 0.4.0 只识别 Media。
 
 ## 首次设置
 

@@ -148,7 +148,7 @@ export class ReportShares {
     const node = this.hub.serverRow(server);
     if (!node) return fail("server_not_found",404);
     const store = this.hub.plugins;
-    const manifest = store.registry.get(plugin);
+    const manifest = store.installed(plugin,node);
     const now = Date.now();
     // Existing links remain manageable even after a plugin is delisted.
     if (list) {

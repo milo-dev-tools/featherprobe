@@ -1,12 +1,30 @@
 // The console curates listings. Only local trust roots and release signatures
 // determine manifests. Adapter selection and install policy stay in PluginStore.
-import { displayFields, LEGACY_REPO, MEDIA, releasePage, verifiedRelease } from "./plugin-release.js";
+import { displayFields, LEGACY_REPO, MEDIA, releasePage, sha256, verifiedRelease } from "./plugin-release.js";
 import { genericManifest, isDigest } from "./plugin-contract.js";
 import { readJson } from "./project-contract.js";
 
 const TTL = 300_000;
 const RETRY = 30_000;
 const MAX_BYTES = 1024 * 1024;
+
+// A copy, an Agent hello or an unsigned display override cannot enroll a
+// runtime adapter. Only the objects produced by verifiedRelease have proofs.
+const proofs = new WeakMap();
+export const descriptorProof = manifest => proofs.get(manifest);
+
+function genericEntry({descriptor_json,descriptor_signature,descriptor_sha256,community,community_json,community_signature}) {
+  const manifest = genericManifest({...JSON.parse(descriptor_json),descriptor_sha256});
+  proofs.set(manifest,{descriptor_json,descriptor_signature,
+    ...(community && {community_json,community_signature,author_id:community.author_id})});
+  return manifest;
+}
+
+// Rebuild from the original signed bytes after DO hibernation. No network,
+// panel session or trust in an older Worker's validation is needed.
+export async function restoreDescriptor(proof) {
+  return genericEntry(await verifiedRelease(proof));
+}
 
 async function verifyEntry(entry) {
   const media = entry.id === MEDIA;
@@ -22,10 +40,9 @@ async function verifyEntry(entry) {
       (entry.release_url !== release.release_url && entry.release_url !== releasePage(release,LEGACY_REPO)) ||
       entry.descriptor_sha256 !== release.descriptor_sha256) throw Error("Plugin identity mismatch");
 
-  const manifest = media ? release.manifest : genericManifest({
-    ...JSON.parse(release.descriptor_json), descriptor_sha256:release.descriptor_sha256,
-  });
+  const manifest = media ? release.manifest : genericEntry(release);
   const display = {...displayFields(entry,release),release_url:release.release_url};
+  if (release.community) display.community = release.community;
   return {manifest,display};
 }
 
@@ -35,7 +52,9 @@ async function fetchCatalog(origin, previous) {
   const res = await fetch(origin + "/api/plugins", {
     method:"GET",headers,redirect:"manual",signal:AbortSignal.timeout(4000),
   });
-  const etag = res.headers.get("etag");
+  // An edge compressing JSON may downgrade the strong validator to W/"…".
+  // Match the same revision and independently hash the decoded plugin list.
+  const etag = res.headers.get("etag")?.replace(/^W\//,"") ?? null;
   if (!res.redirected && res.status === 304 && previous && (etag === null || etag === previous.etag))
     return previous;
   if (res.redirected || res.status !== 200 || Number(res.headers.get("content-length")) > MAX_BYTES) {
@@ -44,7 +63,8 @@ async function fetchCatalog(origin, previous) {
   }
   const data = await readJson(res,MAX_BYTES);
   if (data?.schema_version !== 1 || !isDigest(data.revision) || etag !== '"' + data.revision + '"' ||
-      !Array.isArray(data.plugins) || data.plugins.length > 200) throw Error("Invalid plugin catalog");
+      !Array.isArray(data.plugins) || data.plugins.length > 200 ||
+      await sha256(JSON.stringify(data.plugins)) !== data.revision) throw Error("Invalid plugin catalog");
 
   // Keep the last known-good ETag and snapshot intact until every entry passes.
   const ids = new Set(), items = [];
@@ -63,12 +83,16 @@ export class ProjectCatalog {
   // One instance per validated PanelProject origin. Never share an ETag or
   // previous listing with a replacement instance after configuration changes.
   #origin;
-  constructor(origin) { this.#origin = origin; }
+  constructor(origin, accept) {
+    this.#origin = origin;
+    this.accept = accept;
+  }
 
   async read(refresh = false) {
     if (!this.#origin) return {status:"off",items:null};
     if (!this.loading && (refresh || !this.expires || Date.now() >= this.expires)) {
       this.loading = fetchCatalog(this.#origin,this.previous).then(next => {
+        if (this.previous !== next) this.accept?.(next.items);
         this.previous = next;
         this.status = "ok";
         this.expires = Date.now() + TTL;

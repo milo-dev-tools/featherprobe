@@ -1,6 +1,7 @@
-// The v1.1 publisher verifies signatures, validates the descriptor against the
-// versioned schemas, and emits the reviewed catalog bundled with this Worker.
-// Never derive a descriptor, a view or an adapter from a browser or Agent.
+// Shared by bundled and individually signed v1.1 descriptors. Never derive
+// a descriptor, a view or an adapter from a browser or Agent.
+const only = (o, keys) => o && typeof o === "object" && !Array.isArray(o) &&
+  Object.keys(o).every(k => keys.includes(k));
 const name = /^[a-z][a-z0-9_]{0,31}$/;
 const validKey = k => typeof k === "string" && name.test(k) && !["constructor","prototype"].includes(k);
 const validToken = value => typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(value);
@@ -66,13 +67,18 @@ export function validGenericRows(spec, rows, params) {
 function validField([key, field]) {
   if (!validKey(key) || !printable(field.label, 64) || !field.label ||
       (field.nullable !== undefined && typeof field.nullable !== "boolean")) return false;
+  const base = ["type","label","nullable"];
   switch (field.type) {
-    case "enum": return unique(field.choices, 64, validToken);
-    case "string": return int(field.max_length, 1, 256);
-    case "boolean": return true;
-    case "integer": return Number.isSafeInteger(field.minimum) &&
-      Number.isSafeInteger(field.maximum) && field.minimum <= field.maximum;
-    case "number": return numeric(field.minimum) && numeric(field.maximum) && field.minimum <= field.maximum;
+    case "enum": return only(field,[...base,"choices"]) && unique(field.choices, 64, validToken);
+    case "string": return only(field,[...base,"max_length"]) && int(field.max_length, 1, 256);
+    case "boolean": return only(field,base);
+    case "integer":
+    case "number": {
+      const valid = field.type === "integer" ? Number.isSafeInteger : numeric;
+      return only(field,[...base,"minimum","maximum","unit"]) &&
+        (field.unit === undefined || ["ms","s","min","bytes","pct","count"].includes(field.unit)) &&
+        valid(field.minimum) && valid(field.maximum) && field.minimum <= field.maximum;
+    }
     default: return false;
   }
 }
@@ -82,10 +88,12 @@ function validReporting({ report, views, parameters }) {
   const has = key => validKey(key) && Object.hasOwn(fields, key);
   const measure = key => has(key) && ["number", "integer"].includes(fields[key].type);
   const columns = Object.entries(fields);
-  if (!int(max, 1, 512) || !int(min, 0, max) || !int(columns.length, 1, 32) ||
+  if (!only(report,["row_key","fields","min_rows","max_rows","coverage"]) ||
+      !int(max, 1, 512) || !int(min, 0, max) || !int(columns.length, 1, 32) ||
       !columns.every(validField) || !unique(keys, 4, k => has(k) && !fields[k].nullable &&
         ["string","integer","enum"].includes(fields[k].type))) return false;
-  if (coverage) {
+  if (coverage !== undefined) {
+    if (!only(coverage,["parameter","field"]) || !validKey(coverage.parameter)) return false;
     const param = parameters[coverage.parameter], field = fields[keys[0]];
     if (keys.length !== 1 || keys[0] !== coverage.field || param?.type !== "enum_list" ||
         min > 1 || param.choices.length > max || !param.choices.every(token => field.type === "integer"
@@ -95,13 +103,15 @@ function validReporting({ report, views, parameters }) {
   return Array.isArray(views) && views.length <= 8 && views.some(v => v.type === "table") &&
     views.every(v => {
       switch (v.type) {
-        case "table": return unique(v.columns, 32, has);
-        case "metric": return measure(v.field);
-        case "chart": return ["line","bar"].includes(v.style) && keys.length === 1 && keys[0] === v.x && measure(v.y);
+        case "table": return only(v,["type","columns"]) && unique(v.columns, 32, has);
+        case "metric": return only(v,["type","field"]) && measure(v.field);
+        case "chart": return only(v,["type","style","x","y"]) &&
+          ["line","bar"].includes(v.style) && keys.length === 1 && keys[0] === v.x && measure(v.y);
         case "status": {
           const field = fields[v.field];
           const known = value => field.choices.includes(value);
-          return has(v.field) && field.type === "enum" && unique(v.positive, 64, known) &&
+          return only(v,["type","field","positive","negative"]) &&
+            has(v.field) && field.type === "enum" && unique(v.positive, 64, known) &&
             unique(v.negative, 64, value => known(value) && !v.positive.includes(value));
         }
         default: return false;
@@ -120,11 +130,15 @@ function supportsIcmp(version) {
 export function genericManifest(doc) {
   const { standard_version, manifest, descriptor_sha256, metadata, report, views } = doc;
   const item = { ...manifest, standard_version, descriptor_sha256, metadata, report, views };
-  const { limits: l, parameters, permissions } = item;
+  const { limits: l, parameters, permissions, artifacts } = item;
   if (standard_version !== "1.1" || !isDigest(descriptor_sha256) ||
       Object.keys(doc).some(k => !["standard_version","manifest","descriptor_sha256","metadata","report","views"].includes(k)) ||
       Object.keys(manifest).some(k => !["manifest_version","schema_version","id","name","version","category",
         "permissions","parameters","limits","cache_ttl_sec","artifacts"].includes(k)) ||
+      !only(metadata,["author","icon","description","min_agent_version"]) ||
+      !only(l,["timeout_sec","memory_mib","stdout_bytes","stderr_bytes","min_interval_sec"]) ||
+      !only(artifacts,["linux-x86_64","linux-aarch64","macos-aarch64"]) ||
+      !Object.values(artifacts).every(a => only(a,["bytes","sha256","signature"])) ||
       !printable(item.name, 64) || !item.name || !printable(metadata.author, 64) || !metadata.author ||
       !printable(metadata.description, 240) || !metadata.description ||
       !["activity","network","globe","cpu","hard-drive","server","gauge","puzzle"].includes(metadata.icon) ||
@@ -134,10 +148,13 @@ export function genericManifest(doc) {
       new Set(permissions).size !== permissions.length || !int(l.timeout_sec, 1, 360) ||
       !int(l.min_interval_sec, 1, 86400) || !int(l.stdout_bytes, 1, 65536) || !int(l.stderr_bytes, 1, 4096) ||
       !["network","system"].includes(item.category) || !int(l.memory_mib, 1, 40) || !int(item.cache_ttl_sec, 0, 86400) ||
+      !parameters || typeof parameters !== "object" || Array.isArray(parameters) ||
       !Object.entries(parameters).every(([key, p]) => validKey(key) &&
         !["version","help","json","pretty","list"].includes(key) &&
-        (p.type === "integer" ? int(p.minimum, 0, 2147483647) && int(p.maximum, p.minimum, 2147483647)
-          : ["enum","enum_list"].includes(p.type) && unique(p.choices, 64, validToken))) ||
+        (p.type === "integer" ? only(p,["type","minimum","maximum","default"]) &&
+          int(p.minimum, 0, 2147483647) && int(p.maximum, p.minimum, 2147483647)
+          : only(p,["type","choices","default"]) && ["enum","enum_list"].includes(p.type) &&
+            unique(p.choices, 64, validToken))) ||
       !validReporting(item)) throw new Error("Invalid generic plugin descriptor: " + item.id);
   return item;
 }

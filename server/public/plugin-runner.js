@@ -49,9 +49,9 @@ const nodePlugins = (() => {
     $("pr-back").onclick = returnToServers;
     const content = $("pr-content");
     try {
-      const list = await pluginCatalog();
+      await pluginCatalog();
       if (v !== view) return;
-      const plugin = list.find(p => p.id === pluginId);
+      const plugin = nodePlugin(state.servers.get(id),pluginId);
       if (!plugin) {
         content.innerHTML = empty("package-open","插件未上架","请在商店查看当前可用插件。",storeButton());
         $("pr-store").onclick = () => openPluginStore(id);
@@ -307,12 +307,13 @@ const nodePlugins = (() => {
       extra = storeButton();
     }
     const hint = !node.online ? "重新连接后即可继续检测。" : info.waiting ? "清单到达后将自动刷新。" :
+      info.oldOrigin ? pluginOriginHint :
       info.needsUpgrade && v.generic ? `请升级至 Agent v${v.plugin.metadata.min_agent_version} 或更高版本并确认支持通用插件。` :
       info.mismatch ? "节点与商店的插件描述摘要未通过核对，已暂停管理和运行。" :
       symbol === "circle-pause" ? info.managed ? pluginPermissionText(v.plugin) + " · 启动后仍需手动发起检测。" : "此服务器尚未授权插件管理。" :
       "请在插件商店检查版本及安装状态。";
     $("pr-not-ready").innerHTML = empty(symbol,message,hint,extra);
-    if ($("pr-store")) $("pr-store").onclick = () => openPluginStore(v.id,v.pluginId,info.current && !info.managed);
+    if ($("pr-store")) $("pr-store").onclick = () => openPluginStore(v.id,v.pluginId,info.oldOrigin || (info.current && !info.managed));
     if ($("pr-auth")) $("pr-auth").onclick = e => showPluginMenu(e.currentTarget,v.id,v.pluginId);
     if ($("pr-enable")) {
       $("pr-enable").disabled = !!pluginChange(v.id,v.pluginId)?.pending;

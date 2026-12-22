@@ -2,6 +2,7 @@
 
 const pluginServersPerPage = 8;
 const githubReleases = "https://github.com/milo-dev-tools/featherprobe/releases";
+const pluginCommunityURL = "https://github.com/milo-dev-tools/featherprobe-plugins";
 function pluginReleaseTag(plugin) {
   if (!/^nodepulse-[a-z][a-z0-9-]*$/.test(plugin.id) || !/^\d+\.\d+\.\d+$/.test(plugin.version)) return null;
   return plugin.id + "-v" + plugin.version;
@@ -44,6 +45,17 @@ const pluginStore = (() => {
   const listing = p => pluginListings?.get(p.id);
   const displayName = p => listing(p)?.name || pluginName(p);
   const displayVersion = p => listing(p)?.version || p.version;
+  const origin = p => {
+    if (!available(p) || !signed(p)) return null;
+    if (["nodepulse-media","nodepulse-load","nodepulse-backtrace","nodepulse-trace","nodepulse-docker"].includes(p.id))
+      return {label:"官方插件",tone:"info"};
+    const proof = listing(p)?.community;
+    if (!proof || proof.id !== p.id || proof.version !== p.version ||
+        proof.descriptor_sha256 !== p.descriptor_sha256 || pluginAuthor(p) !== "@"+proof.author ||
+        !/^[a-zA-Z0-9-]{1,39}$/.test(proof.author) || !/^[0-9a-f]{40}$/.test(proof.sha) ||
+        !Number.isSafeInteger(proof.number) || proof.number < 1) return null;
+    return {label:"社区认证",tone:"success",proof};
+  };
   const type = p => {
     const key = listing(p)?.category || p.category;
     return Object.hasOwn(categories,key) && key !== "all" ? key : "tools";
@@ -164,6 +176,7 @@ const pluginStore = (() => {
       : pluginListingStatus === "failed" ? "项目目录暂不可用，正在使用面板内置目录。" : "";
     return `<header class="ps-heading"><h1>插件商店</h1>
         <div class="ps-heading-actions">${!node ? '<div id="ps-destination"></div>' : ""}
+          <a class="ps-button ps-contribute" href="${pluginCommunityURL}/blob/main/CONTRIBUTING.md" rel="noopener noreferrer" target="_blank">投稿插件${icon("external-link",14)}</a>
           ${pluginListingStatus ? button("refresh",icon("refresh-cw")+"刷新目录","ps-border") : ""}${guide()}</div></header>
       ${notice ? `<p role="status" class="ps-catalog-notice">${icon("info")}${notice}</p>` : ""}
       ${node ? '<section id="ps-destination" class="ps-target-note" aria-label="目标服务器"></section>' : ""}
@@ -181,7 +194,7 @@ const pluginStore = (() => {
   function renderCards() {
     const q = query.trim().toLowerCase();
     const visible = products.filter(p => (category === "all" || type(p) === category)
-      && [displayName(p),p.name,p.id,categories[type(p)],pluginAuthor(p),p.metadata?.author,intro(p)].join(" ").toLowerCase().includes(q));
+      && [displayName(p),p.name,p.id,categories[type(p)],pluginAuthor(p),p.metadata?.author,origin(p)?.label,intro(p)].join(" ").toLowerCase().includes(q));
     const node = state.servers.get(target);
     const servers = node ? [] : [...state.servers.values()].filter(s => s.online);
     const list = $("ps-list");
@@ -248,8 +261,9 @@ const pluginStore = (() => {
   }
 
   function title(p) {
+    const source = origin(p);
     return `<div class="ps-title"><h2>${esc(displayName(p))}</h2>
-      ${available(p) && signed(p) ? `<span class="ps-signed" title="发布包包含签名" aria-label="发布包包含签名">${icon("shield-check",19)}</span>` : ""}
+      ${source ? `<span class="ps-badge ps-origin" data-pill="${source.tone}" title="已验证发布签名">${icon("shield-check",14)}${source.label}</span>` : ""}
       <span class="ps-version">v${esc(displayVersion(p))}</span>
       ${listing(p)?.featured === true ? '<span class="ps-featured">推荐</span>' : ""}</div>`;
   }
@@ -384,6 +398,7 @@ const pluginStore = (() => {
     if (!node.online) return "服务器已离线。请等待重新连接，或切换到其他服务器。";
     if (task?.pending) return "正在等待该服务器确认操作结果。";
     if (info.waiting) return "正在等待 Agent 上报插件清单。";
+    if (info.oldOrigin) return pluginOriginHint;
     if (info.action === "install") return "仅安装到这台服务器。安装后默认停用，可在服务器页面启动。";
     if (info.action === "update") return "仅更新这台服务器上的插件，保留当前启停状态。";
     if (canOpenRunner(info)) return "进入插件页可查看这台服务器的检测设置和报告。";
@@ -472,6 +487,7 @@ const pluginStore = (() => {
         ? button("update", icon("arrow-up",15)+(retry ? "重试更新" : "确认更新"), "ps-soft")
         : button("install", icon("download",15)+(retry ? "重试安装" : "确认安装"), "ps-primary");
     }
+    if (info.oldOrigin) return button("help","查看升级命令"+icon("chevron-right",14),"ps-link");
     if (info.needsUpgrade) return button("help","升级授权"+icon("chevron-right",14),"ps-link");
     if (canOpenRunner(info))
       return button("server", "进入插件页"+icon("arrow-up-right",15), "ps-link");
@@ -590,10 +606,16 @@ const pluginStore = (() => {
 
   function about() {
     const p = product;
+    const proof = origin(p)?.proof;
+    const link = (href,name) => `<a href="${esc(href)}" rel="noopener noreferrer" target="_blank">${esc(name)} ↗</a>`;
+    const author = proof ? `<dt>社区作者</dt><dd><span class="ps-author-avatar" aria-hidden="true">${esc(proof.author[0].toUpperCase())}</span>${link("https://github.com/"+proof.author,pluginAuthor(p))}</dd>
+      <dt>审核记录</dt><dd>${link(pluginCommunityURL+"/pull/"+proof.number,"PR #"+proof.number)} · ${esc(proof.reviewed_at.slice(0,10))} UTC</dd>
+      <dt>审核源码</dt><dd>${link(pluginCommunityURL+"/tree/"+proof.sha+"/plugins/"+p.id.slice(10),proof.sha.slice(0,10))}</dd>
+      <dt>更新记录</dt><dd>${link(pluginCommunityURL+"/commits/main/plugins/"+p.id.slice(10),"查看提交历史")}</dd>` : "";
     const row = (k,v) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
     dialog(displayName(p)+" · v"+p.version,`<p>${esc(p.metadata?.description || p.name)}</p><dl>
       ${displayName(p) !== pluginName(p) ? row("原始名称",pluginName(p)) : ""}
-      ${p.metadata ? row("作者",pluginAuthor(p)) + row("接入标准","v"+p.standard_version) : ""}
+      ${p.metadata ? (author || row("作者",pluginAuthor(p))) + row("接入标准","v"+p.standard_version) : ""}
       ${pluginMinimum(p) ? row("最低 Agent 版本","v"+pluginMinimum(p)) : ""}
       ${signed(p) && pluginReleaseTag(p) ? `<dt>发布来源</dt><dd><a href="${githubReleases}/tag/${pluginReleaseTag(p)}" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a></dd>` : ""}
       ${row("权限",pluginPermissionText(p))}
@@ -621,6 +643,15 @@ const pluginStore = (() => {
       infoOnly("节点上报的描述摘要缺失或与商店中的同版本描述不一致。请核对节点上的签名和文件，面板已暂停此插件的管理和运行。");
     } else if (arch && !linux(product).includes("linux-"+arch)) {
       infoOnly("此插件暂不支持该节点的架构。");
+    } else if (info.oldOrigin) {
+      const release = state.agentRelease;
+      const command = pluginAgentAtLeast(release?.version,"0.8.1") && release.upgrade;
+      if (location.protocol !== "https:") return infoOnly(pluginOriginHint+" 请通过 HTTPS 打开面板获取升级命令。");
+      if (!command) return infoOnly(pluginOriginHint+" 请刷新面板获取新版 Agent 的发布信息。");
+      dialog(n.name+" · 升级 Agent",`<p>${pluginOriginHint}</p>
+        <p>适用于通过安装脚本部署的节点。请先结束检测和面板终端会话，再通过 SSH 在目标 VPS 执行。命令会校验安装脚本，保留连接配置和现有授权，重启 Agent。</p>
+        <pre id="ps-upgrade">${esc(command)}</pre>${button("upgrade","复制升级命令","ps-primary")}
+        <p>等待节点重新上线，确认 Agent 版本已更新，再回到商店${info.entry ? "更新" : "安装"}插件。</p>`,n);
     } else if (info.entry && !info.needsUpgrade && !info.current && !info.entry.update_available) {
       infoOnly("此节点的插件版本不兼容，请核对本地文件与版本。面板不会覆盖未知文件或安装较低版本。");
     } else if (info.authorized && !info.needsUpgrade) {

@@ -2,14 +2,14 @@
 
 // Only server-registered manifests supply capabilities. Never accept an icon
 // URL, script, command or install source from an Agent's hello.
-let pluginDirectory = new Map(), catalogRequest, supportedPlugins;
+let pluginDirectory = new Map(), previousPlugins = new Map(), catalogRequest, supportedPlugins;
 // A null store index means the bundled catalog. An empty Map is a valid
 // project snapshot with no listings. Neither replaces the runner's manifests.
 let pluginListings = null, pluginListingStatus;
 const validPluginID = id => typeof id === "string" && id.length <= 48 && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id);
 function pluginCatalog(refresh = false) {
   if (catalogRequest && !refresh) return catalogRequest;
-  const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project}) => {
+  const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project,previous}) => {
     if (!Array.isArray(plugins)) throw new Error("invalid_report");
     const list = plugins.filter(p => validPluginID(p?.id) && p.manifest_version === 1 && p.schema_version === 1);
     if (state.loggedIn && request === catalogRequest) {
@@ -21,6 +21,10 @@ function pluginCatalog(refresh = false) {
       pluginListingStatus = project?.status;
       supportedPlugins = new Set(Array.isArray(supported) ? supported : ["nodepulse-media"]);
       pluginDirectory = new Map(list.map(p => [p.id,p]));
+      previousPlugins = new Map((Array.isArray(previous) ? previous : [])
+        .filter(p => pluginDirectory.has(p?.id) && p.standard_version === "1.1" &&
+          /^[a-f0-9]{64}$/.test(p.descriptor_sha256))
+        .map(p => [p.descriptor_sha256,p]));
       scheduleRender();
     }
     return list;
@@ -87,12 +91,22 @@ function pluginAuthor(p) {
   return author === "NodePulse" ? "FeatherProbe" : author;
 }
 
+// Runtime actions use the signed descriptor installed on this server.
+// The store always targets the latest listed version, even before the next hello.
+function nodePlugin(server,id) {
+  const item = server?.hello?.plugins?.find(p => p.id === id);
+  const old = item && previousPlugins.get(item.descriptor_sha256);
+  return old && old.id === id && old.version === item.version ? old : pluginDirectory.get(id);
+}
+
 function installedPlugins(server) {
   const h = server?.hello;
   if (!h?.plugins_reported_at || (server.online && server.plugins_pending) ||
       !h.capabilities?.includes("plugins_v1") || !Array.isArray(h.plugins)) return [];
-  return h.plugins.map(e => pluginDirectory.get(e.id)).filter(Boolean);
+  return h.plugins.map(e => nodePlugin(server,e.id)).filter(Boolean);
 }
+
+const pluginOriginHint = "Agent 0.8.0 使用旧仓库地址，无法跟随更名后的跳转。请先升级到 0.8.1 或更高版本。";
 
 // Render the Agent inventory, never infer installation from a copied command.
 function pluginInfo(node, manifest) {
@@ -100,7 +114,9 @@ function pluginInfo(node, manifest) {
   const waiting = !!(node?.online && (!hello || node.plugins_pending));
   const supported = !!hello?.capabilities?.includes("plugins_v1");
   const reported = !!(!waiting && supported && hello.plugins_reported_at);
-  const entry = reported ? hello.plugins?.find(p => p.id === manifest.id) : undefined;
+  const installed = reported ? hello.plugins?.find(p => p.id === manifest.id) : undefined;
+  const entry = installed && {...installed,update_available:installed.version !== manifest.version &&
+    pluginAgentAtLeast(manifest.version,installed.version)};
   const generic = manifest.standard_version === "1.1";
   const unsupported = !supportedPlugins?.has(manifest.id) || (manifest.standard_version != null && !generic) ||
     (generic && (!/^[a-f0-9]{64}$/.test(manifest.descriptor_sha256) || !manifest.metadata ||
@@ -119,7 +135,11 @@ function pluginInfo(node, manifest) {
   // keep the same runtime, management and removal checks after delisting.
   const listed = pluginListed(manifest);
   const minimum = pluginListings && listed && (!entry || entry.update_available) && pluginMinimum(manifest);
-  const needsUpgrade = agentUnsupported || !!(hello && !waiting && minimum && !pluginAgentAtLeast(hello.agent_version,minimum));
+  // Only 0.8.0 pins the old GitHub URL. Earlier Agents use the panel's
+  // verified download path. Do not restrict use of a current local plugin.
+  const oldOrigin = !!(reported && listed && compatible && hello.agent_version === "0.8.0" &&
+    (!entry || entry.update_available) && (!minimum || pluginAgentAtLeast("0.8.1",minimum)));
+  const needsUpgrade = oldOrigin || agentUnsupported || !!(hello && !waiting && minimum && !pluginAgentAtLeast(hello.agent_version,minimum));
   let label;
   if (unsupported) label = "暂未适配";
   else if (!node) label = "暂无节点";
@@ -147,7 +167,7 @@ function pluginInfo(node, manifest) {
     if (!entry) action = "install";
     else if (entry.update_available && entry.version !== manifest.version) action = "update";
   }
-  return { unsupported, needsUpgrade, badArch, mismatch, current, label, display, ready, entry, time,
+  return { unsupported, needsUpgrade, oldOrigin, badArch, mismatch, current, label, display, ready, entry, time,
     managed, authorized, action, reported, waiting:waiting || (supported && !reported && !needsUpgrade) };
 }
 
@@ -193,12 +213,12 @@ const pluginChanges = new Map();
 const changeKey = (server, plugin) => JSON.stringify([server, plugin]);
 const pluginChange = (server, plugin) => pluginChanges.get(changeKey(server, plugin));
 async function changePlugin(id, pluginId, action) {
-  const manifest = pluginDirectory.get(pluginId);
+  const download = action === "install" || action === "update";
+  const manifest = download ? pluginDirectory.get(pluginId) : nodePlugin(state.servers.get(id),pluginId);
   if (!manifest || !Object.hasOwn(mediaVerbs, action)) return;
   const key = changeKey(id, pluginId);
   const node = state.servers.get(id);
   const info = pluginInfo(node,manifest);
-  const download = action === "install" || action === "update";
   if (!node?.online || pluginChanges.get(key)?.pending) return;
   if (download ? info.action !== action : !info.managed || !info.current) return;
   const verb = mediaVerbs[action];
@@ -257,7 +277,9 @@ function pluginAvatars(server, compact = false) {
   const shown = compact ? list.slice(0, 3) : list;
   const avatars = shown.map(p => {
     const info = pluginInfo(server,p);
-    const mode = !server.online ? "offline" : info.entry?.update_available ? "update" : info.ready ? "enabled" : "disabled";
+    const latest = pluginDirectory.get(p.id);
+    const update = latest && pluginListed(latest) && pluginInfo(server,latest).entry?.update_available;
+    const mode = !server.online ? "offline" : update ? "update" : info.ready ? "enabled" : "disabled";
     const title = esc(pluginName(p) + " · " + info.display);
     return `<button type="button" class="np-avatar" data-mode="${mode}" data-node-plugin="${esc(p.id)}"
       aria-label="${esc(server.name)} · ${title}" title="${title}" aria-expanded="false">${pluginLogo(p, compact ? 28 : 36)}<i></i></button>`;
@@ -426,7 +448,7 @@ function confirmPluginRemoval(node, plugin, info) {
 function showPluginMenu(button, id, pid) {
   const toggle = pluginMenu?.button === button;
   dismissPluginMenu();
-  const node = state.servers.get(id), plugin = pluginDirectory.get(pid);
+  const node = state.servers.get(id), plugin = nodePlugin(node,pid);
   if (toggle || !node || !plugin) return;
   const info = pluginInfo(node, plugin);
   const current = info.current;
@@ -458,7 +480,8 @@ function showPluginMenu(button, id, pid) {
   else if (!node.online) note("节点离线，恢复连接后可管理。");
   else if (info.waiting) note("正在等待 Agent 上报清单。");
   else if (!current) {
-    add("store",info.entry || info.needsUpgrade || info.badArch ? "前往商店查看详情" : "前往商店安装",() => openPluginStore(id,pid));
+    if (info.oldOrigin) add("store","查看 Agent 升级命令",() => openPluginStore(id,pid,true));
+    else add("store",info.entry || info.needsUpgrade || info.badArch ? "前往商店查看详情" : "前往商店安装",() => openPluginStore(id,pid));
   } else if (managed) {
     if (plugin.standard_version === "1.1") note("权限　" + pluginPermissionText(plugin));
     const enabled = info.entry.enabled;
@@ -478,6 +501,9 @@ function showPluginMenu(button, id, pid) {
       add("copy",enabled?"复制停用命令":"复制启动命令",() => copyPluginCommand(cmd));
     } else add("store","查看授权说明",() => openPluginStore(id,pid,true));
   }
+  const latest = pluginDirectory.get(pid);
+  if (current && latest && pluginListed(latest) && pluginInfo(node,latest).entry?.update_available)
+    add("store","查看新版 v"+latest.version,() => openPluginStore(id,pid));
   if (!el.querySelector("button")) add("x","关闭",() => {});
   syncMenuActions(el,id,pid);
   document.body.append(el);
@@ -509,7 +535,7 @@ function syncPluginViews() {
     if (server) renderDrawerPlugins(server);
   }
   if (pluginMenu) {
-    const p = pluginDirectory.get(pluginMenu.pid);
+    const p = nodePlugin(state.servers.get(pluginMenu.id),pluginMenu.pid);
     if (!p || pluginMenu.signature !== JSON.stringify(pluginInfo(state.servers.get(pluginMenu.id),p)))
       dismissPluginMenu();
     else syncMenuActions(pluginMenu.el,pluginMenu.id,pluginMenu.pid);

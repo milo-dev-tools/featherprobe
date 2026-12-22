@@ -57,6 +57,10 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 
 ## 插件商店
 
+**[投稿社区插件](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)** · [Rust 模板和生成工具](https://github.com/milo-dev-tools/featherprobe-plugins) · [维护者审核发布指南](docs/community-plugins.md)
+
+开发者向社区仓库提交单个插件的源码 PR。检查通过后，维护者按提交审核，独立重建并签名，再从官方 GitHub Releases 同步到商店。社区插件详情可查看作者、审核源码、PR 和权限。面板配置项目目录后，符合 v1.1 的新社区插件可在刷新目录后安装，无需逐个部署 Worker。社区安装要求 Agent 0.8.1 或以上，并满足插件自身要求。
+
 [回程线路检测](plugins/backtrace/README.md) 从所选 VPS 逐跳探测到北京、上海、广州、成都三大运营商及成都教育网的 13 个固定目标。报告按目标汇总识别到的骨干线路，展开可查看逐跳 IP、AS 编号、延迟和超时情况。插件 0.2.0 需要 Agent 0.7.0 或更高版本。Linux 未允许插件运行组执行非特权 ping 时，已获本机插件管理授权的 Agent 可代测这 13 个固定目标。无需修改系统设置。若容器同时禁止 Agent 发送 ICMP，仍会显示「ICMP 受限」。
 
 [系统性能诊断 0.2.0](plugins/load/README.md) 适合在 VPS 卡顿时按需运行。报告结合 CPU 忙碌度、虚拟化抢占、内存、Swap、磁盘读写和资源等待情况，提示可能的瓶颈并给出排查建议。已有「系统负载快照」的节点可在商店直接更新，插件 ID 仍为 `nodepulse-load`。

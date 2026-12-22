@@ -167,7 +167,7 @@ scenario("cancel Telegram then set up TOTP with a real local challenge",
     await page.waitForSelector("#settings-modal:not([data-setup]) .pref-rail");
   });
 
-scenario("Telegram enrollment completes only after approval on the original device",
+scenario("Telegram enrollment, cancelling login and refreshing the QR in place",
   async ({page,password,base,bot,request,submit,finish}) => {
     await submit();
     await page.click('[data-mode="telegram"]');
@@ -192,4 +192,42 @@ scenario("Telegram enrollment completes only after approval on the original devi
     await webhook({callback_query:{id:randomUUID(),data:bot.callback,from,message:{chat,message_id:42}}});
     await finish("Telegram 机器人");
     assert.equal((await (await request.get(base+"/api/settings/telegram")).json()).enabled,true);
+
+    await page.click("#logout-btn");
+    const refresh = page.locator("#tg-login-refresh");
+    const scan = async selector => {
+      const started = page.waitForResponse(base+"/api/telegram/start");
+      await page.click(selector);
+      const data = await (await started).json();
+      await page.waitForSelector("#tg-login .tg-open");
+      assert.equal(await page.getAttribute("#tg-login .tg-open","href"),data.link);
+      assert.equal(await page.innerText("#tg-login .tg-check"),"核对码 " + data.match);
+      assert.equal(await refresh.isVisible(),false);
+      return data;
+    };
+    const cancel = async (selector,ticket) => {
+      const stopped = page.waitForResponse(base+"/api/telegram/cancel");
+      await page.click(selector);
+      assert.equal((await stopped).request().postDataJSON().ticket,ticket);
+      const status = await request.post(base+"/api/telegram/status",{data:{ticket}});
+      assert.equal((await status.json()).status,"expired");
+    };
+    for (const width of [1280,375,320]) {
+      await page.setViewportSize({width,height:812});
+      const first = await scan("#login-method-telegram");
+      const qr = await page.locator("#tg-login .tg-qr").boundingBox();
+      await cancel("#tg-login .tg-stop",first.ticket);
+      await refresh.waitFor();
+      assert.equal(await refresh.getAttribute("aria-label"),"刷新二维码");
+      const button = await refresh.boundingBox();
+      assert.ok(Math.abs(button.x + button.width/2 - qr.x - qr.width/2) < 2);
+      assert.ok(Math.abs(button.y + button.height/2 - qr.y - qr.height/2) < 2);
+      assert.equal(await page.locator("#tg-login a[href]").count(),0);
+      assert.ok(!(await page.textContent("#tg-login")).includes(first.match));
+      const next = await scan("#tg-login-refresh");
+      assert.notEqual(first.link,next.link);
+      await cancel("#login-method-password",next.ticket);
+      assert.ok(await page.isVisible("#login-form"));
+      assert.equal(await refresh.isVisible(),false);
+    }
   });

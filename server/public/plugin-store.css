@@ -68,7 +68,13 @@
 .ps-card-body {padding:20px 20px 0;flex:1;display:flex;flex-direction:column}
 .ps-title {gap:7px;overflow-wrap:anywhere;line-height:1.2;flex-wrap:wrap}
 #plugins-panel .ps-title h2 {font-size:23px;letter-spacing:-.04em}
-.ps-signed {color:var(--link)}
+.ps-origin {white-space:nowrap;flex-shrink:0}
+.ps-contribute {text-decoration:none;color:var(--link)}
+.ps-contribute:hover {text-decoration:underline}
+.ps-author-avatar {
+  display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;margin-right:6px;
+  color:var(--pill-success-fg);background:var(--pill-success-bg);font-size:12px;font-weight:650
+}
 .ps-version {background:var(--pill-neutral-bg);color:var(--pill-neutral-fg);font-size:12px;line-height:22px;border-radius:6px;padding:0 7px}
 .ps-featured {background:var(--pill-accent-bg);font-size:12px;line-height:22px;border-radius:6px;padding:0 7px;color:var(--pill-accent-fg)}
 #plugins-panel .ps-card-body p {color:var(--sub);margin:10px 0 14px;overflow-wrap:anywhere;text-wrap:pretty}
