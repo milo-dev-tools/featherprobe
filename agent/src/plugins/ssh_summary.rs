@@ -1,12 +1,17 @@
-//! A separate, locally opted-in action. A signed plugin, including the
+//! A separate, explicitly authorized action. A signed plugin, including the
 //! associated diagnostic, can neither request a log nor inherit its fd.
+use super::install::collector;
 use super::{descriptor, file_hash, generic, install, management, Guard, Job, JobKind, Result};
 use serde_json::Value;
+use std::ffi::CStr;
 use std::fs::File;
 use std::os::unix::{fs::MetadataExt, io::AsRawFd};
 use std::time::{Duration, Instant};
 
 const ACTION: &str = "ssh_summary";
+pub(super) const INSTALL: &str = "ssh_summary_install";
+pub(super) const REMOVE: &str = "ssh_summary_remove";
+const MANUAL: &CStr = c"featherprobe-ssh-summary";
 const VERSION: &str = "0.2.0";
 const DIAGNOSTIC: &str = "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa";
 const MAX: u64 = 1 << 20;
@@ -28,35 +33,112 @@ fn regular(path: File, helper: bool) -> Result<File> {
     File::open(format!("/proc/self/fd/{}", path.as_raw_fd())).map_err(|_| "policy_denied")
 }
 
-pub(super) struct Policy(String);
+pub(super) fn verified(dir: &File, name: &CStr, pin: &str) -> Result<File> {
+    let mut file = regular(management::open_at(dir, name, libc::O_PATH)?, true)?;
+    if file_hash(&mut file)? != pin {
+        return Err("verification_failed");
+    }
+    Ok(file)
+}
+
+// Only inventory is cached. Every operation re-opens and verifies its inputs.
+type Stamp = (u64, u64, i64, i64);
+
+fn stamp(name: &CStr, pin: &str, previous: Option<Stamp>) -> Option<Stamp> {
+    let dir = management::plugin_dir().ok()?;
+    let path = management::open_at(&dir, name, libc::O_PATH).ok()?;
+    let m = path.metadata().ok()?;
+    let current = (m.dev(), m.ino(), m.ctime(), m.ctime_nsec());
+    if previous != Some(current) && file_hash(&mut regular(path, true).ok()?).ok()? != pin {
+        return None;
+    }
+    Some(current)
+}
+
+pub(super) struct Policy {
+    manual_pin: Option<String>,
+    manage: bool,
+    manual: Option<Stamp>,
+    managed: Option<Stamp>,
+}
+
 impl Policy {
-    // Capability is negotiated at hello, separately from plugin inventory.
-    // A package install, a terminal grant or a remote flag cannot opt in.
-    pub(super) fn new(url: &str) -> Option<Self> {
-        let pin = crate::setting(&["SSH_SUMMARY_SHA256"])?;
-        if !install::secure_panel(url)
-            || pin.len() != 64
-            || !pin
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        {
-            return None;
+    pub(super) fn new(url: &str, installer: bool) -> Self {
+        let secure = install::secure_panel(url);
+        let mut policy = Self {
+            manual_pin: secure
+                .then(|| crate::setting(&["SSH_SUMMARY_SHA256"]))
+                .flatten(),
+            manage: secure && installer,
+            manual: None,
+            managed: None,
+        };
+        policy.refresh();
+        policy
+    }
+
+    pub(super) fn refresh(&mut self) -> bool {
+        let before = (self.manual, self.managed);
+        self.manual = self
+            .manual_pin
+            .as_deref()
+            .and_then(|pin| stamp(MANUAL, pin, self.manual));
+        if self.manage {
+            self.managed = collector::pin()
+                .ok()
+                .and_then(|(_, pin)| stamp(collector::NAME, pin, self.managed));
         }
-        let policy = Self(pin);
-        policy.executable().ok()?;
-        Some(policy)
+        before != (self.manual, self.managed)
+    }
+
+    fn ready(&self) -> bool {
+        // An explicit (even invalid) pin always overrides the managed copy.
+        if self.manual_pin.is_some() {
+            self.manual.is_some()
+        } else {
+            self.managed.is_some()
+        }
+    }
+
+    pub(super) fn advertise(&self, capabilities: &mut Vec<&'static str>) {
+        if self.manage && (self.manual_pin.is_none() || self.managed.is_some()) {
+            capabilities.push("plugin_ssh_install_v1");
+        }
+        if self.managed.is_some() {
+            capabilities.push("plugin_ssh_managed_v1");
+        }
+        if self.ready() {
+            capabilities.push("plugin_ssh_summary_v1");
+        }
     }
 
     fn executable(&self) -> Result<File> {
-        // plugin_dir checks euid and every directory in the path. A separate
-        // name outside the nodepulse-* namespace prevents package replacement.
         let dir = management::plugin_dir()?;
-        let path = management::open_at(&dir, c"featherprobe-ssh-summary", libc::O_PATH)?;
-        let mut file = regular(path, true)?;
-        if file_hash(&mut file)? != self.0 {
-            return Err("verification_failed");
+        if let Some(pin) = &self.manual_pin {
+            verified(&dir, MANUAL, pin)
+        } else {
+            verified(&dir, collector::NAME, collector::pin()?.1)
         }
-        Ok(file)
+    }
+
+    pub(super) fn change(
+        &self,
+        id: &str,
+        v: &Value,
+        guard: &mut Guard,
+    ) -> Result<collector::Change> {
+        validate(id, v, 45)?;
+        let install = match v["action"].as_str() {
+            Some(INSTALL) if self.manual_pin.is_none() && self.managed.is_none() => true,
+            Some(REMOVE) if self.managed.is_some() => false,
+            _ => return Err("policy_denied"),
+        };
+        if !self.manage {
+            return Err("policy_denied");
+        }
+        // Keep download/removal replay protection across reconnects.
+        guard.record_change(id)?;
+        collector::Change::start(id, v, install)
     }
 }
 
@@ -74,26 +156,30 @@ pub(super) fn log_file() -> Result<File> {
     open().map_err(|_| "unavailable")
 }
 
-pub(super) fn start(
-    policy: Option<&Policy>,
-    id: &str,
-    v: &Value,
-    guard: &mut Guard,
-) -> Result<Job> {
+fn validate(id: &str, v: &Value, timeout: u64) -> Result<()> {
     // Runner checked type, protocol_version and run_id. Require exactly the
     // other six fields, with no path, argv, time window or destination.
     if !management::valid_uuid(id)
         || !v.as_object().is_some_and(|m| m.len() == 9)
-        || v["action"] != ACTION
         || v["plugin"] != "nodepulse-load"
         || v["version"] != VERSION
         || v["descriptor_sha256"] != DIAGNOSTIC
-        || v["timeout_sec"] != 5
+        || v["timeout_sec"] != timeout
         || !v["params"].as_object().is_some_and(|p| p.is_empty())
     {
         return Err("invalid_params");
     }
-    let policy = policy.ok_or("policy_denied")?;
+    Ok(())
+}
+
+pub(super) fn start(policy: &Policy, id: &str, v: &Value, guard: &mut Guard) -> Result<Job> {
+    validate(id, v, 5)?;
+    if v["action"] != ACTION {
+        return Err("invalid_params");
+    }
+    if !policy.ready() {
+        return Err("policy_denied");
+    }
     let now = Instant::now();
     if guard
         .cooldowns
@@ -278,3 +364,6 @@ mod tests {
         assert!(fresh.active.is_none());
     }
 }
+
+#[cfg(test)]
+mod store_tests;

@@ -257,6 +257,200 @@ const mediaErrors = {
 const mediaFailure = e => mediaErrors[e.message] || "插件请求失败，请重试";
 const mediaVerbs = { install:"安装", update:"更新", enable:"启动", disable:"停用", uninstall:"卸载" };
 
+// The collector and its read capability have separate lifecycles. A
+// preconfigured collector can be used but must never be replaced or removed.
+function sshCollectorState(node,info) {
+  const has = cap => node?.hello?.capabilities?.includes(cap);
+  const installed = !!has("plugin_ssh_summary_v1");
+  const ready = info.ready && installed;
+  const managed = has("plugin_ssh_managed_v1");
+  const supported = has("plugin_ssh_install_v1") && has("plugin_install_v1") &&
+    has("plugin_manage_v1") && has("plugin_generic_v1");
+  if (!node?.online || !info.reported)
+    return {label:"待上报",hint:"节点上线并上报清单后可查看采集器状态。"};
+  if (managed) return {ready,label:installed ? "已安装" : "不可用",tone:installed ? "success" : "warning",
+    action:supported ? "ssh_summary_remove" : null,
+    hint:!installed ? "此节点未开放 SSH 统计，仍可卸载商店安装的采集器。" :
+      ready ? "在插件页验证后统计。卸载主插件会保留采集器。" : "主插件未启用，无法统计。可单独卸载采集器。"};
+  if (installed) return {ready,label:"节点已配置",tone:"success",hint:"沿用此节点已有的采集器，商店不会覆盖或卸载。"};
+  if (!supported && !pluginAgentAtLeast(node.hello?.agent_version,"0.11.0"))
+    return {label:"需升级 Agent",hint:"请升级至 Agent 0.11.0 或更高版本，以便在商店安装 SSH 采集器。普通检测不受影响。"};
+  if (!supported) return {label:"暂不可用",hint:info.authorized
+    ? "节点未开放采集器管理，请核对已有的 SSH 统计配置。普通检测不受影响。"
+    : "此节点尚未授权面板安装插件。普通检测不受影响。"};
+  if (!info.current || !info.managed) return {label:"未安装",hint:"请先安装此版本的系统性能诊断。"};
+  return {label:"未安装",action:"ssh_summary_install",
+    hint:info.ready ? "Agent 自动下载并校验官方采集器。安装不会读取日志，每次统计都要单独验证。"
+      : "安装不会读取日志或启动主插件。统计前请先在服务器页启动系统性能诊断。"};
+}
+
+const sshActions = {
+  ssh_summary:{
+    title:"授权本次 SSH 登录失败统计",verb:"统计",detail:"当前认证日志末尾最多 1 MiB",
+    scope:"将读取 auth.log 或 secure 末尾最多 1 MiB，统计密码和公钥登录失败记录。仅授权本次统计，原始日志保留在服务器上。",
+  },
+  ssh_summary_install:{
+    title:"安装 SSH 采集器",verb:"安装",detail:"仅安装，不读取日志",
+    scope:"可通过采集器统计 SSH 登录失败次数。Agent 将从 GitHub Releases 下载并校验采集器。安装不读取日志，也不改变插件启停状态。每次统计需单独验证，最多读取认证日志末尾 1 MiB，仅返回计数和读取范围。",
+  },
+  ssh_summary_remove:{
+    title:"卸载 SSH 采集器",verb:"卸载",detail:"仅卸载采集器，保留主插件",
+    scope:"将不再使用商店安装的 SSH 采集器。卸载仅移除该采集器，主插件、系统日志和节点原有配置不受影响。",
+  },
+};
+
+// One credential authorizes one named operation on one node. Closing a view
+// discards its private response. Only a read can be cancelled after dispatch.
+function sshActionTask({nodeId,plugin,action,allowed,progress,finish}) {
+  const read = action === "ssh_summary", copy = sshActions[action];
+  const path = "/api/servers/" + encodeURIComponent(nodeId) + "/plugin-advanced";
+  const controller = new AbortController();
+  const options = {signal:controller.signal,cache:"no-store",redirect:"error"};
+  const task = {action,allowed,start,close,cancel:() => poll(true)};
+  let timer, timeout, dialog, seq = 0;
+  const current = () => !controller.signal.aborted && state.loggedIn && allowed();
+  const uncertain = copy.verb + "结果未确认，请核对节点状态。";
+  const reason = e => !read && (e instanceof TypeError || ["timeout","offline","run_not_found"].includes(e.message))
+    ? uncertain : ({
+      invalid_totp:"动态码无效或已使用，请等待下一组。",
+      invalid_proof:"授权已失效，请重新确认。",
+      unavailable:read ? "未检查。认证日志不可用，或未找到可识别的 SSH 记录。" : "采集器暂不可用，请刷新节点状态。",
+      policy_denied:"节点未允许此操作，请核对采集器状态和节点权限。",
+      run_not_found:"统计已过期或无法查看，请重新验证。",
+      rate_limited:"操作过于频繁，请稍后再试。",
+      already_installed:"此节点已有 SSH 采集器，请刷新节点状态。",
+    })[e.message] || mediaFailure(e);
+
+  function close() {
+    clearTimeout(timer);
+    clearTimeout(timeout);
+    controller.abort();
+    dialog?.close();
+    dialog?.remove();
+  }
+  function done(message,run) {
+    if (controller.signal.aborted) return;
+    close();
+    finish(message,run);
+  }
+  function display(run) {
+    if (controller.signal.aborted) return;
+    if (run?.action !== action || run.run_id !== task.id) throw Error("invalid_report");
+    if (["pending","running"].includes(run.status)) {
+      timer = setTimeout(() => poll(),read ? 750 : 1250);
+      progress();
+      return;
+    }
+    if (run.status !== "succeeded") throw Error(run.code || (run.status === "timed_out" ? "timeout" : "plugin_failed"));
+    if (!read && run.report !== undefined) throw Error("invalid_report");
+    done(null,run);
+  }
+  async function poll(cancel = false) {
+    if (controller.signal.aborted || !task.id || task.cancelling || (cancel && !read)) return;
+    clearTimeout(timer);
+    task.cancelling = cancel;
+    if (cancel) progress();
+    const request = ++seq;
+    try {
+      const run = await api(path+"/"+encodeURIComponent(task.id)+(cancel ? "/cancel" : ""),{
+        ...options,...(cancel && {method:"POST",body:"{}"}),
+      });
+      if (request !== seq) return;
+      task.cancelling = false;
+      display(run);
+    } catch (e) {
+      if (request === seq) done(reason(e));
+    }
+  }
+  async function start() {
+    timeout = setTimeout(() => done("读取验证方式超时，请重试。"),15000);
+    try {
+      const conf = await api("/api/settings/telegram",options);
+      clearTimeout(timeout);
+      if (current()) confirm(conf);
+      else done();
+    } catch { done("无法读取验证方式，请重试。"); }
+  }
+  function confirm(conf) {
+    dialog = document.createElement("dialog");
+    dialog.id = "pr-approval";
+    dialog.setAttribute("aria-labelledby","pr-approval-title");
+    dialog.setAttribute("aria-describedby","pr-approval-scope");
+    const node = state.servers.get(nodeId);
+    dialog.innerHTML = `<form autocomplete="off">
+      <div class="modal-head"><h2 id="pr-approval-title">${copy.title}</h2>
+        <button class="btn ghost" type="button" aria-label="取消验证" id="pr-approval-close">✕</button></div>
+      <div class="term-auth-node"><b>${esc(node.name)}</b><span>${esc(node.id)}</span></div>
+      <p id="pr-approval-scope">系统性能诊断 v${esc(plugin.version)} ${copy.scope}</p>
+      ${conf.totp_enabled ? `<label>验证器动态码
+        <input id="pr-approval-code" type="text" inputmode="numeric" autocomplete="one-time-code"
+          pattern="[0-9]{6}" maxlength="6" required placeholder="输入新的 6 位验证码"></label>
+        <button class="btn primary block" type="submit">验证并${copy.verb}</button>` : ""}
+      ${conf.enabled ? `<button type="button" class="btn block${conf.totp_enabled ? "" : " primary"}" id="pr-approval-tg">使用 Telegram 授权</button>` : ""}
+      ${!conf.enabled && !conf.totp_enabled ? `<p>请先开启两步验证或绑定 Telegram。</p>
+        <button class="btn primary block" type="button" id="pr-approval-setup">前往登录安全设置</button>` : ""}
+      <p role="alert" id="pr-approval-error"></p>
+    </form>`;
+    document.body.append(dialog);
+    const code = $("pr-approval-code"), tg = $("pr-approval-tg"), setup = $("pr-approval-setup");
+    const error = $("pr-approval-error");
+    let sending = false;
+    function busy(on) {
+      sending = on;
+      for (const el of dialog.querySelector("form").elements) el.disabled = on;
+    }
+    function cancel() { if (!sending) done(); }
+    async function verify(telegram) {
+      if (sending || !dialog.open) return;
+      if (!current()) return done();
+      const totp = code?.value;
+      if (code) code.value = "";
+      error.textContent = "";
+      busy(true);
+      try {
+        const proof = telegram && await telegramUI.approve("plugin",nodeId,{action,signal:options.signal});
+        if (!current() || !dialog.open) return done();
+        if (telegram && !proof) return;
+        timeout = setTimeout(() => done(read ? "统计超时，请稍后重试。" : uncertain),read ? 25000 : 55000);
+        task.submitted = true;
+        const run = await api(path,{...options,method:"POST",body:JSON.stringify({action,...(telegram ? {proof} : {totp})})});
+        if (controller.signal.aborted) return;
+        if (typeof run?.run_id !== "string" || !/^[\w-]{1,64}$/.test(run.run_id) || run.action !== action)
+          throw Error("invalid_report");
+        task.id = run.run_id;
+        task.retryAt = Date.now() + 60000;
+        dialog.close();
+        dialog.remove();
+        display(run);
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        clearTimeout(timeout);
+        if (!["invalid_totp","invalid_proof"].includes(e.message) || task.id) return done(reason(e));
+        task.submitted = false;
+        if (!current()) return done();
+        error.textContent = reason(e);
+      } finally {
+        if (dialog.open) {
+          busy(false);
+          (telegram ? tg : code)?.focus();
+        }
+      }
+    }
+    dialog.oncancel = e => { e.preventDefault(); cancel(); };
+    $("pr-approval-close").onclick = cancel;
+    if (tg) tg.onclick = () => verify(true);
+    dialog.querySelector("form").onsubmit = e => { e.preventDefault(); if (code) verify(false); };
+    if (setup) setup.onclick = () => {
+      cancel();
+      document.querySelector('[data-nav="settings"]').click();
+      $("settings-tab-security").click();
+    };
+    dialog.showModal();
+    (code || tg || setup).focus();
+  }
+  return task;
+}
+
 // Keep each task bound to its original server, even across view changes.
 // A management request is never retried. Only poll the returned request ID.
 const pluginChanges = new Map();
@@ -484,6 +678,8 @@ function confirmPluginRemoval(node, plugin, info) {
   $("plugin-confirm-node").textContent = node.name;
   $("plugin-confirm-policy").textContent = info.authorized ? "此节点仍保留安装权限。" :
     pid === "nodepulse-media" ? "同时移除此插件的管理授权。" : "";
+  if (pid === "nodepulse-load" && node.hello?.capabilities?.includes("plugin_ssh_managed_v1"))
+    $("plugin-confirm-policy").textContent += "SSH 采集器会保留，可在插件商店单独卸载。";
   dialog.returnValue = "cancel";
   dialog.onclose = () => {
     if (dialog.returnValue !== "uninstall" || !state.loggedIn) return;

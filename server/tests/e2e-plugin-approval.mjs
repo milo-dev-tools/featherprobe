@@ -1,4 +1,4 @@
-// Exercise Telegram and the real local Worker with two simulated Agents.
+// Exercise Telegram and the real local Worker with simulated Agents.
 // HTTP and WebSocket traffic are restricted to this ephemeral loopback test.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -18,7 +18,7 @@ async function until(check, description) {
   assert.fail(description);
 }
 
-test("Telegram authorizes one SSH summary on one live Agent and reports verified success or failure",async t => {
+test("Telegram separates collector management and private reads, reporting only verified results",async t => {
   const password = randomUUID(), token = "123456:approvalMock";
   const user = {id:12345678}, chat = {...user,type:"private"};
   const messages = [], edits = [], sockets = [], secrets = [password,token];
@@ -75,8 +75,8 @@ test("Telegram authorizes one SSH summary on one live Agent and reports verified
     if (proof) secrets.push(proof);
     return {proof,latest:() => edits.findLast(e => e.message_id === message_id)?.text || ""};
   }
-  const {action,capability,id:plugin,version,descriptor_sha256} = policy;
-  async function connect(name) {
+  const {action,capability,id:plugin,version,descriptor_sha256,installAction,removeAction} = policy;
+  async function connect(name,store=false) {
     const {id,token} = await api("servers",{name},201);
     secrets.push(token);
     const ws = new WebSocket(worker.base.replace(/^http/,"ws")+"/ws/agent",
@@ -89,13 +89,18 @@ test("Telegram authorizes one SSH summary on one live Agent and reports verified
     });
     await once(ws,"open");
     const send = frame => ws.send(JSON.stringify({protocol_version:1,...frame}));
-    const advertise = async (enabled,type="plugins_updated") => {
-      send({type,hostname:name,agent_version:"0.9.0",arch:"x86_64",
-        capabilities:["plugins_v1","plugin_generic_v1",capability],
+    const advertise = async (enabled,type="plugins_updated",managed=false) => {
+      const capabilities = ["plugins_v1","plugin_generic_v1"];
+      if (store) capabilities.push("plugin_manage_v1","plugin_install_v1",policy.installCapability);
+      if (managed) capabilities.push(policy.managedCapability);
+      if (!store || managed) capabilities.push(capability);
+      send({type,hostname:name,agent_version:store ? "0.11.0" : "0.9.0",arch:"x86_64",capabilities,
         plugins:[{id:plugin,version,schema_version:1,enabled,descriptor_sha256}]});
       await until(async () => {
         const hello = (await api("servers")).servers.find(n=>n.id === id)?.hello;
-        return hello?.capabilities.includes(capability) && hello.plugins[0]?.enabled === enabled;
+        return hello?.plugins[0]?.enabled === enabled && capabilities.every(c=>hello.capabilities.includes(c)) &&
+          hello.capabilities.includes(policy.managedCapability) === managed &&
+          hello.capabilities.includes(capability) === (!store || managed);
       },"Expected Agent capability and inventory");
     };
     await advertise(true,"hello");
@@ -141,6 +146,43 @@ test("Telegram authorizes one SSH summary on one live Agent and reports verified
     assert.equal((await api("telegram/start",{purpose:"plugin",server_id:node.id,action},429)).error,"rate_limited");
   }
   assert.equal(messages.length,4,"Receipts must edit the original confirmation");
+  const node = await connect("London",true);
+  const challenge = op => ({purpose:"plugin",server_id:node.id,action:op});
+  for (const op of [action,removeAction])
+    assert.equal((await api("telegram/start",challenge(op),409)).error,"policy_denied");
+  for (const [op,verb] of [[installAction,"安装"],[action,"统计"],[removeAction,"卸载"]]) {
+    // Removal must still work when the diagnostic itself is disabled.
+    if (op === removeAction) await node.advertise(false,"plugins_updated",true);
+    const {proof,latest} = await approve(await api("telegram/start",challenge(op)));
+    const prompt = messages.at(-1).text;
+    assert(prompt.includes(node.id) && prompt.includes(verb));
+    if (op === action) {
+      assert.equal((await api(node.path,{proof,action:removeAction},403)).error,"invalid_proof");
+    } else assert.match(prompt,/本次不读取日志/);
+    const {run_id} = await api(node.path,{action:op,proof},202);
+    secrets.push(run_id);
+    await until(()=>node.jobs.length && latest().includes("正在"+verb),"Expected running "+op);
+    assert.deepEqual(node.jobs.splice(0),[{type:"plugin_run",protocol_version:1,run_id,plugin,version,descriptor_sha256,
+      action:op,params:{},timeout_sec:op===action ? 5 : 45}]);
+    node.send({type:"plugin_started",run_id,plugin,version});
+    const report = op === action
+      ? {action,failed_password:1,failed_publickey:2,bytes:300,truncated:false} : {action:op};
+    node.send({type:"plugin_result",run_id,report});
+    if (op !== action) await node.advertise(op===installAction,"plugins_updated",op===installAction);
+    await until(()=>latest().includes(verb+"成功"),"Expected confirmed "+op);
+    const result = await api(node.path+"/"+run_id);
+    assert.deepEqual(result,{run_id,status:"succeeded",action:op,...(op===action && {report})});
+    if (op === installAction)
+      assert.equal((await api(node.path,{action,proof},403)).error,"invalid_proof");
+  }
+  assert.equal(messages.length,7,"Management receipts must edit their own original approvals");
+  assert.equal((await api("telegram/start",challenge(action),409)).error,"policy_denied");
+  const events = (await api("audit?category=operation&server_id="+node.id)).events;
+  for (const op of [installAction,action,removeAction]) {
+    const success = events.find(e=>e.action==="plugin."+op && e.status==="success");
+    assert(success?.ref && events.some(e=>e.action==="plugin.authorize" && e.ref===success.ref &&
+      e.detail.scope===op && e.detail.verification==="telegram"));
+  }
   secrets.push("sensitive raw log",descriptor_sha256,"failed_password","failed_publickey");
   for (const edit of edits) {
     assert.deepEqual(edit.reply_markup,{inline_keyboard:[]});

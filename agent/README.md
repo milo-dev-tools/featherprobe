@@ -14,7 +14,7 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 测评子进程以 UID/GID 65534 单线程执行，禁止联网。仅选 CPU 或内存不会创建磁盘测试文件。选择磁盘时，Agent 在 `/var/lib/featherprobe-benchmark` 下独占创建本次专用目录 `run`，要求文件系统可用空间至少为请求量的两倍。Agent 在启动子进程之前删除文件名和空目录，仅将已打开的文件交给子进程作为文件描述符 0，文件长度硬上限为确认的 16–256 MiB。启动和每次磁盘测评前检查残留，只清理已知位置的私有普通文件及空目录。遇到 `scratch_cleanup_failed` 请检查该路径的权限、链接或意外文件。清理失败时拒绝运行，不递归删除其他内容。
 
-Agent 0.9.0 新增可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)。默认关闭，Agent 安装器不下载采集器。节点管理员在目标 VPS 上单独安装采集器并指定可信摘要后，系统性能诊断 0.2.0 才可申请该项高级权限。每次通过新的 TOTP 或 Telegram 私聊授权后运行，普通插件及终端授权保持独立。0.8.1 继续支持普通检测。
+0.11.0 源码版支持通过插件商店按节点安装和卸载 [SSH 登录失败统计采集器](../collectors/ssh-summary/README.md)。Agent 沿用 WSS 和节点插件安装授权，只接受系统性能诊断 0.2.0 对应的固定操作。用户通过 Telegram 或动态码确认后，Agent 按架构从固定 GitHub Release 下载，校验内置长度和 SHA-256，原子安装并上报新清单，无需重启。安装不会启用主插件或访问日志，每次统计需独立验证。沿用 0.9.0 起的本机配置时，本机摘要优先。
 
 从 0.8.0 起，Agent 直接从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 的 `<完整插件 ID>-v<版本>` 标签下载插件。下载请求不带面板地址、节点 ID 或令牌。请确保 VPS 能通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载失败不会改用其他镜像或覆盖原插件。旧版 Agent 仍通过面板的兼容路径下载。
 
@@ -86,7 +86,7 @@ Linux 下的 `cargo test --locked benchmark` 覆盖清单白名单、确认有�
 | `--interval` | `FEATHERPROBE_INTERVAL` | `NODEPULSE_INTERVAL` | 本地上报间隔，正整数秒，默认 5 |
 | 仅环境变量 | `FEATHERPROBE_PLUGIN_INSTALL` | `NODEPULSE_PLUGIN_INSTALL` | 设为 `1` 允许面板安装、更新、启动、停用和卸载签名插件，默认关闭 |
 | 仅环境变量 | `FEATHERPROBE_ICMP_BROKER` | `NODEPULSE_ICMP_BROKER` | 设为 `0` 可关闭受限节点的 ICMP 代测 |
-| 仅环境变量 | `FEATHERPROBE_SSH_SUMMARY_SHA256` | `NODEPULSE_SSH_SUMMARY_SHA256` | 0.9.0 起，填写本机采集器的 64 位小写 SHA-256。默认不设置，撤销时删除两种变量并重启 Agent |
+| 仅环境变量 | `FEATHERPROBE_SSH_SUMMARY_SHA256` | `NODEPULSE_SSH_SUMMARY_SHA256` | 兼容已有自管采集器。商店安装无需配置。显式设置会优先使用本机版本，摘要错误时拒绝读取 |
 
 例如，`FEATHERPROBE_INTERVAL=2` 与 `NODEPULSE_INTERVAL=2` 均可指定 2 秒上报。从 0.8.1 起，安装脚本另支持 `FEATHERPROBE_USER`、`FEATHERPROBE_BINARY`、`FEATHERPROBE_SHA256`，与同名的旧前缀变量对应。为便于回退，脚本生成的服务配置沿用 `NODEPULSE_*`。安装时用 `--allow-plugin-install` 或 `--disable-plugin-install` 明确设置插件授权。
 

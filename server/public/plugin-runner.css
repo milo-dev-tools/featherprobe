@@ -127,14 +127,13 @@
 #pr-ssh{margin-top:18px;padding-top:14px;border-top:1px solid var(--edge)}
 #pr-ssh .pr-row{justify-content:space-between;flex-wrap:wrap;row-gap:4px}
 #plugin-runner-panel #pr-ssh p{font-size:12px;line-height:1.65;color:var(--sub);margin:6px 0 0}
-#pr-ssh-setup{margin-top:8px;font-size:12px;color:var(--link);overflow-wrap:anywhere}
-#pr-ssh-setup summary{display:flex;align-items:center;gap:5px;min-height:28px}
 #plugin-runner-panel #pr-ssh button{
   margin-top:12px;min-height:40px;width:100%;font-size:13px;font-weight:600;
   border:1px solid var(--line);border-radius:9px;color:var(--link);
 }
 #plugin-runner-panel #pr-ssh button:enabled:hover{background:var(--purple-bg);border-color:var(--accent)}
 #plugin-runner-panel #pr-ssh #pr-ssh-stop{color:var(--red)}
+#plugin-runner-panel #pr-ssh .pr-ssh-manage{min-height:32px;margin-top:4px;font-size:12px;border:0;font-weight:500}
 #pr-ssh-output:not(:empty){margin-top:12px;font-size:12px;color:var(--sub)}
 .pr-ssh-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .pr-ssh-counts span{padding:8px 12px;border-radius:8px;background:var(--light)}

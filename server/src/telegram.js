@@ -1,6 +1,6 @@
 // The Hub owns challenges. Only the public start code travels via Telegram.
 // Browser proofs, credentials and session identifiers must never reach chat.
-import { sshSummary } from "./plugin-contract.js";
+import { isSummaryAction, sshSummary } from "./plugin-contract.js";
 
 const WEBHOOK = "/api/telegram/webhook";
 const BOT_TOKEN = /^[1-9]\d{0,18}:[A-Za-z0-9_-]{6,128}$/;
@@ -86,8 +86,6 @@ const actions = {
   login: ["登录管理面板", "确认登录", "确认后发起请求的浏览器将获得管理员权限。"],
   enable: ["开启终端权限", "确认开启", "此服务器将开启终端权限。当前登录可连接终端并执行命令。"],
   terminal: ["连接终端", "授权连接", "允许当前登录连接该服务器的终端并执行命令。"],
-  plugin: ["高级权限 · SSH 失败登录统计", "仅授权本次统计",
-    "读取当前 auth.log 或 secure 文件末尾最多 1 MiB，仅汇总 Failed password 和 Failed publickey 行数。原始日志留在节点。"],
   disable: ["关闭 Telegram 验证", "确认关闭", "关闭后此账号将无法扫码登录或批准终端访问。"],
   totp: ["设置验证器", "确认设置", "允许当前登录绑定新的两步验证器。"],
   audit: ["查看完整 IP", "允许查看", "仅允许当前登录查看这一条审计记录的完整来源 IP。"],
@@ -95,6 +93,31 @@ const actions = {
   archive: ["管理 R2 审计归档", "确认操作", "仅授权本次归档操作。"],
 };
 const archiveActions = { enable:"开启自动归档", disable:"关闭自动归档", run:"立即归档" };
+const pluginActions = {
+  [sshSummary.action]: {
+    prompt:["高级权限 · SSH 登录失败统计", "仅授权本次统计",
+      "读取当前 auth.log 或 secure 文件末尾最多 1 MiB，仅汇总 Failed password 和 Failed publickey 行数。原始日志留在节点。"],
+    verb:"统计", success:"统计成功，结果仅在发起请求的面板会话中显示。",
+  },
+  [sshSummary.installAction]: {
+    prompt:["插件商店 · 安装 SSH 统计采集器", "确认安装",
+      "Agent 将从 FeatherProbe 官方 GitHub 仓库下载采集器，校验通过后安装。本次不读取日志，每次统计都需要单独验证。"],
+    verb:"安装", success:"采集器安装成功。请在服务器页单独验证后发起统计。",
+  },
+  [sshSummary.removeAction]: {
+    prompt:["插件商店 · 卸载 SSH 统计采集器", "确认卸载",
+      "仅卸载此节点由商店安装的采集器，保留系统性能诊断插件和原始日志。本次不读取日志。"],
+    verb:"卸载", success:"采集器卸载成功。",
+  },
+};
+
+function pluginAction(row) {
+  if (row.purpose !== "plugin") return;
+  // Before the store supported collector management, pending receipts
+  // carried an empty target and could only refer to a read.
+  const action = row.action_target === "" ? sshSummary.action : row.action_target;
+  if (isSummaryAction(action)) return pluginActions[action];
+}
 
 // Server names are supplied by the panel. Keep each value on a single line
 // and prevent it from changing the reading direction of the approval text.
@@ -111,7 +134,8 @@ function approvalTarget({ purpose, server, server_name, audit_id, action_target 
     const lines = [`服务器  ${line(server_name)}`, `节点 ID  ${line(server)}`];
     if (["enable","terminal"].includes(purpose) && ["12","24"].includes(action_target))
       lines.push(`连接授权  最长 ${action_target} 小时，随当前登录失效`);
-    if (purpose === "plugin") lines.push(`插件  系统性能诊断 v${sshSummary.version} · 仅本次只读`);
+    if (purpose === "plugin") lines.push(`插件  系统性能诊断 v${sshSummary.version} · ` +
+      ([sshSummary.installAction,sshSummary.removeAction].includes(action_target) ? "SSH 统计采集器" : "仅本次只读"));
     return lines;
   }
   if (purpose === "audit") return [`审计记录  #${audit_id}`];
@@ -126,7 +150,7 @@ function approvalTarget({ purpose, server, server_name, audit_id, action_target 
 
 export async function sendApproval(env, config, challenge) {
   const { code, purpose, origin, server_id, match, device } = challenge;
-  const [title, label, detail] = actions[purpose];
+  const [title, label, detail] = pluginAction(challenge)?.prompt ?? actions[purpose];
   const text = [
     `FeatherProbe · ${title}`,
     `面板  ${origin}`,
@@ -163,16 +187,18 @@ const failureReasons = {
 
 const pluginFailures = {
   unavailable:"节点没有可用的认证日志。",
-  policy_denied:"节点未允许这项检查。",
+  policy_denied:"节点未允许这项操作。",
+  download_failed:"节点无法下载采集器，请检查网络后重试。",
+  verification_failed:"节点校验未通过。",
   rate_limited:"请求过于频繁，请稍后重试。",
-  timeout:"检查已超时。",
-  cancelled:"检查已取消。",
+  timeout:"等待节点返回结果超时，请在面板核对状态。",
+  cancelled:"操作已取消。",
   offline:"节点已离线。",
   busy:"节点正在运行其他任务。",
   server_deleted:"该节点已删除。",
 };
 
-function approvalResult(row, status, details) {
+function approvalResult(row, status, details, plugin) {
   switch (status) {
     case "approved": return "已确认，等待面板执行。";
     case "denied": return "已拒绝。";
@@ -180,10 +206,13 @@ function approvalResult(row, status, details) {
     case "expired": return "请求已过期，请在面板重新发起。";
     case "setup": return "已授权，请在面板输入动态码，完成验证器绑定。";
     case "queued": return "归档任务已排队，等待执行。";
-    case "running": return row.purpose === "plugin" ? "已授权，正在统计，等待节点返回结果。" : "";
+    case "running": return plugin ? `已授权，正在${plugin.verb}，等待节点返回结果。` : "";
     case "paused": return "归档任务已暂停。";
     case "failed": {
-      if (row.purpose === "plugin") return "统计失败。" +
+      if (plugin && row.action_target && row.action_target !== sshSummary.action &&
+          ["timeout","offline"].includes(details.reason))
+        return `尚未确认${plugin.verb}结果。请在节点在线时查看插件商店中的安装状态。`;
+      if (plugin) return plugin.verb + "失败。" +
         (Object.hasOwn(pluginFailures, details.reason) ? pluginFailures[details.reason] : "请在面板查看任务状态。");
       const title = row.purpose === "archive" ? "归档失败。" : "操作失败。";
       const reason = Object.hasOwn(failureReasons, details.reason) ? failureReasons[details.reason] : "";
@@ -207,7 +236,7 @@ function approvalResult(row, status, details) {
       (details.webhook_removed === false ? "请检查 Bot 的 Webhook 是否已移除。" : "");
     case "totp": return "验证器绑定成功。";
     case "audit": return "已向面板返回完整 IP。";
-    case "plugin": return "统计成功，结果仅在发起请求的面板会话中显示。";
+    case "plugin": return plugin.success;
     case "revoke": return Number.isSafeInteger(details.revoked)
       ? `已下线 ${details.revoked} 个登录会话。` : "设备下线操作已完成。";
     case "archive":
@@ -222,13 +251,14 @@ function approvalResult(row, status, details) {
 
 export async function updateApproval(env, config, row, status, details = {}) {
   const id = messageId(row.message_id);
-  if (!id || !Object.hasOwn(actions, row.purpose)) return;
-  const result = approvalResult(row, status, details);
+  const plugin = pluginAction(row);
+  if (!id || (!plugin && !Object.hasOwn(actions, row.purpose))) return;
+  const result = approvalResult(row, status, details, plugin);
   if (!result) return;
   // Construct the receipt from known fields. Never copy a webhook message,
   // a browser response, a raw error or a device identifier into Telegram.
   const text = [
-    `FeatherProbe · ${actions[row.purpose][0]}`,
+    `FeatherProbe · ${(plugin?.prompt ?? actions[row.purpose])[0]}`,
     result,
     `面板  ${config.origin}`,
     ...approvalTarget(row),

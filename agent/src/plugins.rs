@@ -510,12 +510,27 @@ pub struct Guard {
     recent_changes: VecDeque<String>,
 }
 
+impl Guard {
+    fn record_change(&mut self, request_id: &str) -> Result<()> {
+        if self.recent_changes.iter().any(|old| old == request_id) {
+            return Err("rate_limited");
+        }
+        if self.recent_changes.len() >= 512 {
+            self.recent_changes.pop_front();
+        }
+        self.recent_changes.push_back(request_id.to_string());
+        Ok(())
+    }
+}
+
 pub struct Runner {
     active: Option<Job>,
     check_at: Instant,
     installed: Installed,
     generic: generic::Inventory,
-    ssh: Option<ssh_summary::Policy>,
+    ssh: ssh_summary::Policy,
+    collector: Option<Box<install::collector::Change>>,
+    inventory_due: bool,
     benchmark: bool,
     install_authorized: bool,
     download: Option<install::Download>,
@@ -536,7 +551,9 @@ impl Runner {
             check_at: Instant::now() + Duration::from_secs(10),
             installed,
             generic,
-            ssh: ssh_summary::Policy::new(url),
+            ssh: ssh_summary::Policy::new(url, install_authorized),
+            collector: None,
+            inventory_due: false,
             benchmark: install::secure_panel(url) && unsafe { libc::geteuid() } == 0,
             manageable: management::authorized(),
             install_authorized,
@@ -556,9 +573,7 @@ impl Runner {
         if self.benchmark {
             capabilities.push("plugin_benchmark_v1");
         }
-        if self.ssh.is_some() {
-            capabilities.push("plugin_ssh_summary_v1");
-        }
+        self.ssh.advertise(&mut capabilities);
         msg["capabilities"] = json!(capabilities);
         let mut entries = vec![];
         if self.installed.stamp.is_some() {
@@ -572,7 +587,8 @@ impl Runner {
         let before = (self.installed.stamp, self.manageable);
         self.installed.check();
         self.manageable = management::authorized();
-        self.generic.refresh() || before != (self.installed.stamp, self.manageable)
+        let ssh_changed = self.ssh.refresh();
+        self.generic.refresh() || ssh_changed || before != (self.installed.stamp, self.manageable)
     }
 
     pub fn handle_wire(&mut self, bytes: &[u8], guard: &mut Guard) -> Option<Value> {
@@ -588,7 +604,7 @@ impl Runner {
             let mut reply = management::handle(
                 v,
                 guard,
-                self.active.is_some(),
+                self.active.is_some() || self.collector.is_some(),
                 self.install_authorized,
                 &mut self.download,
             )?;
@@ -617,7 +633,7 @@ impl Runner {
         if self.seen.len() >= 4096 {
             return Some(error(id, "rate_limited"));
         }
-        if self.active.is_some() || self.download.is_some() {
+        if self.active.is_some() || self.download.is_some() || self.collector.is_some() {
             return Some(error(id, "busy"));
         }
         if v["type"] != "plugin_run" {
@@ -634,8 +650,24 @@ impl Runner {
             return Some(error(id, "invalid_params"));
         }
         // A named action cannot fall through to a normal run, even on Media.
+        if matches!(
+            v["action"].as_str(),
+            Some(ssh_summary::INSTALL | ssh_summary::REMOVE)
+        ) {
+            match self.ssh.change(id, v, guard) {
+                Ok(change) => {
+                    self.seen.insert(id.to_string());
+                    self.collector = Some(Box::new(change));
+                    return Some(
+                        json!({"type":"plugin_started","protocol_version":1,"run_id":id,
+                        "plugin":v["plugin"],"version":v["version"]}),
+                    );
+                }
+                Err(code) => return Some(error(id, code)),
+            }
+        }
         let job = if v.get("action").is_some() {
-            ssh_summary::start(self.ssh.as_ref(), id, v, guard)
+            ssh_summary::start(&self.ssh, id, v, guard)
         } else {
             Job::start(id, v, guard, self.install_authorized)
         };
@@ -658,9 +690,23 @@ impl Runner {
             self.advertise(&mut reply);
             return Some(reply);
         }
-        if Instant::now() >= self.check_at {
+        if let Some(change) = self.collector.as_ref() {
+            let result = change.poll()?;
+            let msg = match result {
+                Ok(action) => json!({"type":"plugin_result","protocol_version":1,
+                    "run_id":change.id,"report":{"action":action}}),
+                Err(code) => error(&change.id, code),
+            };
+            self.collector = None;
+            // The current inventory generation must still be valid when the
+            // Hub consumes the result. Send the new capabilities next.
+            self.inventory_due = self.refresh() || result.is_ok();
+            return Some(msg);
+        }
+        if self.inventory_due || Instant::now() >= self.check_at {
             self.check_at = Instant::now() + Duration::from_secs(10);
-            if self.refresh() {
+            if self.refresh() || self.inventory_due {
+                self.inventory_due = false;
                 let mut msg = json!({"type":"plugins_updated"});
                 self.advertise(&mut msg);
                 return Some(msg);

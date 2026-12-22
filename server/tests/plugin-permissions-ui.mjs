@@ -44,21 +44,26 @@ let chromium;
 try { ({chromium} = createRequire(import.meta.url)("playwright-core")); }
 catch(e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
 
-test("SSH summary requires explicit node consent and fresh TOTP or Telegram verification, separate from exports", {
-  skip:!chromium && "Requires Chrome and playwright-core",
-},async t => {
+async function preview(t) {
   const port = 41000 + process.pid % 12000;
   const origin = "http://127.0.0.1:"+port;
   const demo = spawn(process.execPath,["tests/plugin-preview.mjs"],{
     cwd:new URL("../",import.meta.url),env:{...process.env,PORT:String(port)},stdio:["ignore","pipe","inherit"],
   });
-  t.after(()=>demo.kill());
+  t.after(async ()=>{ if (demo.exitCode == null && demo.kill()) await once(demo,"exit"); });
   const [ready] = await Promise.race([once(demo.stdout,"data"),once(demo,"exit")]);
   assert.match(String(ready),/本地演示/);
   const browser = await chromium.launch({channel:"chrome"});
   t.after(()=>browser.close());
   const page = await browser.newPage({reducedMotion:"reduce"});
   page.setDefaultTimeout(5000);
+  return {page,origin};
+}
+
+test("SSH summary requires explicit node consent and fresh TOTP or Telegram verification, separate from exports", {
+  skip:!chromium && "Requires Chrome and playwright-core",
+},async t => {
+  const {page,origin} = await preview(t);
   const errors = [], submissions = [], telegram = [];
   const path = origin+"/api/servers/hk/plugin-advanced";
   const run = {run_id:"40000000-aaaa-4bbc-a555-000000000001",action};
@@ -106,11 +111,12 @@ test("SSH summary requires explicit node consent and fresh TOTP or Telegram veri
   assert.equal(settings,0);
   await page.evaluate(id=>openPluginRunner("hk",id),id);
   const start = page.locator("#pr-ssh-start");
-  await start.waitFor();
+  await page.locator("#pr-ssh").waitFor();
+  assert.ok(await start.isHidden());
   assert.ok(await start.isDisabled());
-  assert.match(await page.locator("#pr-ssh-note").innerText(),/本机/);
-  await page.click("#pr-ssh-setup summary");
-  assert.match(await page.locator("#pr-ssh-setup").innerText(),/FEATHERPROBE_SSH_SUMMARY_SHA256/);
+  assert.match(await page.locator("#pr-ssh-note").innerText(),/请升级.+Agent/);
+  assert.doesNotMatch(await page.locator("#pr-ssh").innerText(),/本机|SHA256|手动安装/);
+  assert.ok(!await page.isVisible("#pr-ssh-store"));
   await page.locator("#pr-ssh-start").evaluate(button=>button.click());
   assert.equal(settings,0);
 
@@ -122,7 +128,7 @@ test("SSH summary requires explicit node consent and fresh TOTP or Telegram veri
     nodePlugins.sync();
   },enabled);
   await capability(true);
-  assert.ok(!await page.isVisible("#pr-ssh-setup"));
+  assert.ok(!await page.isVisible("#pr-ssh-store"));
   await start.click();
   await page.waitForSelector("#pr-approval-setup");
   await page.click("#pr-approval-close");
@@ -207,5 +213,135 @@ test("SSH summary requires explicit node consent and fresh TOTP or Telegram veri
   await page.waitForSelector("#pr-ssh-stop");
   await page.evaluate(()=>showLogin(false));
   assert.equal(await page.locator("#pr-approval,#pr-ssh-output").count(),0);
+  assert.deepEqual(errors,[]);
+});
+
+test("store installs and removes only its own SSH collector with a separate one-use approval per action",{
+  skip:!chromium && "Requires Chrome and playwright-core",
+},async t=>{
+  const {page,origin} = await preview(t);
+  const path = origin+"/api/servers/hk/plugin-advanced";
+  const install = "ssh_summary_install", remove = "ssh_summary_remove";
+  const submissions = [], challenges = [], errors = [];
+  page.on("pageerror",e=>errors.push(e.message));
+  const inventory = status => page.evaluate(status=>{
+    const hello = structuredClone(state.servers.get("hk").hello);
+    hello.plugins_reported_at++;
+    hello.capabilities = hello.capabilities.filter(x=>!x.startsWith("plugin_ssh_"));
+    if (status !== "legacy") hello.capabilities.push("plugin_ssh_install_v1");
+    if (["installed","legacy"].includes(status)) hello.capabilities.push("plugin_ssh_summary_v1");
+    if (["installed","unavailable"].includes(status)) hello.capabilities.push("plugin_ssh_managed_v1");
+    handleWsMessage({type:"plugins_updated",server_id:"hk",hello});
+    syncPluginViews();
+  },status);
+  await page.route(origin+"/api/settings/telegram",route=>route.fulfill({json:{totp_enabled:true,enabled:true}}));
+  await page.route(origin+"/api/telegram/*",route=>{
+    const start = route.request().url().endsWith("/start");
+    if (start) challenges.push(route.request().postDataJSON());
+    return route.fulfill({json:start ? {ticket:"mock",match:"123123",expires_at:Date.now()+120000}
+      : {status:"approved",proof:"fixture-proof"}});
+  });
+  let current, polls = 0;
+  await page.route(path+"**",async route=>{
+    const req = route.request();
+    if (req.url() === path && req.method() === "POST") {
+      const submitted = req.postDataJSON();
+      submissions.push(submitted);
+      if (submitted.totp === "000000") return route.fulfill({status:403,json:{error:"invalid_totp"}});
+      current = {action:submitted.action,run_id:"request-"+submissions.length};
+      polls = 0;
+      return route.fulfill({status:202,json:{...current,status:"pending"}});
+    }
+    assert.equal(req.url(),path+"/"+current.run_id);
+    assert.equal(req.method(),"GET");
+    if (polls++ === 0) {
+      await inventory(current.action === install ? "installed" : "eligible");
+      return route.fulfill({json:{...current,status:"running"}});
+    }
+    return route.fulfill({json:{...current,status:"succeeded"}});
+  });
+  await page.goto(origin);
+  await page.locator("#ps-list article").first().waitFor();
+  await page.locator("#ps-query").fill("SSH");
+  assert.equal(await page.locator("#ps-list article").count(),1);
+  await inventory("eligible");
+  await page.evaluate(id=>openPluginRunner("hk",id),id);
+  const installButton = page.locator("[data-ps=ssh-install]");
+  const removeButton = page.locator("[data-ps=ssh-remove]");
+  const box = page.locator("#ps-ssh");
+  await page.click("#pr-ssh-store");
+  await installButton.waitFor();
+  assert.match(await page.locator(".ps-selected").innerText(),/HK-01/);
+  assert.match(await box.innerText(),/安装不会读取日志/);
+  assert.doesNotMatch(await box.innerText(),/手动安装|本机|SHA256/);
+  for (const width of [320,375,768,1366]) {
+    await page.setViewportSize({width,height:830});
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth &&
+      $("ps-ssh").scrollWidth <= $("ps-ssh").clientWidth),"width "+width);
+  }
+  await installButton.click();
+  await page.waitForSelector("#pr-approval-code");
+  assert.match(await page.locator("#pr-approval").innerText(),/安装 SSH 采集器.*HK-01.*不读取日志/s);
+  await page.click("#pr-approval-tg");
+  await page.waitForSelector("#tg-approve .tg-check");
+  assert.match(await page.locator("#tg-approve").innerText(),/安装 SSH 采集器/);
+  await inventory("eligible"); // New inventory invalidates the outstanding proof.
+  await page.waitForSelector("#tg-approve[open],#pr-approval",{state:"detached"});
+  assert.equal(submissions.length,0);
+  const enableBase = enabled => page.evaluate(({id,enabled})=>{
+    const h = state.servers.get("hk").hello;
+    h.plugins.find(p=>p.id===id).enabled = enabled;
+    h.plugins_reported_at++;
+    pluginStore.sync();
+  },{id,enabled});
+  await enableBase(false); // As after a fresh base install.
+  assert.match(await box.innerText(),/安装不会读取日志或启动主插件/);
+  await installButton.click();
+  await page.fill("#pr-approval-code","000000");
+  await page.click("#pr-approval [type=submit]");
+  await page.getByText(/动态码无效/).waitFor();
+  await page.fill("#pr-approval-code","123456");
+  await page.click("#pr-approval [type=submit]");
+  await box.getByText("正在安装…").waitFor();
+  await removeButton.waitFor();
+  assert.match(await box.innerText(),/已安装/);
+  assert.match(await box.innerText(),/主插件未启用，无法统计/);
+  assert.deepEqual(submissions,[{action:install,totp:"000000"},{action:install,totp:"123456"}]);
+  await enableBase(true);
+  await page.click("[data-ps=server]");
+  await page.click("#pr-ssh-start");
+  assert.match(await page.locator("#pr-approval").innerText(),/授权本次 SSH 登录失败统计/);
+  await page.click("#pr-approval-close");
+  assert.equal(submissions.length,2);
+  await page.click("#pr-ssh-store");
+  await removeButton.waitFor();
+  await inventory("legacy");
+  await box.getByText("节点已配置").waitFor();
+  assert.ok(await removeButton.isHidden() && await installButton.isHidden());
+  await inventory("installed");
+  await page.evaluate(id=>{
+    const node = state.servers.get("hk"), plugin = nodePlugin(node,id);
+    confirmPluginRemoval(node,plugin,pluginInfo(node,plugin));
+  },id);
+  assert.match(await page.locator("#plugin-confirm-policy").innerText(),/采集器会保留/);
+  await page.click('#plugin-confirm [value="cancel"]');
+  await enableBase(false);
+  assert.ok(await removeButton.isVisible());
+  await page.evaluate(id=>{
+    const h = state.servers.get("hk").hello;
+    h.plugins = h.plugins.filter(p=>p.id!==id);
+    pluginStore.sync();
+  },id);
+  await inventory("unavailable"); // Removal must work even without the read capability or base plugin.
+  await removeButton.click();
+  await page.click("#pr-approval-tg");
+  await page.waitForSelector("#tg-approve .tg-check");
+  assert.match(await page.locator("#tg-approve").innerText(),/卸载 SSH 采集器/);
+  await box.getByText("正在卸载…").waitFor();
+  await box.getByText("正在卸载…").waitFor({state:"detached"});
+  assert.ok(await removeButton.isHidden() && await installButton.isHidden());
+  assert.deepEqual(challenges,[{purpose:"plugin",server_id:"hk",action:install},{purpose:"plugin",server_id:"hk",action:remove}]);
+  assert.deepEqual(submissions.at(-1),{action:remove,proof:"fixture-proof"});
+  assert.equal(submissions.length,3);
   assert.deepEqual(errors,[]);
 });

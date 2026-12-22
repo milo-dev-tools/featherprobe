@@ -126,6 +126,11 @@ export function inventory(msg, entries = registry, keepUnknown = false) {
   if (supported && msg.capabilities.includes("plugin_generic_v1")) capabilities.push("plugin_generic_v1");
   if (capabilities.includes("plugin_generic_v1") && msg.capabilities.includes(sshSummary.capability))
     capabilities.push(sshSummary.capability);
+  if (capabilities.includes("plugin_generic_v1") && capabilities.includes("plugin_install_v1") &&
+      msg.capabilities.includes(sshSummary.installCapability)) {
+    capabilities.push(sshSummary.installCapability);
+    if (msg.capabilities.includes(sshSummary.managedCapability)) capabilities.push(sshSummary.managedCapability);
+  }
   if (capabilities.includes("plugin_generic_v1") && msg.capabilities.includes(benchmark.capability))
     capabilities.push(benchmark.capability);
   const pending = { capabilities, plugins_reported_at:null, plugins:[] };

@@ -97,7 +97,7 @@ fn print_help() {
          \x20   --id <id>         Server id (env: FEATHERPROBE_ID or FEATHERPROBE_SERVER_ID)\n\
          \x20   --token <token>   Bearer token (env: FEATHERPROBE_TOKEN)\n\
          \x20   --interval <secs> Metrics interval in seconds, default 5 (env: FEATHERPROBE_INTERVAL)\n\
-         \x20   FEATHERPROBE_PLUGIN_INSTALL=1    Allow signed plugin installation (root, WSS)\n\
+         \x20   FEATHERPROBE_PLUGIN_INSTALL=1    Allow signed plugins and the optional SSH summary collector (root, WSS)\n\
          \x20   --help            Show this help\n\
          \n\
          Proxy: HTTPS_PROXY/https_proxy (wss) or HTTP_PROXY/http_proxy (ws),\n\

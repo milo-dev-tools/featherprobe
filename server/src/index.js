@@ -1255,6 +1255,7 @@ export class Hub {
             msg.agent_version : "";
           att.generic = info.capabilities.includes("plugin_generic_v1");
           att.ssh_summary = info.capabilities.includes(sshSummary.capability);
+          att.ssh_install = !!att.arch && info.capabilities.includes(sshSummary.installCapability);
           att.benchmark = info.capabilities.includes(benchmark.capability);
           const seconds = msg.report_interval_secs;
           att.report_supported = Array.isArray(msg.capabilities) && msg.capabilities.includes("report_interval_v1") &&
@@ -1266,10 +1267,15 @@ export class Hub {
         }
         // A later inventory must not negotiate support on behalf of a legacy hello.
         if (!att.generic) info.capabilities = info.capabilities.filter(c => c !== "plugin_generic_v1");
-        if (!att.ssh_summary) info.capabilities = info.capabilities.filter(c => c !== sshSummary.capability);
+        if (!att.ssh_install) info.capabilities = info.capabilities.filter(c =>
+          c !== sshSummary.installCapability && c !== sshSummary.managedCapability);
+        // A store-capable Agent can activate the collector without a
+        // reconnect. An old Agent may only keep its original local grant.
+        if (!att.ssh_summary && !info.capabilities.includes(sshSummary.managedCapability))
+          info.capabilities = info.capabilities.filter(c => c !== sshSummary.capability);
         // Two inventories may arrive within the same millisecond. Never
         // resurrect an approval after disabling and re-enabling a plugin.
-        if (att.ssh_summary) att.summary_generation = crypto.randomUUID();
+        if (att.ssh_summary || att.ssh_install) att.summary_generation = crypto.randomUUID();
         if (!att.benchmark) info.capabilities = info.capabilities.filter(c => c !== benchmark.capability);
         if (att.benchmark_generation)
           this.plugins.confirmations.clear("server=? AND connection=?",att.server_id,att.connection);
@@ -1286,6 +1292,7 @@ export class Hub {
           if (!row.hello_json) return;
           const hello = { ...JSON.parse(row.hello_json), ...info };
           this.sql.exec("UPDATE servers SET hello_json = ? WHERE id = ?", JSON.stringify(hello), att.server_id);
+          if (!managed && att.ssh_install) this.advanced.inventory(att,info);
           this.broadcastToBrowsers({ type: "plugins_updated", server_id: att.server_id, hello,
             ...(managed ? { request_id: msg.request_id, action: msg.action } : {}) });
         }

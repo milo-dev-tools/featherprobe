@@ -26,6 +26,7 @@ window.auditUI = (() => {
     "plugin.install":"安装插件", "plugin.update":"更新插件", "plugin.enable":"启用插件",
     "plugin.disable":"停用插件", "plugin.uninstall":"卸载插件", "plugin.run":"运行插件",
     "plugin.authorize":"高级插件授权", "plugin.ssh_summary":"SSH 登录失败统计",
+    "plugin.ssh_summary_install":"安装 SSH 采集器", "plugin.ssh_summary_remove":"卸载 SSH 采集器",
     "plugin.benchmark_confirm":"确认硬件测评",
     "plugin.automation":"设置插件通知与定时", "plugin.scheduled":"定时运行插件",
     "plugin.cancel":"取消插件任务", "audit.reveal":"查看完整来源 IP",
@@ -107,7 +108,8 @@ window.auditUI = (() => {
     if (key === "reason") return label(reasons,value);
     if (key === "source_changed") return value ? "扫码请求与登录来源不同" : "来源一致";
     if (key === "stage") return label({active:"已登记",queued:"已排队",completed:"已完成"},value);
-    if (key === "scope") return label({one:"指定设备",others:"除本机外的所有设备",ssh_summary:"SSH 登录失败统计"},value);
+    if (key === "scope") return label({one:"指定设备",others:"除本机外的所有设备",
+      ssh_summary:"SSH 登录失败统计",ssh_summary_install:"安装 SSH 采集器",ssh_summary_remove:"卸载 SSH 采集器"},value);
     if (key === "category") return label({login:"登录日志",operation:"操作日志",terminal:"终端审计"},value);
     if (key === "verification") return label({totp:"动态码",telegram:"Telegram"},value);
     if (key === "reviewed") return value ? "管理员逐次确认" : "内置审核表";

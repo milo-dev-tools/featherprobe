@@ -52,7 +52,8 @@ test("an authorized private read never becomes a normal report, a share or anoth
     };
     const info = {arch:"aarch64",agent_version,plugins:[{id:plugin,version,descriptor_sha256,schema_version:1,enabled:true}],
       capabilities:["plugins_v1","plugin_generic_v1","plugin_manage_v1","plugin_install_v1"]};
-    if (optIn) info.capabilities.push(capability);
+    if (optIn === "store") info.capabilities.push(policy.installCapability);
+    else if (optIn) info.capabilities.push(capability);
     send({type:"hello",...info});
     const state = async () => (await api("servers")).servers.find(n=>n.id===id);
     await waitFor(async()=>!!(await state()).hello?.plugins_reported_at);
@@ -68,9 +69,12 @@ test("an authorized private read never becomes a normal report, a share or anoth
     assert.equal(profile.high_cost,id===benchmark.id,id);
   }
   const a = await connect("验证节点"), b = await connect("另一节点"), legacy = await connect("旧版节点",false,"0.8.1");
-  legacy.send({type:"plugins_updated",...legacy.info,capabilities:[...legacy.info.capabilities,capability]});
+  legacy.send({type:"plugins_updated",...legacy.info,
+    capabilities:[...legacy.info.capabilities,capability,policy.installCapability,policy.managedCapability]});
   await legacy.sync();
   assert(!(await legacy.state()).hello.capabilities.includes(capability));
+  assert(!(await legacy.state()).hello.capabilities.includes(policy.installCapability));
+  assert.equal((await api(legacy.path,{action:policy.installAction,totp:"123456"},409)).error,"install_disabled");
   assert.equal((await api(legacy.path,{action,totp:"123456"},409)).error,"policy_denied");
   assert(!legacy.frames.some(m=>m.type==="plugin_run"));
   assert.equal((await api(a.path,{action},403)).error,"verification_required");
@@ -127,4 +131,22 @@ test("an authorized private read never becomes a normal report, a share or anoth
   a.send({type:"plugins_updated",...a.info,plugins:[]});
   await waitFor(async()=>!(await a.state()).hello.plugins.length);
   await api(status,null,404);
+
+  const store = await connect("一键安装","store","0.11.0");
+  const install = policy.installAction, pin = await next();
+  const task = await api(store.path,{action:install,totp:pin},202);
+  const taskPath = store.path+"/"+task.run_id;
+  await waitFor(()=>store.frames.some(m=>m.action===install && m.run_id===task.run_id));
+  store.send({type:"plugin_started",run_id:task.run_id,plugin,version});
+  store.send({type:"plugin_result",run_id:task.run_id,report:{action:install}});
+  await store.sync();
+  assert.equal((await api(taskPath)).status,"running");
+  await api(taskPath,null,404,other);
+  store.send({type:"plugins_updated",...store.info,
+    capabilities:[...store.info.capabilities,capability,policy.managedCapability]});
+  await waitFor(async()=>(await api(taskPath)).status==="succeeded");
+  assert.deepEqual(await api(taskPath),{status:"succeeded",action:install,run_id:task.run_id});
+  assert.equal((await api(store.path,{action,totp:pin},403)).error,"invalid_totp");
+  assert.deepEqual(await api(store.root+"/plugin-runs?plugin="+plugin),{latest:null,previous:null});
+  assert.equal(store.frames.filter(m=>m.type==="plugin_run").length,1);
 });

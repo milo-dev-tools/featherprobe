@@ -34,7 +34,7 @@ window.telegramUI = (() => {
     unauthorized: "登录已过期，请刷新页面重新登录。",
     "server not found": "找不到这台服务器，请刷新页面。",
     terminal_disabled: "此服务器的终端权限已关闭。",
-    policy_denied: "当前节点未允许此操作，请核对插件状态和本机授权。",
+    policy_denied: "当前节点未允许此操作，请核对插件状态和节点权限。",
     denied: "你已在 Telegram 中拒绝请求。",
     expired: "请求已过期，请重新发起。",
     device_not_found: "该设备已下线，请刷新设备列表。",
@@ -235,7 +235,6 @@ window.telegramUI = (() => {
   const purposes = {
     enable: "开启终端权限", terminal: "连接终端", disable: "关闭 Telegram 验证", totp: "设置两步验证器",
     audit: "查看完整来源 IP", revoke: "下线登录设备", archive: "R2 审计归档",
-    plugin: "授权本次 SSH 登录失败统计",
   };
   let approval;
   async function approve(purpose, target, {device, grant_hours,action,signal:owner} = {}) {
@@ -246,14 +245,15 @@ window.telegramUI = (() => {
     owner?.addEventListener("abort",stop,{once:true});
     const cancel = el("tg-approve-cancel");
     const container = el("tg-approve-request");
-    el("tg-approve-title").textContent = purposes[purpose] || "Telegram 授权";
+    const plugin = purpose === "plugin" && sshActions[action];
+    el("tg-approve-title").textContent = plugin?.title || purposes[purpose] || "Telegram 授权";
     const field = ({audit:"audit_id",revoke:"device_id",archive:"target"})[purpose] || "server_id";
     const name = field === "server_id" && state.servers.get(target)?.name;
     el("tg-approve-info").textContent = purpose === "audit" ? "审计记录 #" + target
       : purpose === "revoke" ? (target === "others" ? "下线除本机外的所有设备"
         : [device?.device || "未知设备",device?.ip].filter(Boolean).join(" · "))
       : purpose === "archive" ? ({enable:"启用自动归档",disable:"停用自动归档",run:"立即归档"})[target]
-      : purpose === "plugin" ? [name,target,"当前认证日志末尾最多 1 MiB"].filter(Boolean).join(" · ")
+      : purpose === "plugin" ? [name,target,plugin?.detail].filter(Boolean).join(" · ")
       : grant_hours ? [name,target,grant_hours + " 小时"].filter(Boolean).join(" · ") : target || "";
     message("tg-approve-error");
     container.textContent = "正在向 Telegram 发送请求…";

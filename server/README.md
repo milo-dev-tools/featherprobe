@@ -87,7 +87,7 @@ Hub 通过 `set_report_interval` 下发需要改变的秒数，显式 `seconds: 
 
 面板支持[硬件测评逐次确认](../docs/plugin-standard.md#73-硬件测评逐次确认)。在此目录运行 `npm run test:benchmark` 即可使用临时签名与本地模拟节点验证。运行要求 Agent 0.10.0 或更高版本并上报 `plugin_benchmark_v1`。
 
-从 Agent 0.9.0 起，系统性能诊断 0.2.0 可单独申请 [SSH 登录失败统计](../collectors/ssh-summary/README.md)。该功能默认关闭，节点需安装并授权独立采集器。每次统计需 TOTP 或 Telegram 确认，终端授权不能代替。旧节点可继续使用普通检测。详见[权限分级与接口](../docs/plugin-permissions.md)。
+系统性能诊断 0.2.0 支持可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)。Agent 0.11.0 源码版支持在商店按节点安装或卸载采集器。安装、卸载和每次读取都需要独立的 TOTP 或 Telegram 确认。0.9.0 和 0.10.0 的本机配置继续有效。详见[权限分级与接口](../docs/plugin-permissions.md)。
 
 [回程线路检测](../plugins/backtrace/README.md) 由所选 Linux 节点执行。插件 0.2.0 需要 Agent 0.7.0 或更高版本。非特权 ping 不可用时，仅已审核并固定摘要的回程版本可由已授权 Agent 代测。Agent 保留固定目标列表，面板不能指定任意地址。HTTPS 路由跟踪和 Media 继续按各自的版本要求运行。
 

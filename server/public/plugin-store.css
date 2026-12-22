@@ -205,6 +205,12 @@ section.ps-hero {border-radius:16px;box-shadow:inset 0 0 0 1px #9089f23b}
 .ps-state small {font-variant-numeric:tabular-nums}
 .ps-action {justify-self:end}
 .ps-action .ps-button {min-height:39px}
+#ps-ssh {
+  grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding-top:16px;border-top:1px solid var(--edge)
+}
+.ps-ssh-title {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+#ps-ssh p {margin-top:4px;font-size:12px;line-height:1.65;color:var(--sub)}
 .ps-note,.ps-error {display:flex;align-items:flex-start;gap:6px;margin-top:14px;font-size:12px;color:var(--dim);line-height:1.65}
 .ps-note svg,.ps-error svg {margin-top:2px;flex-shrink:0}
 .ps-error {color:var(--red);grid-column:1/-1;margin-top:6px}
@@ -326,6 +332,7 @@ section.ps-hero {border-radius:16px;box-shadow:inset 0 0 0 1px #9089f23b}
   .ps-selected .ps-name small,.ps-target-note .ps-name small {gap:4px 10px}
   .ps-selected {gap:12px;padding:15px}
   .ps-selected .ps-state {grid-column:1/-1}
+  #ps-ssh {flex-direction:column;align-items:stretch;gap:10px;padding-top:12px}
   .ps-action {grid-column:1/-1;width:100%}
   .ps-action .ps-button {width:100%;min-height:44px}
 }

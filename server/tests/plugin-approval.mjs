@@ -4,9 +4,10 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { Auth } from "../src/auth.js";
+import { sshSummary as policy } from "../src/plugin-contract.js";
 import { authenticator } from "./auth-fixture.mjs";
 
-const action = "ssh_summary";
+const {action,installAction,removeAction} = policy;
 const start = {purpose:"plugin",server_id:"A",action};
 function fixture(t) {
   const db = new DatabaseSync(":memory:");
@@ -17,6 +18,8 @@ function fixture(t) {
   const settings = {telegram_auth:bot};
   const messages = [], edits = [], events = [], pending = [];
   const live = {A:"binding-A-"+randomUUID(),B:"binding-B-"+randomUUID()};
+  const target = (id,op) => live[id] ? JSON.stringify([op,id,"节点 "+id,live[id],"generation",
+    policy.id,policy.version,policy.descriptor_sha256]) : null;
   const hub = {
     sql:{exec(query,...args) {
       if (/^\s*(CREATE|ALTER)/.test(query)) return db.exec(query);
@@ -32,7 +35,7 @@ function fixture(t) {
     setSetting:(key,value) => { settings[key] = value; },
     audit:{context:(_,s) => ({trace:s.trace}),record:(...args) => events.push(args)},
     serverRow:id => ["A","B"].includes(id) && {id,name:"节点 "+id,terminal_enabled:true},
-    advanced:{target:(id,op) => op === action && live[id] || null,blocked:()=>null},
+    advanced:{target,blocked:()=>null},
   };
   const auth = hub.auth = new Auth(hub);
   const session = {id:randomUUID(),trace:randomUUID()}, other = {id:randomUUID(),trace:randomUUID()};
@@ -76,16 +79,16 @@ function fixture(t) {
     return api("status",{ticket});
   }
   const request = new Request(bot.origin+"/api/example",{method:"POST"});
-  const verify = (body,id="A",target=live[id],s=session) => auth.verifyPlugin(request,s,id,target,body);
-  return {auth,db,bot,request,session,other,settings,messages,edits,events,live,settle,api,decide,verify};
+  const verify = (body,id="A",binding=target(id,body.action),s=session) => auth.verifyPlugin(request,s,id,binding,body);
+  return {auth,db,bot,request,session,other,settings,messages,edits,events,live,settle,api,decide,verify,target};
 }
 
 test("Telegram approval binds exactly the verified action, session, node and current connection", async t => {
-  const {auth,request,session,other,messages,edits,events,live,settle,api,decide,verify} = fixture(t);
-  for (const bad of [{action:"other"},{target:live.A},{params:{}},{grant_hours:24}])
+  const {auth,request,session,other,messages,edits,events,live,settle,api,decide,verify,target} = fixture(t);
+  for (const bad of [{action:"other"},{action:[installAction]},{action:"constructor"},{target:live.A},{params:{}},{grant_hours:24}])
     assert.equal((await api("start",{...start,...bad},session,400)).error,"invalid_target");
   assert.equal((await api("start",start,null,401)).error,"unauthorized");
-  const initial = live.A;
+  const initial = live.A, original = target("A",action);
   live.A = null;
   assert.equal((await api("start",start,session,409)).error,"policy_denied");
   live.A = initial;
@@ -95,18 +98,19 @@ test("Telegram approval binds exactly the verified action, session, node and cur
   assert.ok(proof);
   assert.deepEqual(events[0].slice(1,4),["operation","plugin.authorize","pending"]);
   assert.equal(events[0][4].detail.plugin,"nodepulse-load");
+  assert.equal(events[0][4].detail.scope,action);
   for (const part of ["SSH","节点 A","v0.2.0","1 MiB","仅本次","Failed publickey","Failed password"])
     assert.ok(messages[0].text.includes(part),part);
   assert.match(edits.at(-1).text,/等待面板执行/);
   const body = {action,proof};
   assert.equal(await verify(body,"B"),false);
-  assert.equal(await verify(body,"A",initial,other),false);
+  assert.equal(await verify(body,"A",original,other),false);
   assert.equal(await verify({...body,params:{}}),false);
   assert.equal(await verify({...body,totp:"000000"}),false);
   assert.equal(await verify({...body,action:"new_action"}),false);
   assert.equal((await auth.authorize(session,"A","terminal",{proof},request)).status,403);
   live.A = "new-"+randomUUID();
-  assert.equal(await verify(body,"A",initial),false);
+  assert.equal(await verify(body,"A",original),false);
   assert.equal(await verify(body),false);
   live.A = initial;
   auth.revokeServer("A",true);
@@ -123,6 +127,64 @@ test("Telegram approval binds exactly the verified action, session, node and cur
   assert.ok(edits.every(e => e.message_id === messages[0].message_id && !e.reply_markup.inline_keyboard.length));
   const exposed = JSON.stringify({receipt,messages,edits,events});
   for (const value of [initial,session.id,proof,"123456789","secret-log"]) assert(!exposed.includes(value));
+});
+
+for (const [op,verb] of [[installAction,"安装"],[removeAction,"卸载"]]) {
+  test("Telegram " + op + " approval cannot authorize another action and keeps the receipt scoped",async t => {
+    const {auth,request,session,messages,edits,events,live,settle,api,decide,verify,target} = fixture(t);
+    const challenge = {...start,action:op};
+    assert.equal((await api("start",{...challenge,url:"https://example.invalid"},session,400)).error,"invalid_target");
+    assert.equal((await decide(false,challenge)).status,"denied");
+    assert.equal(events.at(-1)[4].detail.scope,op);
+    assert.match(edits.at(-1).text,/已拒绝/);
+    const {proof} = await decide(true,challenge);
+    const prompt = messages.at(-1);
+    assert.equal(prompt.reply_markup.inline_keyboard[0][0].text,"确认"+verb);
+    assert.match(prompt.text,/本次不读取日志/);
+    assert(!prompt.text.includes("仅本次只读"));
+    assert(events.every(e=>e[4].detail.scope === op));
+    for (const other of [action,installAction,removeAction].filter(v=>v!==op)) {
+      assert.equal(await verify({action:other,proof}),false);
+      assert.equal(await verify({action:other,proof},"A",target("A",op)),false);
+    }
+    const valid = {action:op,proof};
+    assert.equal(await verify(valid,"B"),false);
+    assert.equal(await verify(valid),true);
+    assert.equal(await verify(valid),false);
+    const receipt = auth.feedback.defer(request,"running");
+    assert.equal(receipt.action_target,op);
+    await settle();
+    assert(edits.at(-1).text.includes("正在"+verb));
+    auth.feedback.send(receipt,"failed",{reason:"verification_failed",raw:"private data"});
+    await settle();
+    assert(edits.at(-1).text.includes(verb+"失败。节点校验未通过"));
+    assert(edits.every(e=>e.text.includes(verb+" SSH 统计采集器")));
+    const exposed = JSON.stringify({receipt,messages,edits,events});
+    for (const value of [proof,live.A,session.id,policy.descriptor_sha256,"private data","统计失败"])
+      assert(!exposed.includes(value));
+  });
+}
+
+test("TOTP for installing the collector cannot be replayed for a read or removal",async t => {
+  const {settings,verify} = fixture(t);
+  settings.totp = {enabled:true,secret:"JBSWY3DPEHPK3PXP"};
+  const next = authenticator(settings.totp.secret), totp = await next();
+  assert.equal(await verify({action:installAction,totp}),true);
+  assert.equal(await verify({action,totp}),false);
+  assert.equal(await verify({action:removeAction,totp}),false);
+  assert.equal(await verify({action:removeAction,totp:await next()}),true);
+});
+
+test("deferred receipts keep legacy reads separate from unconfirmed collector changes",async t => {
+  const {auth,bot,edits,settle} = fixture(t);
+  const row = {config_id:bot.id,purpose:"plugin",match_code:"123456",server:"A",server_name:"节点 A"};
+  auth.feedback.send({...row,message_id:1,action_target:""},"success");
+  auth.feedback.send({...row,message_id:2,action_target:installAction},"failed",{reason:"offline"});
+  auth.feedback.send({...row,message_id:3,action_target:removeAction},"failed",{reason:"timeout"});
+  await settle();
+  assert.match(edits.find(e=>e.message_id===1).text,/统计成功/);
+  assert.match(edits.find(e=>e.message_id===2).text,/尚未确认安装结果/);
+  assert.match(edits.find(e=>e.message_id===3).text,/尚未确认卸载结果/);
 });
 
 test("denials, expired, revoked and terminal-only proofs never grant advanced access", async t => {

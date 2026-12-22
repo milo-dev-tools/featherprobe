@@ -53,7 +53,7 @@ pub(super) fn plugin_dir() -> Result<File> {
 // the fixed, root-controlled path below.
 #[cfg(test)]
 thread_local! {
-    static SCRATCH: std::cell::RefCell<Option<File>> = const { std::cell::RefCell::new(None) };
+    pub(super) static SCRATCH: std::cell::RefCell<Option<File>> = const { std::cell::RefCell::new(None) };
 }
 
 fn open_plugin_dir() -> Result<File> {
@@ -178,13 +178,7 @@ fn change(
     {
         return Err("invalid_params");
     }
-    if guard.recent_changes.iter().any(|old| old == request_id) {
-        return Err("rate_limited");
-    }
-    if guard.recent_changes.len() >= 512 {
-        guard.recent_changes.pop_front();
-    }
-    guard.recent_changes.push_back(request_id.to_string());
+    guard.record_change(request_id)?;
     if busy {
         return Err("busy");
     }

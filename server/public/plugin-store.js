@@ -73,7 +73,19 @@ const pluginStore = (() => {
     <input type="search" id="ps-query" placeholder="搜索${item}" aria-label="搜索${item}" value="${esc(value)}"></label>`;
 
   let products, product, category, query, target, selection, signature, generation = 0;
-  let dialogServer;
+  let dialogServer, collectorTask, collectorError;
+
+  function clearCollector() {
+    collectorTask?.close();
+    collectorTask = collectorError = null;
+  }
+  window.addEventListener("pagehide",() => {
+    if (collectorTask) {
+      clearCollector();
+      signature = null;
+      sync();
+    }
+  });
 
   // Leave focused controls in place across inventory updates.
   const rendered = new WeakMap();
@@ -85,6 +97,7 @@ const pluginStore = (() => {
   }
 
   function close() {
+    clearCollector();
     generation++;
     panel().inert = false;
     products = product = target = dialogServer = signature = null;
@@ -148,6 +161,7 @@ const pluginStore = (() => {
   }
 
   function page() {
+    clearCollector();
     signature = dialogServer = null;
     const node = state.servers.get(target);
     if (product) setWorkspaceTrail("插件商店",displayName(product),toCatalog);
@@ -198,7 +212,8 @@ const pluginStore = (() => {
       if (!q) return true;
       const access = displayVersion(p) === p.version && p.permissions ? pluginAccess(p) : null;
       return [displayName(p),p.name,p.id,categories[type(p)],pluginAuthor(p),p.metadata?.author,
-        origin(p)?.label,intro(p),access?.label,access?.highCost ? "高消耗" : ""].join(" ").toLowerCase().includes(q);
+        origin(p)?.label,intro(p),access?.label,access?.ssh ? "SSH 登录失败统计 采集器" : "",
+        access?.highCost ? "高消耗" : ""].join(" ").toLowerCase().includes(q);
     });
     const node = state.servers.get(target);
     const servers = node ? [] : [...state.servers.values()].filter(s => s.online);
@@ -438,6 +453,7 @@ const pluginStore = (() => {
         <div class="ps-state">${statusBadge(n,info,task)}<small>${esc(detail)}</small></div>
         <div class="ps-action">${nodeAction(n,info,task)}</div>
         ${task?.error && task.action === info.action ? `<div class="ps-error" role="alert">${icon("circle-alert")}${esc(task.error)}</div>` : ""}
+        ${pluginAccess(product).ssh ? collectorRow(n,info,task) : ""}
       </div>`;
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.ps : null;
     if (replaceIfChanged(box,content) && focused) {
@@ -448,12 +464,52 @@ const pluginStore = (() => {
   const snapshot = s => [s.id,s.name,s.group,s.online,s.plugins_pending,s.net?.country,s.net?.as_org,s.net?.ip,s.hello,
       product && pluginChange(s.id, product.id)];
 
+  function collectorRow(n,info,task) {
+    const {label,tone,hint,action} = sshCollectorState(n,info);
+    const progress = collectorTask && (collectorTask.id ? "正在" + sshActions[collectorTask.action].verb + "…" : "等待验证…");
+    const remove = action === "ssh_summary_remove";
+    const control = progress ? button("wait",progress,"ps-muted","disabled") :
+      !action ? "" : button(remove ? "ssh-remove" : "ssh-install",icon(remove ? "trash-2" : "download",15) +
+        (remove ? "卸载采集器" : "安装采集器"),remove ? "ps-border" : "ps-soft",
+        'aria-haspopup="dialog"' + (task?.pending ? " disabled" : ""));
+    return `<section id="ps-ssh" aria-labelledby="ps-ssh-title">
+      <div><div class="ps-ssh-title"><strong id="ps-ssh-title">SSH 登录失败统计</strong>
+        <span class="ps-badge" data-pill="${tone || "neutral"}">${label}</span></div>
+        <p>${hint}</p>${collectorError ? `<div class="ps-error" role="alert">${icon("circle-alert")}${esc(collectorError)}</div>` : ""}</div>
+      ${control ? `<div class="ps-action" role="status">${control}</div>` : ""}
+    </section>`;
+  }
+
+  function manageCollector(n,action) {
+    if (!n || n.id !== target || collectorTask || !product || !pluginAccess(product).ssh ||
+        pluginChange(n.id,product.id)?.pending || sshCollectorState(n,pluginInfo(n,product)).action !== action) return;
+    const binding = JSON.stringify(snapshot(n));
+    const allowed = () => state.servers.has(n.id) && binding === JSON.stringify(snapshot(state.servers.get(n.id)));
+    function redraw() { signature = null; sync(); }
+    collectorError = null;
+    const task = collectorTask = sshActionTask({nodeId:n.id,plugin:product,action,allowed,progress:redraw,finish(message,run) {
+      if (collectorTask !== task) return;
+      collectorTask = null;
+      collectorError = message;
+      if (run) toast(n.name + " · SSH 采集器已" + sshActions[action].verb);
+      // A missed inventory push must not leave an obsolete install button.
+      if (task.submitted && allowed()) refreshServers();
+      redraw();
+    }});
+    task.start();
+    redraw();
+  }
+
   function sync() {
     if (!products) return;
     const node = state.servers.get(target);
     const servers = node && !$("ps-picker") ? [node] : [...state.servers.values()];
     const next = JSON.stringify(servers.map(snapshot));
     if (signature === next) return;
+    if (collectorTask && !collectorTask.submitted && !collectorTask.allowed()) {
+      clearCollector();
+      toast("节点状态已变化，请重新核对后操作");
+    }
     signature = next;
     if (target && !node) {
       target = null;
@@ -486,6 +542,7 @@ const pluginStore = (() => {
 
   function nodeAction(n, info, task) {
     if (info.unsupported) return "—";
+    if (collectorTask) return button("wait","请稍候","ps-muted","disabled");
     if (!n.online) return button("help","查看详情","ps-muted");
     if (task?.pending) return button("wait","请稍候","ps-muted","disabled");
     if (info.waiting) return button("sync",icon("refresh-cw",14)+"刷新","ps-link");
@@ -568,6 +625,8 @@ const pluginStore = (() => {
         break;
       }
       case "server": if (node) openPluginRunner(node.id,product.id); break;
+      case "ssh-install": manageCollector(node,"ssh_summary_install"); break;
+      case "ssh-remove": manageCollector(node,"ssh_summary_remove"); break;
       case "add": $("ps-dialog").close(); openAddModal(); break;
       case "sync": {
         const reload = panel().querySelectorAll("[data-ps=sync]");
@@ -630,7 +689,7 @@ const pluginStore = (() => {
       ${signed(p) && pluginReleaseTag(p) ? `<dt>发布来源</dt><dd><a href="${githubReleases}/tag/${pluginReleaseTag(p)}" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a></dd>` : ""}
       ${row("权限等级",pluginAccess(p).label)}
       ${row("基础权限",pluginPermissionText(p))}
-      ${pluginAccess(p).ssh ? row("可选高级权限","SSH 登录失败统计需要节点本机开启，每次通过动态码或 Telegram 单独授权。安装时不会开启。") : ""}
+      ${pluginAccess(p).ssh ? row("可选高级权限","SSH 登录失败统计可在商店按节点安装官方采集器。安装、卸载和每次统计都需通过动态码或 Telegram 单独授权。") : ""}
       ${benchmarkPlugin(p) ? row("资源提示","每次运行前单独确认。单线程测评可能占满一个 CPU 核心，磁盘项最多写入并读回 256 MiB 临时文件。安装不会自动运行。")
         : pluginAccess(p).highCost ? row("资源提示","高消耗，运行前需确认预算") : ""}
       ${linux(p).map(k => row("Linux "+platforms[k],fmtBytes(p.artifacts[k].bytes))).join("")}

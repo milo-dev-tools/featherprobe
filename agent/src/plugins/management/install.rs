@@ -1,5 +1,6 @@
 //! The control plane may select a signed release, never a URL, command or path.
 //! Background work only stages a file. Only the owning live session can commit it.
+pub(in crate::plugins) mod collector;
 pub(in crate::plugins) mod generic;
 use super::{plugin_dir, protected_file, trusted_dir, unlink_checked, Result, DENIED, ID, MEDIA};
 use ring::signature::{UnparsedPublicKey, ED25519};
@@ -247,7 +248,11 @@ fn previous(dir: &File, update: bool, target: &str) -> Result<Option<Previous>> 
 }
 
 fn transfer(temp: &mut Temp, release: &Artifact, reader: impl Read) -> Result<()> {
-    let mut stream = reader.take(release.bytes + 1);
+    transfer_pinned(temp, release.bytes, &release.sha256, reader)
+}
+
+fn transfer_pinned(temp: &mut Temp, bytes: u64, sha256: &str, reader: impl Read) -> Result<()> {
+    let mut stream = reader.take(bytes + 1);
     let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buf = [0; 16384];
     let mut count = 0;
@@ -257,13 +262,13 @@ fn transfer(temp: &mut Temp, release: &Artifact, reader: impl Read) -> Result<()
             break;
         }
         count += n as u64;
-        if count > release.bytes {
+        if count > bytes {
             return Err(INVALID);
         }
         hash.update(&buf[..n]);
         temp.file.write_all(&buf[..n]).map_err(|_| FAILED)?;
     }
-    if count != release.bytes || hash.finish().as_ref() != hex::<32>(&release.sha256)? {
+    if count != bytes || hash.finish().as_ref() != hex::<32>(sha256)? {
         return Err(INVALID);
     }
     Ok(())
@@ -273,6 +278,7 @@ enum Asset {
     Binary,
     Descriptor,
     Signature,
+    SshCollector,
 }
 
 struct GitHubRelease<'a> {
@@ -295,6 +301,7 @@ impl<'a> GitHubRelease<'a> {
             Asset::Binary => format!("{id}-linux-{ARCH}"),
             Asset::Descriptor => "plugin.json".into(),
             Asset::Signature => "plugin.json.sig".into(),
+            Asset::SshCollector => format!("featherprobe-ssh-summary-{ARCH}"),
         };
         format!(
             "https://github.com/milo-dev-tools/featherprobe/releases/download/{id}-v{tag}/{filename}"

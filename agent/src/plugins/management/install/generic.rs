@@ -261,6 +261,12 @@ fn matching(dir: &File, msg: &Value) -> Result<Installed> {
     Ok(pkg)
 }
 
+// Optional components may be staged while a fresh install is disabled.
+// Verify the same signed package, without handing out an executable.
+pub(super) fn verify_installed(dir: &File, msg: &Value) -> Result<()> {
+    matching(dir, msg).map(|_| ())
+}
+
 pub(in crate::plugins) fn executable(msg: &Value) -> Result<(File, Descriptor)> {
     let installed = matching(&super::super::open_plugin_dir()?, msg)?;
     if !installed.snapshot.enabled {

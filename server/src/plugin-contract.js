@@ -20,7 +20,21 @@ export const sshSummary = Object.freeze({
   id:"nodepulse-load", version:"0.2.0",
   descriptor_sha256:"2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa",
   action:"ssh_summary", capability:"plugin_ssh_summary_v1",
+  installAction:"ssh_summary_install", installCapability:"plugin_ssh_install_v1",
+  removeAction:"ssh_summary_remove", managedCapability:"plugin_ssh_managed_v1",
 });
+export function isSummaryAction(action) {
+  return action === sshSummary.action || action === sshSummary.installAction || action === sshSummary.removeAction;
+}
+// Only the server creates these operation bindings. Old approvals use the
+// same format and are still confined to the original read action.
+export function summaryActionFromBinding(binding) {
+  try {
+    const value = JSON.parse(binding);
+    if (Array.isArray(value) && isSummaryAction(value[0])) return value[0];
+  } catch {}
+  return null;
+}
 export function allowsSummary(item) {
   return item?.id === sshSummary.id && item.version === sshSummary.version &&
     item.descriptor_sha256 === sshSummary.descriptor_sha256;

@@ -1,6 +1,17 @@
 # SSH 失败登录统计
 
-从 Agent 0.9.0 起，「系统性能诊断」0.2.0 支持按需统计 SSH 登录失败记录。**此功能默认关闭**，安装或升级 Agent 不会下载采集器。仅使用普通检测时，无需执行以下步骤。Agent 0.8.1 仍可运行普通检测。
+「系统性能诊断」0.2.0 支持按需统计 SSH 登录失败记录。**此功能默认关闭**，仅做普通检测时无需安装采集器。支持商店管理的 Agent 可自动下载安装，无需登录 VPS、填写摘要或重启服务。
+
+## 在商店安装和卸载
+
+1. 在「插件商店 → 系统性能诊断」选择目标服务器，核对名称和 ID。先安装或更新主插件到 0.2.0。新装的主插件可以保持停用。
+2. 在同一页面点「安装采集器」，用 Telegram 或验证器动态码确认。Agent 自动按架构下载官方文件，校验后安装并上报。看到「已安装」即可。安装过程不会读取认证日志。
+3. 打开「服务器 → 系统性能诊断」，启用主插件，在「SSH 登录失败统计」点「验证并统计」。每次统计都需要新的授权。结果仅发起操作的登录会话可短时查看，不能导出或分享。
+4. 不再使用时，在同一商店页面点「卸载采集器」并验证。即使已停用或卸载主插件，仍可移除商店安装的采集器。卸载主插件会阻止统计，保留独立采集器和系统日志。
+
+商店安装要求面板与 Agent 都支持该功能（Agent 0.11.0 源码版），节点通过 WSS 连接且已允许面板安装插件。Agent 0.9.0、0.10.0 可沿用已有的本机配置，没有商店安装能力。若节点已有本机配置，面板不会接管或覆盖它。动态码和 Telegram 可在面板的登录安全设置中配置。
+
+Agent 从已发布的 [0.10.0 附件](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.10.0)下载采集器，按[内置文件长度和 SHA-256](../../agent/src/plugins/management/install/collector.rs)验证。在可信目录暂存，校验主插件签名和版本后原子安装到 `/usr/local/libexec/nodepulse/.featherprobe-ssh-summary-v1`。面板不能指定路径、下载地址或校验值。安装后程序不常驻。若连接中断，重新上线后以最新清单为准。
 
 ## 统计范围
 
@@ -10,7 +21,10 @@
 - 结果只有操作名、两种计数、读取字节数和文件是否超过 1 MiB。没有完整可识别的 SSH 记录时显示“未检查”。找到 SSH 记录且没有两种失败行时，计数才为零。
 - 只接受 root 所有的普通日志文件，例如模式 0600 或 0640。目录必须归 root 所有且组和其他用户不可写。不接受软链接、硬链接、设备或 FIFO。部分发行版使用 `syslog:adm` 的日志或 0775 的 `/var/log`，本版会返回 `unavailable`。请保留系统的原始权限和日志策略。
 
-## 在目标节点上启用
+## 兼容已有本机配置
+
+<details>
+<summary>自管采集器的维护说明，使用商店时可跳过</summary>
 
 先将面板更新到支持高级权限的版本，并[升级目标节点的 Agent](https://github.com/milo-dev-tools/featherprobe/blob/main/README.md#升级-agent)。Agent 需以 root 运行，通过 WSS 连接面板。在插件商店为目标节点安装「系统性能诊断」0.2.0，回到该服务器的插件页启用它。请先在面板设置中配置 TOTP 或 Telegram 验证。
 
@@ -69,7 +83,7 @@ SH
 
 从服务环境中删除 `FEATHERPROBE_SSH_SUMMARY_SHA256` 和 `NODEPULSE_SSH_SUMMARY_SHA256` 两种配置。结束检测和面板终端会话后，执行 `systemctl restart nodepulse-agent`。确认重连后统计入口已禁用，再按需移除 `/usr/local/libexec/nodepulse/featherprobe-ssh-summary`。仅停用或卸载系统性能诊断也会阻止统计，但保留了本机对采集器的授权。
 
-## 从源码构建（可选）
+### 从源码构建（可选）
 
 在受信构建机上从仓库根目录执行。为目标 VPS 选择 `x86_64-unknown-linux-musl` 或 `aarch64-unknown-linux-musl`。使用已安装目标工具链的 Rust 与 Cargo。
 
@@ -81,6 +95,8 @@ sha256sum "${CARGO_TARGET_DIR:-collectors/ssh-summary/target}/$target/release/fe
 ```
 
 自行构建时，传输该程序后用构建机输出的 SHA-256 复核。将已验证的程序以 root 属主、root 属组、0755 权限安装到上文的固定路径，并按「授权和验证」配置本次构建的摘要。
+
+</details>
 
 ## 执行边界
 
@@ -99,3 +115,5 @@ Dec 22 12:24:14 host sshd[2]: Failed publickey for example
 ```
 
 按 Agent 测试要求准备本地插件制品，用 `cargo test --no-run` 构建 Linux 测试程序并传入虚拟机。运行 `FP_OFFLINE_SSH_TEST=ok ./agent-tests --ignored signed_ssh_summary_in_offline_vm` 验证实际采集、结果校验、重复请求、忙碌、重连限频和取消。移除插件、停用插件、移除日志或清除摘要后，分别将期望值换成 `not_installed`、`disabled`、`unavailable` 或 `policy_denied` 再执行。
+
+验证商店流程时，向独立的临时 Linux 虚拟机提供同架构的签名主插件 `/load`、凭据 `/receipt`（依次拼接 `plugin.json.sig` 和 `plugin.json`）、0.10.0 官方采集器 `/payload` 和合成的 `/var/log/auth.log`。使用 `FEATHERPROBE_PLUGIN_INSTALL=1 FP_OFFLINE_SSH_STORE=1 ./agent-tests --ignored signed_ssh_store_in_offline_vm`，覆盖断线、篡改、默认停用、启用后读取、卸载和原有配置保护。测试构建只替换下载流，发布版没有本地载入开关。
