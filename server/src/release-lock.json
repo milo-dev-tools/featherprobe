@@ -65,29 +65,29 @@
       "sha256": "026111d6974ac2f267ab652fad605f9f613f10d2f02a80a6578659af662f4d9f",
       "bytes": 2560968
     },
-    "/plugins/load/0.1.0/plugin.json": {
-      "tag": "nodepulse-load-v0.1.0",
+    "/plugins/load/0.2.0/plugin.json": {
+      "tag": "nodepulse-load-v0.2.0",
       "name": "plugin.json",
-      "sha256": "7b949769f8bf39651ea5da696cef38b8f06adefda2dcc3ca47f16073989fcd08",
-      "bytes": 2664
+      "sha256": "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa",
+      "bytes": 3297
     },
-    "/plugins/load/0.1.0/plugin.json.sig": {
-      "tag": "nodepulse-load-v0.1.0",
+    "/plugins/load/0.2.0/plugin.json.sig": {
+      "tag": "nodepulse-load-v0.2.0",
       "name": "plugin.json.sig",
-      "sha256": "bfdff0a1367b288978c21e82d9f7e8af1dbd0e2edbbe9fd7a4927e9def90df71",
+      "sha256": "88e81c3fe8bafe09f1ac38febb9515d45f2ce0041f42f6a2e5582a4fd4a21d55",
       "bytes": 129
     },
-    "/plugins/load/0.1.0/nodepulse-load-linux-x86_64": {
-      "tag": "nodepulse-load-v0.1.0",
+    "/plugins/load/0.2.0/nodepulse-load-linux-x86_64": {
+      "tag": "nodepulse-load-v0.2.0",
       "name": "nodepulse-load-linux-x86_64",
-      "sha256": "c00f1c4147dabdb7413585cf1686f16bf04c0194372e7d3c800ca61bb4167864",
-      "bytes": 427144
+      "sha256": "2d0e40e7c9374a96471668a9fda2f8cc772ba81d22be949eec7fdbd554cdc802",
+      "bytes": 445256
     },
-    "/plugins/load/0.1.0/nodepulse-load-linux-aarch64": {
-      "tag": "nodepulse-load-v0.1.0",
+    "/plugins/load/0.2.0/nodepulse-load-linux-aarch64": {
+      "tag": "nodepulse-load-v0.2.0",
       "name": "nodepulse-load-linux-aarch64",
-      "sha256": "0c63a43fd91bc85df0c26e3bc760cc1f7a50318d6729e6f3bc82ef8baa335109",
-      "bytes": 383640
+      "sha256": "6588a20ce7219dbcacb09bf1fb2d52842d38f3449033bcc44abf8cf8d919c870",
+      "bytes": 397920
     },
     "/plugins/trace/0.1.0/plugin.json": {
       "tag": "nodepulse-trace-v0.1.0",
