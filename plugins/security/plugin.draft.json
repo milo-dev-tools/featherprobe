@@ -1,0 +1,134 @@
+{
+  "manifest": {
+    "cache_ttl_sec": 60,
+    "category": "system",
+    "id": "nodepulse-security",
+    "limits": {
+      "memory_mib": 16,
+      "min_interval_sec": 60,
+      "stderr_bytes": 1024,
+      "stdout_bytes": 16384,
+      "timeout_sec": 10
+    },
+    "manifest_version": 1,
+    "name": "安全巡检",
+    "parameters": {
+      "detail": {
+        "choices": [
+          "summary",
+          "full"
+        ],
+        "default": "summary",
+        "type": "enum"
+      },
+      "hours": {
+        "default": 24,
+        "maximum": 168,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "permissions": [
+      "system.read"
+    ],
+    "schema_version": 1,
+    "version": "0.2.0"
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "只读安全巡检：监听端口、root 进程、UID 0 与登录 shell 账户计数、安全更新与防火墙模块状态；SSH 失败登录普通模式仅在日志可读时统计，不可读时提示启用高级统计。高级 SSH 登录失败统计走节点本机采集器通道，每次 TOTP 或 Telegram 确认，结果短暂私密可见。不运行外部命令，不回传用户名、命令行或原始日志。",
+    "icon": "server",
+    "min_agent_version": "0.5.0"
+  },
+  "report": {
+    "fields": {
+      "detail": {
+        "label": "说明",
+        "max_length": 128,
+        "nullable": true,
+        "type": "string"
+      },
+      "kind": {
+        "choices": [
+          "overall",
+          "ssh_failed",
+          "ssh_sources",
+          "ssh_top",
+          "listen_total",
+          "listen_any",
+          "listen_truncated",
+          "listen_port",
+          "root_processes",
+          "proc_total",
+          "proc_truncated",
+          "uid0_accounts",
+          "login_shell_accounts",
+          "updates",
+          "firewall"
+        ],
+        "label": "检测项",
+        "type": "enum"
+      },
+      "label": {
+        "label": "标签",
+        "max_length": 64,
+        "nullable": true,
+        "type": "string"
+      },
+      "rank": {
+        "label": "排名",
+        "maximum": 64,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "status": {
+        "choices": [
+          "ok",
+          "notice",
+          "risk",
+          "unavailable"
+        ],
+        "label": "状态",
+        "type": "enum"
+      },
+      "value": {
+        "label": "数值",
+        "maximum": 1000000000,
+        "minimum": 0,
+        "nullable": true,
+        "type": "number"
+      }
+    },
+    "max_rows": 87,
+    "min_rows": 13,
+    "row_key": [
+      "kind",
+      "rank"
+    ]
+  },
+  "standard_version": "1.1",
+  "views": [
+    {
+      "columns": [
+        "kind",
+        "rank",
+        "label",
+        "value",
+        "status",
+        "detail"
+      ],
+      "type": "table"
+    },
+    {
+      "field": "status",
+      "negative": [
+        "notice",
+        "risk"
+      ],
+      "positive": [
+        "ok"
+      ],
+      "type": "status"
+    }
+  ]
+}

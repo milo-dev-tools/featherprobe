@@ -1,0 +1,39 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-load",
+    "name": "系统性能诊断",
+    "version": "0.2.0",
+    "schema_version": 1,
+    "category": "system",
+    "permissions": ["system.read"],
+    "parameters": {
+      "seconds": {"type": "integer", "minimum": 1, "maximum": 2, "default": 1},
+      "processes": {"type": "enum", "choices": ["top", "summary"], "default": "top"}
+    },
+    "limits": {"timeout_sec": 5, "stdout_bytes": 4096, "stderr_bytes": 1024, "memory_mib": 16, "min_interval_sec": 60},
+    "cache_ttl_sec": 15
+  },
+  "metadata": {
+    "author": "NodePulse",
+    "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，分析可能的瓶颈。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
+    "icon": "activity",
+    "min_agent_version": "0.5.0"
+  },
+  "report": {
+    "row_key": ["kind", "rank"],
+    "min_rows": 22,
+    "max_rows": 42,
+    "fields": {
+      "kind": {"type": "enum", "label": "指标", "choices": ["cores", "load1", "load5", "load15", "cpu_busy", "iowait", "steal", "mem_total_mib", "mem_available_mib", "swap_total_mib", "swap_free_mib", "read_mib_s", "write_mib_s", "swap_in_mib_s", "swap_out_mib_s", "cpu_psi", "io_psi", "mem_psi", "running", "blocked", "visible", "truncated", "cpu_top", "rss_top"]},
+      "rank": {"type": "integer", "label": "排名", "minimum": 0, "maximum": 10},
+      "pid": {"type": "integer", "label": "PID", "minimum": 1, "maximum": 2147483647, "nullable": true},
+      "name": {"type": "string", "label": "进程名", "max_length": 32, "nullable": true},
+      "value": {"type": "number", "label": "测量值", "minimum": 0, "maximum": 1000000000000, "nullable": true}
+    }
+  },
+  "views": [
+    {"type": "table", "columns": ["kind", "rank", "pid", "name", "value"]}
+  ]
+}

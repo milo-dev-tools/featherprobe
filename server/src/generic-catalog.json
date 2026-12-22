@@ -1,0 +1,934 @@
+[
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-backtrace",
+      "name": "回程线路检测",
+      "version": "0.2.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "network.icmp"
+      ],
+      "parameters": {
+        "targets": {
+          "type": "enum_list",
+          "choices": [
+            "bj_ct",
+            "sh_ct",
+            "gz_ct",
+            "cd_ct",
+            "bj_cu",
+            "sh_cu",
+            "gz_cu",
+            "cd_cu",
+            "bj_cm",
+            "sh_cm",
+            "gz_cm",
+            "cd_cm",
+            "cd_edu"
+          ],
+          "default": [
+            "bj_ct",
+            "sh_ct",
+            "gz_ct",
+            "cd_ct",
+            "bj_cu",
+            "sh_cu",
+            "gz_cu",
+            "cd_cu",
+            "bj_cm",
+            "sh_cm",
+            "gz_cm",
+            "cd_cm",
+            "cd_edu"
+          ]
+        },
+        "max_hops": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 30
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 800,
+          "default": 600
+        }
+      },
+      "limits": {
+        "timeout_sec": 150,
+        "stdout_bytes": 65536,
+        "stderr_bytes": 1024,
+        "memory_mib": 32,
+        "min_interval_sec": 60
+      },
+      "cache_ttl_sec": 300,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 2560968,
+          "sha256": "026111d6974ac2f267ab652fad605f9f613f10d2f02a80a6578659af662f4d9f",
+          "signature": "ec112d329fd643f50dcf15810ed0f4af92300d0f2e6cb00497488a8f4e3b8165a79cbb2b683923a1ba82e15857be1734e38de61d44127486d6114c37360a9d00"
+        },
+        "linux-x86_64": {
+          "bytes": 2616496,
+          "sha256": "0e18b889a19dbea47896ebc21dc95d9f69cb6370669f76ba1854e82fd615383e",
+          "signature": "acb110ac121dfc1312019129860636bb4f5c106b16e1472ab40042bba886fe568e1c04dc2cec9fa1fd20a93619b21d150085dc79eb8a5cec425d10cc58abff0c"
+        }
+      }
+    },
+    "metadata": {
+      "author": "NodePulse",
+      "description": "从本机检测到北京、上海、广州、成都三网和成都教育网的回程，按途经 AS 识别骨干线路。仅向所选固定目标发送 IPv4 ICMP，每跳一次，目标可见出口 IP。跳点 IP（可能含内网地址）和延迟只回传面板，离线匹配 AS。非特权 ping 受限时，已授权的 Agent 可代测。插件不获得原始套接字权限，无需修改系统设置。",
+      "icon": "network",
+      "min_agent_version": "0.7.0"
+    },
+    "report": {
+      "row_key": [
+        "target",
+        "hop"
+      ],
+      "min_rows": 1,
+      "max_rows": 390,
+      "fields": {
+        "target": {
+          "type": "enum",
+          "label": "回程目标",
+          "choices": [
+            "bj_ct",
+            "sh_ct",
+            "gz_ct",
+            "cd_ct",
+            "bj_cu",
+            "sh_cu",
+            "gz_cu",
+            "cd_cu",
+            "bj_cm",
+            "sh_cm",
+            "gz_cm",
+            "cd_cm",
+            "cd_edu"
+          ]
+        },
+        "hop": {
+          "type": "integer",
+          "label": "跳数",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "address": {
+          "type": "string",
+          "label": "响应地址",
+          "max_length": 15,
+          "nullable": true
+        },
+        "rtt_ms": {
+          "type": "number",
+          "label": "往返延迟",
+          "minimum": 0,
+          "maximum": 150000,
+          "unit": "ms",
+          "nullable": true
+        },
+        "asn": {
+          "type": "integer",
+          "label": "AS 编号",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "nullable": true
+        },
+        "country": {
+          "type": "string",
+          "label": "AS 登记地",
+          "max_length": 2,
+          "nullable": true
+        },
+        "status": {
+          "type": "enum",
+          "label": "状态",
+          "choices": [
+            "hop",
+            "reached",
+            "timeout",
+            "unreachable",
+            "unavailable",
+            "unknown"
+          ]
+        },
+        "line": {
+          "type": "enum",
+          "label": "途经网络",
+          "choices": [
+            "ct163",
+            "cn2",
+            "cu4837",
+            "cu9929",
+            "cug",
+            "cmi",
+            "cmin2",
+            "cmnet",
+            "cernet",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "target",
+          "hop",
+          "address",
+          "asn",
+          "country",
+          "line",
+          "rtt_ms",
+          "status"
+        ]
+      }
+    ],
+    "descriptor_sha256": "73d56c38fc7a19cc979c26a3a5bbe2304bc666723b490d0986e51bd4b5c9b08c"
+  },
+  {
+    "cost": {
+      "cpu_threads": 1,
+      "temporary_bytes": 268435456
+    },
+    "manifest": {
+      "cache_ttl_sec": 0,
+      "category": "benchmark",
+      "id": "nodepulse-benchmark",
+      "limits": {
+        "memory_mib": 32,
+        "min_interval_sec": 600,
+        "stderr_bytes": 1024,
+        "stdout_bytes": 8192,
+        "timeout_sec": 60
+      },
+      "manifest_version": 1,
+      "name": "硬件测评",
+      "parameters": {
+        "disk_mib": {
+          "default": 64,
+          "maximum": 256,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "items": {
+          "choices": [
+            "cpu",
+            "memory",
+            "disk"
+          ],
+          "default": [
+            "cpu",
+            "memory",
+            "disk"
+          ],
+          "type": "enum_list"
+        },
+        "seconds": {
+          "default": 2,
+          "maximum": 5,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "permissions": [
+        "cpu.benchmark",
+        "disk.temporary",
+        "system.read"
+      ],
+      "schema_version": 1,
+      "version": "0.1.0",
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 418560,
+          "sha256": "6b7e8556b8a9750e776ae2fc92135adbd823ef161e1c07decd31db9f33165df6",
+          "signature": "03befaeae6412b52a0bc62f9b964ab026bfa43ae0e37d4491143c95c1a5f93403757086fc6b97d79596148ef9cf91a0621a5b0b549cf5a6eacfe774b6a770604"
+        },
+        "linux-x86_64": {
+          "bytes": 466952,
+          "sha256": "df45bcc3fa156c77aa0965af1b1773b2fa03f06fb83ebac997adb4ed63b598d9",
+          "signature": "df0549e3f4cca158b04d9e172779d7f92367496e35692050098dc93c8ddaad915051175b4c3433a1399dd75e902df79e10c33b379e128f66fb2d5570a6474706"
+        }
+      }
+    },
+    "metadata": {
+      "author": "FeatherProbe",
+      "description": "测量单核 CPU、内存带宽和磁盘顺序读写，汇总综合分。每次运行前需确认。CPU 和内存测试会占用单核，磁盘项写入并读回 16–256 MiB 临时数据，不使用网络。",
+      "icon": "gauge",
+      "min_agent_version": "0.10.0"
+    },
+    "report": {
+      "fields": {
+        "kind": {
+          "choices": [
+            "cpu_score",
+            "cpu_ops",
+            "memory_mib_s",
+            "disk_write_mib_s",
+            "disk_read_mib_s",
+            "total_score",
+            "cores",
+            "mem_total_mib",
+            "disk_file_mib",
+            "network"
+          ],
+          "label": "指标",
+          "type": "enum"
+        },
+        "note": {
+          "label": "说明",
+          "max_length": 128,
+          "nullable": true,
+          "type": "string"
+        },
+        "rank": {
+          "label": "排名",
+          "maximum": 0,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "choices": [
+            "ok",
+            "unavailable",
+            "partial"
+          ],
+          "label": "状态",
+          "type": "enum"
+        },
+        "value": {
+          "label": "测量值",
+          "maximum": 1000000000000,
+          "minimum": 0,
+          "nullable": true,
+          "type": "number"
+        }
+      },
+      "max_rows": 10,
+      "min_rows": 10,
+      "row_key": [
+        "kind",
+        "rank"
+      ]
+    },
+    "standard_version": "1.1",
+    "views": [
+      {
+        "columns": [
+          "kind",
+          "rank",
+          "value",
+          "status",
+          "note"
+        ],
+        "type": "table"
+      },
+      {
+        "field": "status",
+        "negative": [
+          "unavailable"
+        ],
+        "positive": [
+          "ok"
+        ],
+        "type": "status"
+      }
+    ],
+    "descriptor_sha256": "029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be"
+  },
+  {
+    "manifest": {
+      "cache_ttl_sec": 15,
+      "category": "system",
+      "id": "nodepulse-docker",
+      "limits": {
+        "memory_mib": 16,
+        "min_interval_sec": 60,
+        "stderr_bytes": 1024,
+        "stdout_bytes": 16384,
+        "timeout_sec": 10
+      },
+      "manifest_version": 1,
+      "name": "Docker 容器监控",
+      "parameters": {
+        "detail": {
+          "choices": [
+            "summary",
+            "full"
+          ],
+          "default": "full",
+          "type": "enum"
+        },
+        "seconds": {
+          "default": 1,
+          "maximum": 2,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "permissions": [
+        "system.read"
+      ],
+      "schema_version": 1,
+      "version": "0.1.0",
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 416832,
+          "sha256": "680f99dd17e0ed6e74bf23f08ed32545e075abd52b74575e3adc16b050ca37b5",
+          "signature": "1a79cb3bed0dfb4213fb3f6b8cfa51d99de689e8aa02d909abd9834fd731775b00c7ba291b666013cc7367a04dfcb1d40d926e3dad1bd2402c57a71c410f8e06"
+        },
+        "linux-x86_64": {
+          "bytes": 469080,
+          "sha256": "089b171ff1fce4181fcd3521d9b0bd3a0a927076dbfd8e534858ad7b733136f3",
+          "signature": "353825f7cb8c6839a7fb106ee5fe9e6a15cbd9d219a1a9f414c6818ab861827a2bd9d9d06e3aff076336842f19f3f69f1d46e470337b8a9c469868ebc4d66d0c"
+        }
+      }
+    },
+    "metadata": {
+      "author": "FeatherProbe",
+      "description": "只读 cgroup 与 /proc 识别 Docker 容器，报告短 ID、进程数、内存用量与上限、CPU 占用和运行时长。不连接 Docker socket、不调用 docker 命令，因此拿不到镜像名、容器名和重启次数。未检测到 Docker 时报告 unavailable。",
+      "icon": "server",
+      "min_agent_version": "0.5.0"
+    },
+    "report": {
+      "fields": {
+        "cpu_pct": {
+          "label": "CPU 占用 %",
+          "maximum": 100000,
+          "minimum": 0,
+          "nullable": true,
+          "type": "number",
+          "unit": "pct"
+        },
+        "id": {
+          "label": "容器短 ID",
+          "max_length": 32,
+          "nullable": true,
+          "type": "string"
+        },
+        "kind": {
+          "choices": [
+            "summary",
+            "containers",
+            "running",
+            "empty",
+            "memory_total_mib",
+            "dockerd",
+            "alert",
+            "container"
+          ],
+          "label": "指标",
+          "type": "enum"
+        },
+        "memory_mib": {
+          "label": "内存用量 MiB",
+          "maximum": 1000000000,
+          "minimum": 0,
+          "nullable": true,
+          "type": "number"
+        },
+        "processes": {
+          "label": "进程数",
+          "maximum": 1000000,
+          "minimum": 0,
+          "nullable": true,
+          "type": "integer",
+          "unit": "count"
+        },
+        "rank": {
+          "label": "排名",
+          "maximum": 64,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "choices": [
+            "ok",
+            "notice",
+            "unavailable",
+            "running",
+            "empty"
+          ],
+          "label": "状态",
+          "type": "enum"
+        },
+        "uptime_sec": {
+          "label": "运行时长 s",
+          "maximum": 3153600000,
+          "minimum": 0,
+          "nullable": true,
+          "type": "integer",
+          "unit": "s"
+        },
+        "value": {
+          "label": "测量值",
+          "maximum": 1000000000000,
+          "minimum": 0,
+          "nullable": true,
+          "type": "number"
+        }
+      },
+      "max_rows": 71,
+      "min_rows": 7,
+      "row_key": [
+        "kind",
+        "rank"
+      ]
+    },
+    "standard_version": "1.1",
+    "views": [
+      {
+        "columns": [
+          "kind",
+          "rank",
+          "id",
+          "value",
+          "memory_mib",
+          "cpu_pct",
+          "processes",
+          "uptime_sec",
+          "status"
+        ],
+        "type": "table"
+      },
+      {
+        "field": "status",
+        "negative": [
+          "notice",
+          "unavailable"
+        ],
+        "positive": [
+          "ok",
+          "running"
+        ],
+        "type": "status"
+      }
+    ],
+    "descriptor_sha256": "e8da3e7a850dcad7fd676b93bf73385e28474a876a0b7cc5bd248b6d87b50c97"
+  },
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-load",
+      "name": "系统性能诊断",
+      "version": "0.2.0",
+      "schema_version": 1,
+      "category": "system",
+      "permissions": [
+        "system.read"
+      ],
+      "parameters": {
+        "seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2,
+          "default": 1
+        },
+        "processes": {
+          "type": "enum",
+          "choices": [
+            "top",
+            "summary"
+          ],
+          "default": "top"
+        }
+      },
+      "limits": {
+        "timeout_sec": 5,
+        "stdout_bytes": 4096,
+        "stderr_bytes": 1024,
+        "memory_mib": 16,
+        "min_interval_sec": 60
+      },
+      "cache_ttl_sec": 15,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 397920,
+          "sha256": "6588a20ce7219dbcacb09bf1fb2d52842d38f3449033bcc44abf8cf8d919c870",
+          "signature": "679524e7bcb3a7081448d834fb6623d9070ad44b423fc58e3d56faa7453d7248e6e1e46ee22a314983a61116d03580119f49eb6deabb4340ec823b8575ce2300"
+        },
+        "linux-x86_64": {
+          "bytes": 445256,
+          "sha256": "2d0e40e7c9374a96471668a9fda2f8cc772ba81d22be949eec7fdbd554cdc802",
+          "signature": "1e3c4135b27f1bda4212706aa86779e8e62bdf54af2c41d32535ce7b4c419797874b7b9aa05b6166b001382fc9e78da89424a7ed47c77e0314b699736b875e0a"
+        }
+      }
+    },
+    "metadata": {
+      "author": "NodePulse",
+      "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，分析可能的瓶颈。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
+      "icon": "activity",
+      "min_agent_version": "0.5.0"
+    },
+    "report": {
+      "row_key": [
+        "kind",
+        "rank"
+      ],
+      "min_rows": 22,
+      "max_rows": 42,
+      "fields": {
+        "kind": {
+          "type": "enum",
+          "label": "指标",
+          "choices": [
+            "cores",
+            "load1",
+            "load5",
+            "load15",
+            "cpu_busy",
+            "iowait",
+            "steal",
+            "mem_total_mib",
+            "mem_available_mib",
+            "swap_total_mib",
+            "swap_free_mib",
+            "read_mib_s",
+            "write_mib_s",
+            "swap_in_mib_s",
+            "swap_out_mib_s",
+            "cpu_psi",
+            "io_psi",
+            "mem_psi",
+            "running",
+            "blocked",
+            "visible",
+            "truncated",
+            "cpu_top",
+            "rss_top"
+          ]
+        },
+        "rank": {
+          "type": "integer",
+          "label": "排名",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "pid": {
+          "type": "integer",
+          "label": "PID",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "nullable": true
+        },
+        "name": {
+          "type": "string",
+          "label": "进程名",
+          "max_length": 32,
+          "nullable": true
+        },
+        "value": {
+          "type": "number",
+          "label": "测量值",
+          "minimum": 0,
+          "maximum": 1000000000000,
+          "nullable": true
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "kind",
+          "rank",
+          "pid",
+          "name",
+          "value"
+        ]
+      }
+    ],
+    "descriptor_sha256": "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa"
+  },
+  {
+    "manifest": {
+      "cache_ttl_sec": 60,
+      "category": "system",
+      "id": "nodepulse-security",
+      "limits": {
+        "memory_mib": 16,
+        "min_interval_sec": 60,
+        "stderr_bytes": 1024,
+        "stdout_bytes": 16384,
+        "timeout_sec": 10
+      },
+      "manifest_version": 1,
+      "name": "安全巡检",
+      "parameters": {
+        "detail": {
+          "choices": [
+            "summary",
+            "full"
+          ],
+          "default": "summary",
+          "type": "enum"
+        },
+        "hours": {
+          "default": 24,
+          "maximum": 168,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "permissions": [
+        "system.read"
+      ],
+      "schema_version": 1,
+      "version": "0.2.0",
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 452800,
+          "sha256": "f9ae9b56346952916472c54c8ca1ddcda5869f805774e6f3d7dd53ad856ff98a",
+          "signature": "d85e5af0c84fde912d4843b25d3e157f8ad3da5b83e0e3d564cacecc50da4cef8012c90ae6ddf877b5cb629a6a7d026d9c5e4411580e857508ec0aea844a7b08"
+        },
+        "linux-x86_64": {
+          "bytes": 512688,
+          "sha256": "9922d01a26c72ff4076829e80ed007b44bf8b089e03bf8dcae77a9aaf1299c9d",
+          "signature": "893eda02de9cb777f2c5a8c6ab98d2922406040fcdaf299b7d930e725120b2b30ddefd527bce047fb2f9e9b6f15713a722326995a39347ad2674b16dfcfa5c03"
+        }
+      }
+    },
+    "metadata": {
+      "author": "FeatherProbe",
+      "description": "只读安全巡检：监听端口、root 进程、UID 0 与登录 shell 账户计数、安全更新与防火墙模块状态；SSH 失败登录普通模式仅在日志可读时统计，不可读时提示启用高级统计。高级 SSH 登录失败统计走节点本机采集器通道，每次 TOTP 或 Telegram 确认，结果短暂私密可见。不运行外部命令，不回传用户名、命令行或原始日志。",
+      "icon": "server",
+      "min_agent_version": "0.5.0"
+    },
+    "report": {
+      "fields": {
+        "detail": {
+          "label": "说明",
+          "max_length": 128,
+          "nullable": true,
+          "type": "string"
+        },
+        "kind": {
+          "choices": [
+            "overall",
+            "ssh_failed",
+            "ssh_sources",
+            "ssh_top",
+            "listen_total",
+            "listen_any",
+            "listen_truncated",
+            "listen_port",
+            "root_processes",
+            "proc_total",
+            "proc_truncated",
+            "uid0_accounts",
+            "login_shell_accounts",
+            "updates",
+            "firewall"
+          ],
+          "label": "检测项",
+          "type": "enum"
+        },
+        "label": {
+          "label": "标签",
+          "max_length": 64,
+          "nullable": true,
+          "type": "string"
+        },
+        "rank": {
+          "label": "排名",
+          "maximum": 64,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "choices": [
+            "ok",
+            "notice",
+            "risk",
+            "unavailable"
+          ],
+          "label": "状态",
+          "type": "enum"
+        },
+        "value": {
+          "label": "数值",
+          "maximum": 1000000000,
+          "minimum": 0,
+          "nullable": true,
+          "type": "number"
+        }
+      },
+      "max_rows": 87,
+      "min_rows": 13,
+      "row_key": [
+        "kind",
+        "rank"
+      ]
+    },
+    "standard_version": "1.1",
+    "views": [
+      {
+        "columns": [
+          "kind",
+          "rank",
+          "label",
+          "value",
+          "status",
+          "detail"
+        ],
+        "type": "table"
+      },
+      {
+        "field": "status",
+        "negative": [
+          "notice",
+          "risk"
+        ],
+        "positive": [
+          "ok"
+        ],
+        "type": "status"
+      }
+    ],
+    "descriptor_sha256": "82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e"
+  },
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-trace",
+      "name": "路由跟踪工具",
+      "version": "0.1.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "network.https"
+      ],
+      "parameters": {
+        "target": {
+          "type": "enum",
+          "choices": [
+            "cloudflare",
+            "google",
+            "alidns"
+          ],
+          "default": "cloudflare"
+        },
+        "ip": {
+          "type": "enum",
+          "choices": [
+            "4",
+            "6"
+          ],
+          "default": "4"
+        },
+        "max_hops": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32,
+          "default": 24
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 1000,
+          "default": 800
+        }
+      },
+      "limits": {
+        "timeout_sec": 36,
+        "stdout_bytes": 8192,
+        "stderr_bytes": 1024,
+        "memory_mib": 16,
+        "min_interval_sec": 60
+      },
+      "cache_ttl_sec": 60,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 378856,
+          "sha256": "095209aba354bd96b3025002046a643cb81476c2f00797f54afbe82e9199df65",
+          "signature": "e5e470a6a586807c734b79ed69f00569679dca56fded1a7d2c12a4ce12f341bf2c96d5f713d168cff59dba8abd4acfcc2921bae2ca2cd56bed135d78be1ecb0b"
+        },
+        "linux-x86_64": {
+          "bytes": 424264,
+          "sha256": "061f1c177bacc4f8eb4e45af11e2aa1e861fb604e79e336a19b16bd751d9e95d",
+          "signature": "8e6ca2df90d5deeb35010f20ec9b18e41d402b1323e12de6eeacd74071dfbf36e94735b2b17f6b948bf7c1d1d81c032bdbe958fd903de509b3561c0de047990c"
+        }
+      }
+    },
+    "metadata": {
+      "author": "NodePulse",
+      "description": "查看每一跳的 IP 和往返延迟。仅向所选的公共 DNS 服务（Cloudflare、Google 或阿里云）的 HTTPS 端口（TCP 443）发起握手。目标可见出口 IP，插件不发送应用数据。路由 IP（可能含内网地址）和延迟仅回传面板。建议使用 Linux 5.11 及以上。",
+      "icon": "network",
+      "min_agent_version": "0.5.0"
+    },
+    "report": {
+      "row_key": [
+        "hop"
+      ],
+      "min_rows": 1,
+      "max_rows": 32,
+      "fields": {
+        "hop": {
+          "type": "integer",
+          "label": "跳数",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "address": {
+          "type": "string",
+          "label": "响应地址",
+          "max_length": 45,
+          "nullable": true
+        },
+        "rtt_ms": {
+          "type": "number",
+          "label": "往返延迟",
+          "minimum": 0,
+          "maximum": 36000,
+          "unit": "ms",
+          "nullable": true
+        },
+        "status": {
+          "type": "enum",
+          "label": "状态",
+          "choices": [
+            "hop",
+            "reached",
+            "timeout",
+            "unreachable",
+            "refused",
+            "unavailable",
+            "unknown"
+          ]
+        },
+        "destination": {
+          "type": "string",
+          "label": "目标地址",
+          "max_length": 45
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "hop",
+          "address",
+          "rtt_ms",
+          "status",
+          "destination"
+        ]
+      },
+      {
+        "type": "chart",
+        "style": "line",
+        "x": "hop",
+        "y": "rtt_ms"
+      }
+    ],
+    "descriptor_sha256": "81d0022b2bf562f9131cd99e3ed45117b1faaef63378266862795ca697563b6c"
+  }
+]
