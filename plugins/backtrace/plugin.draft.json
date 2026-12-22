@@ -1,0 +1,43 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-backtrace",
+    "name": "回程线路检测",
+    "version": "0.2.0",
+    "schema_version": 1,
+    "category": "network",
+    "permissions": ["network.icmp"],
+    "parameters": {
+      "targets": {"type": "enum_list", "choices": ["bj_ct", "sh_ct", "gz_ct", "cd_ct", "bj_cu", "sh_cu", "gz_cu", "cd_cu", "bj_cm", "sh_cm", "gz_cm", "cd_cm", "cd_edu"], "default": ["bj_ct", "sh_ct", "gz_ct", "cd_ct", "bj_cu", "sh_cu", "gz_cu", "cd_cu", "bj_cm", "sh_cm", "gz_cm", "cd_cm", "cd_edu"]},
+      "max_hops": {"type": "integer", "minimum": 1, "maximum": 30, "default": 30},
+      "timeout_ms": {"type": "integer", "minimum": 100, "maximum": 800, "default": 600}
+    },
+    "limits": {"timeout_sec": 150, "stdout_bytes": 65536, "stderr_bytes": 1024, "memory_mib": 32, "min_interval_sec": 60},
+    "cache_ttl_sec": 300
+  },
+  "metadata": {
+    "author": "NodePulse",
+    "description": "从本机检测到北京、上海、广州、成都三网和成都教育网的回程，按途经 AS 识别骨干线路。仅向所选固定目标发送 IPv4 ICMP，每跳一次，目标可见出口 IP。跳点 IP（可能含内网地址）和延迟只回传面板，离线匹配 AS。非特权 ping 受限时，已授权的 Agent 可代测。插件不获得原始套接字权限，无需修改系统设置。",
+    "icon": "network",
+    "min_agent_version": "0.7.0"
+  },
+  "report": {
+    "row_key": ["target", "hop"],
+    "min_rows": 1,
+    "max_rows": 390,
+    "fields": {
+      "target": {"type": "enum", "label": "回程目标", "choices": ["bj_ct", "sh_ct", "gz_ct", "cd_ct", "bj_cu", "sh_cu", "gz_cu", "cd_cu", "bj_cm", "sh_cm", "gz_cm", "cd_cm", "cd_edu"]},
+      "hop": {"type": "integer", "label": "跳数", "minimum": 1, "maximum": 30},
+      "address": {"type": "string", "label": "响应地址", "max_length": 15, "nullable": true},
+      "rtt_ms": {"type": "number", "label": "往返延迟", "minimum": 0, "maximum": 150000, "unit": "ms", "nullable": true},
+      "asn": {"type": "integer", "label": "AS 编号", "minimum": 1, "maximum": 4294967295, "nullable": true},
+      "country": {"type": "string", "label": "AS 登记地", "max_length": 2, "nullable": true},
+      "status": {"type": "enum", "label": "状态", "choices": ["hop", "reached", "timeout", "unreachable", "unavailable", "unknown"]},
+      "line": {"type": "enum", "label": "途经网络", "choices": ["ct163", "cn2", "cu4837", "cu9929", "cug", "cmi", "cmin2", "cmnet", "cernet", "unknown"]}
+    }
+  },
+  "views": [
+    {"type": "table", "columns": ["target", "hop", "address", "asn", "country", "line", "rtt_ms", "status"]}
+  ]
+}

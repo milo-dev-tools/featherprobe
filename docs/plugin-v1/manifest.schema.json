@@ -1,0 +1,98 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "manifest.schema.json",
+  "title": "FeatherProbe 插件清单 v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest_version", "id", "name", "version", "schema_version", "category", "permissions", "parameters", "limits", "cache_ttl_sec", "artifacts"],
+  "properties": {
+    "manifest_version": { "const": 1 },
+    "id": { "type": "string", "pattern": "^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 48 },
+    "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+    "version": { "$ref": "#/$defs/version" },
+    "schema_version": { "const": 1 },
+    "category": { "enum": ["network", "system", "benchmark"] },
+    "permissions": {
+      "type": "array", "uniqueItems": true,
+      "items": { "enum": ["network.https", "network.icmp", "system.read", "cpu.benchmark", "disk.temporary", "network.bulk"] },
+      "if": { "contains": { "const": "network.icmp" } },
+      "then": { "maxItems": 1 }
+    },
+    "parameters": {
+      "type": "object", "maxProperties": 16,
+      "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,31}$", "not": { "enum": ["json", "help", "version", "pretty", "list"] } },
+      "additionalProperties": {
+        "oneOf": [
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["type", "minimum", "maximum", "default"],
+            "properties": {
+              "type": { "const": "integer" },
+              "minimum": { "$ref": "#/$defs/uint" },
+              "maximum": { "$ref": "#/$defs/uint" },
+              "default": { "$ref": "#/$defs/uint" }
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["type", "choices", "default"],
+            "properties": {
+              "type": { "const": "enum" },
+              "choices": { "$ref": "#/$defs/list" },
+              "default": { "$ref": "#/$defs/token" }
+            }
+          },
+          {
+            "type": "object", "additionalProperties": false,
+            "required": ["type", "choices", "default"],
+            "properties": {
+              "type": { "const": "enum_list" },
+              "choices": { "$ref": "#/$defs/list" },
+              "default": { "$ref": "#/$defs/list" }
+            }
+          }
+        ]
+      }
+    },
+    "limits": {
+      "type": "object", "additionalProperties": false,
+      "required": ["timeout_sec", "stdout_bytes", "stderr_bytes", "memory_mib", "min_interval_sec"],
+      "properties": {
+        "timeout_sec": { "type": "integer", "minimum": 1, "maximum": 360 },
+        "stdout_bytes": { "type": "integer", "minimum": 1, "maximum": 65536 },
+        "stderr_bytes": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "memory_mib": { "type": "integer", "minimum": 1, "maximum": 512 },
+        "min_interval_sec": { "type": "integer", "minimum": 1, "maximum": 86400 }
+      }
+    },
+    "cache_ttl_sec": { "type": "integer", "minimum": 0, "maximum": 86400 },
+    "artifacts": {
+      "type": "object", "additionalProperties": false,
+      "required": ["linux-x86_64", "linux-aarch64"],
+      "properties": {
+        "linux-x86_64": { "$ref": "#/$defs/signedArtifact" },
+        "linux-aarch64": { "$ref": "#/$defs/signedArtifact" },
+        "macos-aarch64": { "$ref": "#/$defs/artifact" }
+      }
+    }
+  },
+  "$defs": {
+    "version": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,8})([.](0|[1-9][0-9]{0,8})){2}$", "maxLength": 32 },
+    "uint": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
+    "token": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$" },
+    "list": { "type": "array", "minItems": 1, "maxItems": 64, "uniqueItems": true, "items": { "$ref": "#/$defs/token" } },
+    "signedArtifact": {
+      "$ref": "#/$defs/artifact",
+      "type": "object",
+      "required": ["signature"]
+    },
+    "artifact": {
+      "type": "object", "additionalProperties": false, "required": ["bytes", "sha256"],
+      "properties": {
+        "bytes": { "type": "integer", "minimum": 1, "maximum": 67108864 },
+        "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "signature": { "type": "string", "pattern": "^[a-f0-9]{128}$" }
+      }
+    }
+  }
+}
