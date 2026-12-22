@@ -238,7 +238,7 @@ window.telegramUI = (() => {
     plugin: "授权本次 SSH 登录失败统计",
   };
   let approval;
-  async function approve(purpose, target, {device, grant_hours,action,signal:owner} = {}) {
+  async function approve(purpose, target, {device, grant_hours,action,plugin,signal:owner} = {}) {
     if (dialog.open || owner?.aborted) return null;
     const controller = approval = new AbortController();
     const { signal } = controller;
@@ -263,7 +263,7 @@ window.telegramUI = (() => {
     dialog.showModal();
     try {
       const data = await request("/api/telegram/start", purpose === "plugin"
-        ? {purpose,server_id:target,action} : {purpose,[field]:target,grant_hours}, signal);
+        ? {purpose,server_id:target,action,plugin} : {purpose,[field]:target,grant_hours}, signal);
       signal.throwIfAborted();
       const result = await challenge(container, data, controller, "请打开 Telegram，核对操作和下方号码后确认。");
       if (!result.proof) throw new Error("invalid_proof");

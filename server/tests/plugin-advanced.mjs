@@ -6,7 +6,7 @@ import {AdvancedPlugins} from "../src/plugin-advanced.js";
 import {PluginStore} from "../src/plugins.js";
 import {permissionProfile, sshSummary as policy} from "../src/plugin-contract.js";
 
-const {action,id:plugin,version,descriptor_sha256,capability} = policy;
+const {action,capability} = policy; const {id:plugin,version,descriptor_sha256} = policy.releases[0];
 const report = {action,failed_password:1,failed_publickey:2,bytes:512,truncated:false};
 const endpoint = "https://panel.invalid/api/servers/node/plugin-advanced";
 const session = {id:randomUUID()};
@@ -36,9 +36,9 @@ function fixture(t) {
   hub.plugins = new PluginStore(hub);
   const restore = ()=>{hub.advanced = new AdvancedPlugins(hub);};
   restore();
-  const start = ()=>hub.advanced.route(new Request(endpoint,{method:"POST",
+  const start = (pluginId)=>hub.advanced.route(new Request(endpoint,{method:"POST",
     headers:{origin:"https://panel.invalid","content-type":"application/json"},
-    body:JSON.stringify({action,proof:"fixture"})}),"node",null,false,session);
+    body:JSON.stringify({action,...(pluginId && {plugin:pluginId}),proof:"fixture"})}),"node",null,false,session);
   const send = (type, fields, transform=String) => {
     const msg = {type,protocol_version:1,run_id:commands.at(-1).run_id,...fields};
     hub.plugins.message(state,msg,transform(JSON.stringify(msg)));
@@ -49,7 +49,7 @@ function fixture(t) {
 }
 
 test("a profile cannot be selected by a plugin author, and resource cost is independent",()=>{
-  const m={...policy,permissions:["system.read"]};
+  const m={...policy.releases[0],permissions:["system.read"]};
   assert.deepEqual(permissionProfile(m).optional,[action]);
   for (const change of [{id:"nodepulse-community"},{version:"0.2.1"},{descriptor_sha256:"0".repeat(64)}]) {
     const p=permissionProfile({...m,...change,tier:"advanced",optional:[action]});
@@ -125,4 +125,35 @@ test("changed inventory, timeout, socket replacement and node deletion fail clos
   hub.plugins.removeServer("node");
   assert.equal((await read()).error,"run_not_found");
   assert.deepEqual(receipts.map(([,d])=>d.reason),["policy_denied","timeout","offline","server_deleted"]);
+});
+
+test("security 0.2.0 is a second reviewed entry; either plugin can start, unknown or cross-paired cannot",async t=>{
+  const security = policy.releases[1];
+  assert.equal(security.id,"nodepulse-security");
+  assert.deepEqual(permissionProfile({...security,permissions:["system.read"]}).optional,[action]);
+  assert.deepEqual(permissionProfile({...security,version:"0.1.0",permissions:["system.read"]}).optional,[]);
+  const {state,hub,commands,start,send,read} = fixture(t);
+  // Unknown plugin id is rejected before any verification is spent.
+  assert.equal((await start("nodepulse-docker")).status,400);
+  // Security not installed yet: its entry is closed, load entry unaffected.
+  assert.equal((await (await start(security.id)).json()).error,"not_installed");
+  // Install security 0.2.0 with the pinned descriptor and a matching catalog
+  // release (the signed catalog entry lands with signing; inject it here).
+  state.plugins.push({id:security.id,version:security.version,
+    descriptor_sha256:security.descriptor_sha256,schema_version:1,enabled:true});
+  hub.plugins.registry.set(security.id,{id:security.id,version:security.version,
+    descriptor_sha256:security.descriptor_sha256,schema_version:1,
+    metadata:{min_agent_version:"0.5.0"}});
+  assert.equal((await start(security.id)).status,202);
+  assert.equal(commands.at(-1).plugin,security.id);
+  assert.equal(commands.at(-1).descriptor_sha256,security.descriptor_sha256);
+  send("plugin_started",{plugin:security.id,version:security.version});
+  send("plugin_result",{report});
+  assert.deepEqual((await read()).report,report);
+  t.mock.timers.tick(60_000);
+  // Disabling security closes only its entry; load still starts.
+  state.plugins.find(p=>p.id===security.id).enabled=false;
+  assert.equal((await (await start(security.id)).json()).error,"disabled");
+  assert.equal((await start()).status,202);
+  assert.equal(commands.at(-1).plugin,plugin);
 });

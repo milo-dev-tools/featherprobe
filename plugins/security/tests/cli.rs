@@ -25,7 +25,7 @@ const FIXED_KINDS: [&str; 13] = [
 
 #[test]
 fn metadata_and_validation() {
-    assert_eq!(run(&["--version"]).stdout, b"nodepulse-security 0.1.0\n");
+    assert_eq!(run(&["--version"]).stdout, b"nodepulse-security 0.2.0\n");
     let help = String::from_utf8(run(&["--help"]).stdout).unwrap();
     assert!(help.contains("--hours") && help.contains("--detail"));
     assert!(help.contains("summary") && help.contains("65534"));

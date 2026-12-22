@@ -599,7 +599,7 @@ const nodePlugins = (() => {
       <p id="pr-ssh-note"></p>
       <details id="pr-ssh-setup" hidden>
         <summary>本机授权说明 ${icon("chevron-down",14)}</summary>
-        <p>请使用 Agent 0.9.0 或更高版本，通过 WSS 连接面板。管理员需在节点上安装并校验专用采集器，配置可信的 FEATHERPROBE_SSH_SUMMARY_SHA256 摘要后重启 Agent。<a href="https://github.com/milo-dev-tools/featherprobe/blob/nodepulse-agent-v0.9.0/collectors/ssh-summary/README.md" target="_blank" rel="noopener noreferrer">查看安装与授权步骤 ↗</a></p>
+        <p>请使用 Agent 0.9.0 或更高版本（安全巡检入口需 0.11.0 或更高版本），通过 WSS 连接面板。管理员需在节点上安装并校验专用采集器，配置可信的 FEATHERPROBE_SSH_SUMMARY_SHA256 摘要后重启 Agent。<a href="https://github.com/milo-dev-tools/featherprobe/blob/nodepulse-agent-v0.9.0/collectors/ssh-summary/README.md" target="_blank" rel="noopener noreferrer">查看安装与授权步骤 ↗</a></p>
       </details>
       <div id="pr-ssh-output" role="status"></div>
       <button type="button" id="pr-ssh-start" aria-haspopup="dialog">${icon("shield-check")}验证并统计</button>
@@ -703,7 +703,7 @@ const nodePlugins = (() => {
         <div class="modal-head"><h2 id="pr-approval-title">授权本次 SSH 统计</h2>
           <button class="btn ghost" type="button" aria-label="取消验证" id="pr-approval-close">✕</button></div>
         <div class="term-auth-node"><b>${esc(node.name)}</b><span>${esc(node.id)}</span></div>
-        <p id="pr-approval-scope">系统性能诊断 v${esc(v.plugin.version)} 将读取 auth.log 或 secure 末尾最多 1 MiB，统计密码和公钥登录失败记录。仅授权本次统计，原始日志保留在服务器上。</p>
+        <p id="pr-approval-scope">${esc(pluginName(v.plugin))} v${esc(v.plugin.version)} 将读取 auth.log 或 secure 末尾最多 1 MiB，统计密码和公钥登录失败记录。仅授权本次统计，原始日志保留在服务器上。</p>
         ${conf.totp_enabled ? `<label>验证器动态码
           <input id="pr-approval-code" type="text" inputmode="numeric" autocomplete="one-time-code"
             pattern="[0-9]{6}" maxlength="6" required placeholder="输入新的 6 位验证码"></label>
@@ -728,10 +728,10 @@ const nodePlugins = (() => {
         error.textContent = "";
         busy(true);
         try {
-          const proof = telegram && await telegramUI.approve("plugin",v.id,{action,signal:task.options.signal});
+          const proof = telegram && await telegramUI.approve("plugin",v.id,{action,plugin:v.plugin.id,signal:task.options.signal});
           if (active !== task || !allowed() || !dialog.open || (telegram && !proof)) return;
           task.timeout = setTimeout(() => end(task,"统计超时，请稍后重试。"),25000);
-          const run = await api(path,{...task.options,method:"POST",body:JSON.stringify({action,...(telegram ? {proof} : {totp})})});
+          const run = await api(path,{...task.options,method:"POST",body:JSON.stringify({action,plugin:v.plugin.id,...(telegram ? {proof} : {totp})})});
           if (active !== task) return;
           if (typeof run?.run_id !== "string" || !/^[\w-]{1,64}$/.test(run.run_id) || run.action !== action)
             throw Error("invalid_report");

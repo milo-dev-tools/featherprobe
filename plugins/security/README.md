@@ -1,6 +1,6 @@
-# 安全巡检 0.1.0
+# 安全巡检 0.2.0
 
-在「插件商店」安装「安全巡检」，在服务器页面进入插件、启用并开始检测。支持 Linux x86_64、aarch64，要求 Agent 0.5.0 及以上和 `plugin_generic_v1` 能力。仅声明 `system.read` 权限，只读本机文件与 `/proc`，不联网、不运行任何外部命令、不写文件。
+在「插件商店」安装「安全巡检」，在服务器页面进入插件、启用并开始检测。支持 Linux x86_64、aarch64，要求 Agent 0.5.0 及以上和 `plugin_generic_v1` 能力。普通巡检仅声明 `system.read` 权限，只读本机文件与 `/proc`，不联网、不运行任何外部命令、不写文件。商店标识为「普通权限 · 可选高级权限」：可选的「SSH 登录失败统计」走节点本机[独立采集器](../../collectors/ssh-summary/README.md)高级通道（需 Agent 0.11.0 或更高版本、管理员在本机安装并授权采集器），每次 TOTP 或 Telegram 确认，结果 60 秒内仅原登录会话可见，不入普通报告、不可导出或分享。普通巡检本身不因此获得日志权限。
 
 ## 检测项
 
@@ -22,7 +22,7 @@
 
 通用插件以 UID/GID 65534 运行，受 seccomp 过滤器限制：禁止写文件，无网络权限时禁止建 socket；`system.read` 只是只读声明，不提升文件权限。因此以下情况是常态而非故障，插件一律降级为 `unavailable` 并在 detail 注明原因类别（missing / denied / error），绝不伪造数据，也不调用外部命令绕过：
 
-- **SSH 日志通常无权读**。`/var/log/auth.log`、`/var/log/secure` 一般为 root:adm 0640，65534 读不到，`ssh_failed`、`ssh_sources` 将为 unavailable，总体评级至少 notice。journald 同样不可达，本插件不读 journald，也不解析 `/var/log/wtmp` 二进制格式（近期登录用户改为上面的账户计数）。只有日志文件对所有人可读、或管理员另行放宽权限时才能统计；放宽认证日志权限本身有隐私代价，请自行权衡。日志可读但在统计窗口内未更新时（例如已改用 journald、rsyslog 停用后留下旧文件），`ssh_failed` 至少为 notice 并在 detail 注明，此时 0 次不代表无失败登录。
+- **SSH 日志通常无权读**。`/var/log/auth.log`、`/var/log/secure` 一般为 root:adm 0640，65534 读不到，`ssh_failed`、`ssh_sources` 将为 unavailable 并提示可启用高级 SSH 统计，总体评级至少 notice。journald 同样不可达，本插件不读 journald，也不解析 `/var/log/wtmp` 二进制格式（近期登录用户改为上面的账户计数）。只有日志文件对所有人可读、或管理员另行放宽权限时才能统计；放宽认证日志权限本身有隐私代价，请自行权衡。日志可读但在统计窗口内未更新时（例如已改用 journald、rsyslog 停用后留下旧文件），`ssh_failed` 至少为 notice 并在 detail 注明，此时 0 次不代表无失败登录。
 - **防火墙规则无法核验**。`iptables` / `nft` 列规则需要 root，本插件只报告内核模块是否加载。loaded 不等于规则正确，not_loaded 也可能只是模块按需加载或使用外部防火墙，detail 中已注明。
 - **待更新补丁只读判断**。不运行 apt/yum/dnf，不联网刷新索引；没有 update-notifier 数据时只能给 unknown / unavailable（Debian 及 RHEL 系无此数据源时即如此，detail 会说明）。可解析新旧两种英文 update-notifier 格式（`packages can be updated` 与 `updates can be applied immediately`），本地化文案无法解析时为 unknown。update-notifier 文件可能数天未刷新，detail 给出数据天数。
 - **进程信息受权限与 hidepid 影响**。其他用户的 `/proc/<pid>/fd` 通常不可读，监听进程名多为空；hidepid=2 时进程总数与 root 计数只覆盖可见部分。状态不可读的进程数在 detail 注明。
@@ -55,7 +55,7 @@
 
 ```sh
 nodepulse-security --version
-# nodepulse-security 0.1.0
+# nodepulse-security 0.2.0
 nodepulse-security --json                       # 默认 --hours 24 --detail summary
 nodepulse-security --json --hours 168 --detail full
 ```
@@ -63,8 +63,8 @@ nodepulse-security --json --hours 168 --detail full
 `--json` 输出单行 JSON（LF 结尾）。无权读认证日志的典型降级片段（节选自 `results`）：
 
 ```json
-{"kind":"ssh_failed","rank":0,"label":"24h","value":null,"status":"unavailable","detail":"auth.log:denied secure:missing · 日志不可读，journald 不可达"}
-{"kind":"ssh_sources","rank":0,"label":null,"value":null,"status":"unavailable","detail":"日志不可读，无法统计来源"}
+{"kind":"ssh_failed","rank":0,"label":"24h","value":null,"status":"unavailable","detail":"auth.log:denied secure:missing · 日志不可读，可启用高级 SSH 统计（采集器逐次确认）"}
+{"kind":"ssh_sources","rank":0,"label":null,"value":null,"status":"unavailable","detail":"日志不可读，无法统计来源；高级 SSH 统计只汇总失败总数"}
 ```
 
 `value` 为 `null` 表示无法判断，不表示 0 次失败。完整结构见[样本报告](report.example.json)。

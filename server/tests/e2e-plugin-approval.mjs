@@ -75,7 +75,7 @@ test("Telegram authorizes one SSH summary on one live Agent and reports verified
     if (proof) secrets.push(proof);
     return {proof,latest:() => edits.findLast(e => e.message_id === message_id)?.text || ""};
   }
-  const {action,capability,id:plugin,version,descriptor_sha256} = policy;
+  const {action,capability} = policy; const {id:plugin,version,descriptor_sha256} = policy.releases[0];
   async function connect(name) {
     const {id,token} = await api("servers",{name},201);
     secrets.push(token);

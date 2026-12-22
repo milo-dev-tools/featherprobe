@@ -603,7 +603,10 @@ fn collect_ssh_from(families: &[[&str; 2]], hours: u32, now: i64, offset: i64) -
     }
     SshOutcome {
         stats: None,
-        detail: format!("{} · 日志不可读，journald 不可达", reasons.join(" ")),
+        detail: format!(
+            "{} · 日志不可读，可启用高级 SSH 统计（采集器逐次确认）",
+            reasons.join(" ")
+        ),
         stale: false,
     }
 }
@@ -1359,7 +1362,7 @@ fn run(hours: u32, detail: Detail) -> Option<()> {
                 None,
                 None,
                 "unavailable",
-                Some("日志不可读，无法统计来源".to_string()),
+                Some("日志不可读，无法统计来源；高级 SSH 统计只汇总失败总数".to_string()),
             ));
         }
     }

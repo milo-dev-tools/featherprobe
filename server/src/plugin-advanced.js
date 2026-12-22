@@ -1,7 +1,7 @@
 // Private, one-use actions share the node's execution slot, never the ordinary
 // report/history table. No executable path, parameters or raw log from a caller.
 import { json } from "./auth.js";
-import { allowsSummary, sshSummary as policy, strictTokens } from "./plugin-contract.js";
+import { allowsSummary, sshSummary as policy, bindingRelease, summaryRelease, strictTokens } from "./plugin-contract.js";
 import { currentPlugins, genericError, readPluginBody } from "./plugins.js";
 
 const timeout = 5, cooldown = 60_000;
@@ -36,27 +36,34 @@ export class AdvancedPlugins {
 
   // Re-evaluate against this socket's exact inventory. A Telegram proof must
   // not travel across a reconnect, disable/re-enable, update, or node rename.
-  inspect(server, action) {
-    if (typeof server !== "string" || action !== policy.action) return {error:"invalid_params"};
+  inspect(server, action, pluginId = "nodepulse-load") {
+    const release = summaryRelease(pluginId);
+    if (typeof server !== "string" || action !== policy.action || !release) return {error:"invalid_params"};
     const node = this.hub.serverRow(server);
     if (!node) return {error:"server_not_found"};
     const ws = this.hub.agentSocket(server), att = ws?.deserializeAttachment();
     if (!att?.connection || att.server_id !== server) return {error:"offline"};
     if (!att.ssh_summary || !att.summary_generation || !att.capabilities?.includes(policy.capability))
       return {error:"policy_denied"};
-    const item = currentPlugins(att,node)?.find(p => p.id === policy.id);
+    const item = currentPlugins(att,node)?.find(p => p.id === release.id);
     if (!item) return {error:"not_installed"};
     if (!item.enabled) return {error:"disabled"};
-    const release = this.hub.plugins.resolve(policy.id,item);
-    if (!allowsSummary(item) || !allowsSummary(release) || item.schema_version !== 1 || genericError(att,release))
+    const catalog = this.hub.plugins.resolve(release.id,item);
+    if (!allowsSummary(item) || !allowsSummary(catalog) || item.schema_version !== 1 || genericError(att,catalog))
       return {error:"unsupported_version"};
     const binding = JSON.stringify([action,server,node.name,att.connection,att.summary_generation,
-      policy.id,policy.version,policy.descriptor_sha256]);
-    return {binding,ws,att};
+      release.id,release.version,release.descriptor_sha256]);
+    return {binding,ws,att,release};
   }
 
-  target(server, action) {
-    return this.inspect(server,action).binding ?? null;
+  target(server, action, pluginId) {
+    return this.inspect(server,action,pluginId).binding ?? null;
+  }
+
+  // The binding is Hub-generated; recover which reviewed release a stored
+  // run belongs to so status/result checks re-validate that exact entry.
+  bindingPlugin(binding) {
+    return bindingRelease(binding)?.id ?? null;
   }
 
   busy(server) {
@@ -111,10 +118,12 @@ export class AdvancedPlugins {
     if (raw.length > 1024 || !strictTokens(raw)) return this.finish(row,"invalid_report");
     if (msg.type === "plugin_error")
       return this.finish(row,allowedErrors.has(msg.code) ? msg.code : "plugin_failed");
-    if (!this.hub.auth.active(row.owner) || this.target(row.server,policy.action) !== row.binding)
+    const release = summaryRelease(this.bindingPlugin(row.binding));
+    if (!release || !this.hub.auth.active(row.owner) ||
+        this.target(row.server,policy.action,release.id) !== row.binding)
       return this.finish(row,"policy_denied");
     if (msg.type === "plugin_started" && row.status === "pending" &&
-        msg.plugin === policy.id && msg.version === policy.version) {
+        msg.plugin === release.id && msg.version === release.version) {
       this.sql.exec("UPDATE plugin_private SET status='running' WHERE server=?",row.server);
       return;
     }
@@ -132,12 +141,15 @@ export class AdvancedPlugins {
     if (!session?.id || !this.hub.auth.active(session.id)) return fail("unauthorized",401);
     if (runId) return this.status(server,runId,cancel,session);
     const body = await readPluginBody(request);
-    if (body?.action !== policy.action || Object.keys(body).some(k=>!["action","totp","proof"].includes(k)) ||
+    if (body?.action !== policy.action ||
+        Object.keys(body).some(k=>!["action","plugin","totp","proof"].includes(k)) ||
+        ("plugin" in body && !summaryRelease(body.plugin)) ||
         ("proof" in body && "totp" in body)) return fail("invalid_params");
+    const pluginId = body.plugin ?? "nodepulse-load";
     const {auth,plugins} = this.hub;
     const node = this.hub.serverRow(server);
     if (!node) return fail("server_not_found",404);
-    const grant = plugins.operation(request,session,node,"authorize",policy);
+    const grant = plugins.operation(request,session,node,"authorize",summaryRelease(pluginId));
     const verification = "totp" in body ? "totp" : "proof" in body ? "telegram" : "";
     const deny = (reason,status) => {
       grant.record(status === 429 ? "limited" : "denied",{reason,verification,scope:policy.action});
@@ -145,7 +157,7 @@ export class AdvancedPlugins {
       return fail(reason,status);
     };
     if (!verification) return deny("verification_required",403);
-    const plan = this.inspect(server,body.action);
+    const plan = this.inspect(server,body.action,pluginId);
     if (plan.error) return deny(plan.error,409);
     // Don't spend an authenticator code during cooldown. A Telegram proof
     // already exists, so redeem it and return the actual outcome to the Bot.
@@ -156,14 +168,14 @@ export class AdvancedPlugins {
 
     // No asynchronous work between the final checks, reservation and send.
     if (!auth.active(session.id)) return deny("unauthorized",401);
-    const current = this.inspect(server,body.action);
+    const current = this.inspect(server,body.action,pluginId);
     if (current.binding !== plan.binding) return deny("policy_denied",409);
     const reason = this.blocked(server);
     if (reason) return deny(reason,reason === "busy" ? 409 : 429);
     const now = Date.now();
     const ref = crypto.randomUUID(), token = crypto.randomUUID(), deadline = now + (timeout+5)*1000;
     grant.record("success",{verification,scope:policy.action},ref);
-    const audit = plugins.operation(request,session,node,policy.action,policy).record("pending",{verification},ref);
+    const audit = plugins.operation(request,session,node,policy.action,plan.release).record("pending",{verification},ref);
     const receipt = auth.feedback.defer(request,"running");
     this.sql.exec(`INSERT OR REPLACE INTO plugin_private
       (server,run_id,owner,connection,binding,created,deadline,expires,status,audit_id,receipt)
@@ -172,7 +184,7 @@ export class AdvancedPlugins {
     this.hub.ctx.waitUntil(this.hub.wakeBy(deadline));
     try {
       current.ws.send(JSON.stringify({type:"plugin_run",protocol_version:1,run_id:token,
-        plugin:policy.id,version:policy.version,descriptor_sha256:policy.descriptor_sha256,
+        plugin:plan.release.id,version:plan.release.version,descriptor_sha256:plan.release.descriptor_sha256,
         action:policy.action,params:{},timeout_sec:timeout}));
     } catch {
       this.finish(this.row(server),"offline");
@@ -194,7 +206,7 @@ export class AdvancedPlugins {
       }
       row = this.row(server);
     }
-    if (row.report && this.target(server,policy.action) !== row.binding) return fail("run_not_found",404);
+    if (row.report && this.target(server,policy.action,this.bindingPlugin(row.binding)) !== row.binding) return fail("run_not_found",404);
     return json({run_id:runId,action:policy.action,status:row.status,
       ...(row.code && {code:row.code}),...(row.report && {report:JSON.parse(row.report)})});
   }

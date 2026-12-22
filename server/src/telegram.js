@@ -1,6 +1,6 @@
 // The Hub owns challenges. Only the public start code travels via Telegram.
 // Browser proofs, credentials and session identifiers must never reach chat.
-import { sshSummary } from "./plugin-contract.js";
+import { bindingRelease } from "./plugin-contract.js";
 
 const WEBHOOK = "/api/telegram/webhook";
 const BOT_TOKEN = /^[1-9]\d{0,18}:[A-Za-z0-9_-]{6,128}$/;
@@ -111,7 +111,11 @@ function approvalTarget({ purpose, server, server_name, audit_id, action_target 
     const lines = [`服务器  ${line(server_name)}`, `节点 ID  ${line(server)}`];
     if (["enable","terminal"].includes(purpose) && ["12","24"].includes(action_target))
       lines.push(`连接授权  最长 ${action_target} 小时，随当前登录失效`);
-    if (purpose === "plugin") lines.push(`插件  系统性能诊断 v${sshSummary.version} · 仅本次只读`);
+    if (purpose === "plugin") {
+      const release = bindingRelease(action_target);
+      const name = release?.id === "nodepulse-security" ? "安全巡检" : "系统性能诊断";
+      lines.push(`插件  ${name} v${release?.version ?? "0.2.0"} · 仅本次只读`);
+    }
     return lines;
   }
   if (purpose === "audit") return [`审计记录  #${audit_id}`];

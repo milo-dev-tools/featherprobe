@@ -71,7 +71,7 @@ function pluginAccess(p) {
   const profile = pluginProfiles.get(p);
   const advanced = profile?.tier === "advanced" ||
     !!p.permissions?.some(key => !Object.hasOwn(pluginPermissions,key));
-  const ssh = !advanced && p.id === "nodepulse-load" && p.version === "0.2.0" &&
+  const ssh = !advanced && ["nodepulse-load","nodepulse-security"].includes(p.id) && p.version === "0.2.0" &&
     p.standard_version === "1.1" && !!profile?.optional.includes("ssh_summary");
   const highCost = profile?.high_cost === true ||
     !!p.permissions?.some(key => ["cpu.benchmark","network.bulk","disk.temporary"].includes(key));

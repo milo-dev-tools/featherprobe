@@ -17,13 +17,35 @@ export const isDigest = value => typeof value === "string" && /^[0-9a-f]{64}$/.t
 // This is a separate policy over verified releases. Display metadata, a
 // community signature or an Agent announcement cannot opt a release in.
 export const sshSummary = Object.freeze({
-  id:"nodepulse-load", version:"0.2.0",
-  descriptor_sha256:"2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa",
   action:"ssh_summary", capability:"plugin_ssh_summary_v1",
+  // Reviewed releases that may offer the optional action. Each entry is an
+  // exact id + version + signed descriptor digest; installing either plugin
+  // is enough, and disabling one only closes its own entry point.
+  // The security digest is the unsigned 0.2.0 descriptor digest and cannot
+  // match a signed release yet: signing changes plugin.json, so replace it
+  // with sha256 of the signed plugin.json (and the Agent pin) before the
+  // security entry can authorize anything. Until then it fails closed.
+  releases:Object.freeze([
+    Object.freeze({id:"nodepulse-load", version:"0.2.0",
+      descriptor_sha256:"2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa"}),
+    Object.freeze({id:"nodepulse-security", version:"0.2.0",
+      descriptor_sha256:"32965f7fc24a42b0b927c91442ff8474c980dc87e9817f5a1550666b738857e4"}),
+  ]),
 });
+export function summaryRelease(id) {
+  return sshSummary.releases.find(r => r.id === id) ?? null;
+}
+// Recover the reviewed release from a Hub-generated binding string.
+export function bindingRelease(binding) {
+  try {
+    const parts = JSON.parse(binding);
+    return Array.isArray(parts) ? summaryRelease(parts[5]) : null;
+  } catch { return null; }
+}
 export function allowsSummary(item) {
-  return item?.id === sshSummary.id && item.version === sshSummary.version &&
-    item.descriptor_sha256 === sshSummary.descriptor_sha256;
+  const release = summaryRelease(item?.id);
+  return !!release && item.version === release.version &&
+    item.descriptor_sha256 === release.descriptor_sha256;
 }
 
 // A review covers exactly this execution profile. A signed community
