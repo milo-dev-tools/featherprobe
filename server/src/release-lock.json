@@ -1,0 +1,117 @@
+{
+  "repository": "milo-dev-tools/featherprobe",
+  "agent": {
+    "version": "0.8.1",
+    "installer_sha256": "0794e77351492ae6c1f05b039b3ebdbf885f85fda36bd17b67dc05931194ca48"
+  },
+  "files": {
+    "/agent/nodepulse-agent-x86_64": {
+      "tag": "nodepulse-agent-v0.8.1",
+      "name": "nodepulse-agent-x86_64",
+      "sha256": "06cfe4128dce027d3de9d19cd487094bea9cf7121d6afafe601159a2da945782",
+      "bytes": 2253792
+    },
+    "/agent/nodepulse-agent-x86_64.sha256": {
+      "tag": "nodepulse-agent-v0.8.1",
+      "name": "nodepulse-agent-x86_64.sha256",
+      "sha256": "5dcc5e33633c48dd33535087b3afbbbed3e81ca082574320339d76c1bb7112c7",
+      "bytes": 89
+    },
+    "/agent/nodepulse-agent-aarch64": {
+      "tag": "nodepulse-agent-v0.8.1",
+      "name": "nodepulse-agent-aarch64",
+      "sha256": "09fff06fd124e97942e01ab5880d646e52061ecd9208dc91e238cc3f84ee7e15",
+      "bytes": 1908648
+    },
+    "/agent/nodepulse-agent-aarch64.sha256": {
+      "tag": "nodepulse-agent-v0.8.1",
+      "name": "nodepulse-agent-aarch64.sha256",
+      "sha256": "879edcc079c853fa867097e62a94ca9b57bf98593f5e78045ecb40925f7761e2",
+      "bytes": 90
+    },
+    "/plugins/media/nodepulse-media-linux-x86_64": {
+      "tag": "nodepulse-media-v0.1.0",
+      "name": "nodepulse-media-linux-x86_64",
+      "sha256": "d1ea53f4ebafd22077733fe736f39ba8ce2e1a80995b6bad26b38e1e01da2be7",
+      "bytes": 1838144
+    },
+    "/plugins/media/nodepulse-media-linux-aarch64": {
+      "tag": "nodepulse-media-v0.1.0",
+      "name": "nodepulse-media-linux-aarch64",
+      "sha256": "a0f41629a36f00c8bc8406ebfd6600c82af353d5d075b9b8e818c2166288f3f3",
+      "bytes": 1557920
+    },
+    "/plugins/backtrace/0.2.0/plugin.json": {
+      "tag": "nodepulse-backtrace-v0.2.0",
+      "name": "plugin.json",
+      "sha256": "73d56c38fc7a19cc979c26a3a5bbe2304bc666723b490d0986e51bd4b5c9b08c",
+      "bytes": 4491
+    },
+    "/plugins/backtrace/0.2.0/plugin.json.sig": {
+      "tag": "nodepulse-backtrace-v0.2.0",
+      "name": "plugin.json.sig",
+      "sha256": "74ed0499c368e3c6c3a557427044f20da2e5f400ce93b7639befa91c8fa52708",
+      "bytes": 129
+    },
+    "/plugins/backtrace/0.2.0/nodepulse-backtrace-linux-x86_64": {
+      "tag": "nodepulse-backtrace-v0.2.0",
+      "name": "nodepulse-backtrace-linux-x86_64",
+      "sha256": "0e18b889a19dbea47896ebc21dc95d9f69cb6370669f76ba1854e82fd615383e",
+      "bytes": 2616496
+    },
+    "/plugins/backtrace/0.2.0/nodepulse-backtrace-linux-aarch64": {
+      "tag": "nodepulse-backtrace-v0.2.0",
+      "name": "nodepulse-backtrace-linux-aarch64",
+      "sha256": "026111d6974ac2f267ab652fad605f9f613f10d2f02a80a6578659af662f4d9f",
+      "bytes": 2560968
+    },
+    "/plugins/load/0.2.0/plugin.json": {
+      "tag": "nodepulse-load-v0.2.0",
+      "name": "plugin.json",
+      "sha256": "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa",
+      "bytes": 3297
+    },
+    "/plugins/load/0.2.0/plugin.json.sig": {
+      "tag": "nodepulse-load-v0.2.0",
+      "name": "plugin.json.sig",
+      "sha256": "88e81c3fe8bafe09f1ac38febb9515d45f2ce0041f42f6a2e5582a4fd4a21d55",
+      "bytes": 129
+    },
+    "/plugins/load/0.2.0/nodepulse-load-linux-x86_64": {
+      "tag": "nodepulse-load-v0.2.0",
+      "name": "nodepulse-load-linux-x86_64",
+      "sha256": "2d0e40e7c9374a96471668a9fda2f8cc772ba81d22be949eec7fdbd554cdc802",
+      "bytes": 445256
+    },
+    "/plugins/load/0.2.0/nodepulse-load-linux-aarch64": {
+      "tag": "nodepulse-load-v0.2.0",
+      "name": "nodepulse-load-linux-aarch64",
+      "sha256": "6588a20ce7219dbcacb09bf1fb2d52842d38f3449033bcc44abf8cf8d919c870",
+      "bytes": 397920
+    },
+    "/plugins/trace/0.1.0/plugin.json": {
+      "tag": "nodepulse-trace-v0.1.0",
+      "name": "plugin.json",
+      "sha256": "81d0022b2bf562f9131cd99e3ed45117b1faaef63378266862795ca697563b6c",
+      "bytes": 3290
+    },
+    "/plugins/trace/0.1.0/plugin.json.sig": {
+      "tag": "nodepulse-trace-v0.1.0",
+      "name": "plugin.json.sig",
+      "sha256": "d3e34aa4a1eb76863296f15bd1d6822d269bff74ab20512e5054ffd033211e9d",
+      "bytes": 129
+    },
+    "/plugins/trace/0.1.0/nodepulse-trace-linux-x86_64": {
+      "tag": "nodepulse-trace-v0.1.0",
+      "name": "nodepulse-trace-linux-x86_64",
+      "sha256": "061f1c177bacc4f8eb4e45af11e2aa1e861fb604e79e336a19b16bd751d9e95d",
+      "bytes": 424264
+    },
+    "/plugins/trace/0.1.0/nodepulse-trace-linux-aarch64": {
+      "tag": "nodepulse-trace-v0.1.0",
+      "name": "nodepulse-trace-linux-aarch64",
+      "sha256": "095209aba354bd96b3025002046a643cb81476c2f00797f54afbe82e9199df65",
+      "bytes": 378856
+    }
+  }
+}

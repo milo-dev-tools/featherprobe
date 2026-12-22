@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "draft.schema.json",
+  "title": "FeatherProbe v1.1 本地开发草稿，禁止用于上架",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["standard_version", "manifest", "metadata", "report", "views"],
+  "properties": {
+    "standard_version": {"$ref": "plugin.schema.json#/properties/standard_version"},
+    "metadata": {"$ref": "plugin.schema.json#/properties/metadata"},
+    "report": {"$ref": "plugin.schema.json#/properties/report"},
+    "views": {"$ref": "plugin.schema.json#/properties/views"},
+    "cost": {"$ref": "plugin.schema.json#/properties/cost"},
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["manifest_version", "id", "name", "version", "schema_version", "category", "permissions", "parameters", "limits", "cache_ttl_sec"],
+      "properties": {
+        "manifest_version": {"$ref": "../plugin-v1/manifest.schema.json#/properties/manifest_version"},
+        "id": {"$ref": "../plugin-v1/manifest.schema.json#/properties/id"},
+        "name": {"$ref": "../plugin-v1/manifest.schema.json#/properties/name"},
+        "version": {"$ref": "../plugin-v1/manifest.schema.json#/properties/version"},
+        "schema_version": {"$ref": "../plugin-v1/manifest.schema.json#/properties/schema_version"},
+        "category": {"$ref": "../plugin-v1/manifest.schema.json#/properties/category"},
+        "permissions": {"$ref": "../plugin-v1/manifest.schema.json#/properties/permissions"},
+        "parameters": {"$ref": "../plugin-v1/manifest.schema.json#/properties/parameters"},
+        "limits": {"$ref": "../plugin-v1/manifest.schema.json#/properties/limits"},
+        "cache_ttl_sec": {"$ref": "../plugin-v1/manifest.schema.json#/properties/cache_ttl_sec"}
+      }
+    }
+  }
+}

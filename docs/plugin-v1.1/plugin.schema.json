@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "plugin.schema.json",
+  "title": "FeatherProbe v1.1 发布描述",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["standard_version", "manifest", "metadata", "report", "views"],
+  "properties": {
+    "standard_version": {"const": "1.1"},
+    "manifest": {
+      "$ref": "../plugin-v1/manifest.schema.json",
+      "properties": {
+        "artifacts": {
+          "additionalProperties": {"properties": {"bytes": {"maximum": 4194304}}}
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["author", "description", "icon", "min_agent_version"],
+      "properties": {
+        "author": {"$ref": "#/$defs/label"},
+        "description": {"type": "string", "minLength": 1, "maxLength": 240},
+        "icon": {"enum": ["activity", "network", "globe", "cpu", "hard-drive", "server", "gauge", "puzzle"]},
+        "min_agent_version": {"$ref": "../plugin-v1/manifest.schema.json#/$defs/version"}
+      }
+    },
+    "cost": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "network_bytes": {"$ref": "#/$defs/positive"},
+        "temporary_bytes": {"$ref": "#/$defs/positive"},
+        "cpu_threads": {"type": "integer", "minimum": 1, "maximum": 256}
+      }
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["row_key", "min_rows", "max_rows", "fields"],
+      "properties": {
+        "row_key": {"$ref": "#/$defs/keys", "maxItems": 4},
+        "min_rows": {"type": "integer", "minimum": 0, "maximum": 512},
+        "max_rows": {"type": "integer", "minimum": 1, "maximum": 512},
+        "fields": {
+          "type": "object", "minProperties": 1, "maxProperties": 32,
+          "propertyNames": {"$ref": "#/$defs/key"},
+          "additionalProperties": {"$ref": "#/$defs/field"}
+        },
+        "coverage": {
+          "type": "object", "additionalProperties": false, "required": ["parameter", "field"],
+          "properties": {"parameter": {"$ref": "#/$defs/key"}, "field": {"$ref": "#/$defs/key"}}
+        }
+      }
+    },
+    "views": {
+      "type": "array", "minItems": 1, "maxItems": 8, "uniqueItems": true,
+      "contains": {"type": "object", "properties": {"type": {"const": "table"}}, "required": ["type"]},
+      "items": {"$ref": "#/$defs/view"}
+    }
+  },
+  "$defs": {
+    "positive": {"type": "integer", "minimum": 1, "maximum": 9007199254740991},
+    "key": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "not": {"enum": ["constructor", "prototype"]}},
+    "keys": {"type": "array", "minItems": 1, "maxItems": 32, "uniqueItems": true, "items": {"$ref": "#/$defs/key"}},
+    "label": {"type": "string", "minLength": 1, "maxLength": 64},
+    "number": {"type": "number", "minimum": -9007199254740991, "maximum": 9007199254740991},
+    "field": {
+      "type": "object",
+      "required": ["type", "label"],
+      "properties": {
+        "label": {"$ref": "#/$defs/label"},
+        "nullable": {"type": "boolean"}
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "type": {"enum": ["integer", "number"]},
+            "minimum": {"$ref": "#/$defs/number"}, "maximum": {"$ref": "#/$defs/number"},
+            "unit": {"enum": ["ms", "s", "min", "bytes", "pct", "count"]}
+          },
+          "required": ["minimum", "maximum"]
+        },
+        {
+          "properties": {"type": {"const": "string"}, "max_length": {"type": "integer", "minimum": 1, "maximum": 256}},
+          "required": ["max_length"]
+        },
+        {
+          "properties": {"type": {"const": "enum"}, "choices": {"$ref": "../plugin-v1/manifest.schema.json#/$defs/list"}},
+          "required": ["choices"]
+        },
+        {"properties": {"type": {"const": "boolean"}}}
+      ],
+      "unevaluatedProperties": false
+    },
+    "view": {
+      "type": "object",
+      "oneOf": [
+        {
+          "additionalProperties": false, "required": ["type", "columns"],
+          "properties": {"type": {"const": "table"}, "columns": {"$ref": "#/$defs/keys"}}
+        },
+        {
+          "additionalProperties": false, "required": ["type", "field"],
+          "properties": {"type": {"const": "metric"}, "field": {"$ref": "#/$defs/key"}}
+        },
+        {
+          "additionalProperties": false, "required": ["type", "field", "positive", "negative"],
+          "properties": {
+            "type": {"const": "status"}, "field": {"$ref": "#/$defs/key"},
+            "positive": {"$ref": "../plugin-v1/manifest.schema.json#/$defs/list"},
+            "negative": {"$ref": "../plugin-v1/manifest.schema.json#/$defs/list"}
+          }
+        },
+        {
+          "additionalProperties": false, "required": ["type", "style", "x", "y"],
+          "properties": {
+            "type": {"const": "chart"}, "style": {"enum": ["bar", "line"]},
+            "x": {"$ref": "#/$defs/key"}, "y": {"$ref": "#/$defs/key"}
+          }
+        }
+      ]
+    }
+  }
+}

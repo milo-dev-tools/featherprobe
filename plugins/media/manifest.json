@@ -1,0 +1,85 @@
+{
+  "manifest_version": 1,
+  "id": "nodepulse-media",
+  "name": "流媒体与 AI 服务检测",
+  "version": "0.1.0",
+  "schema_version": 1,
+  "category": "network",
+  "permissions": [
+    "network.https"
+  ],
+  "parameters": {
+    "ip": {
+      "type": "enum",
+      "choices": [
+        "4",
+        "6",
+        "both"
+      ],
+      "default": "both"
+    },
+    "services": {
+      "type": "enum_list",
+      "choices": [
+        "netflix",
+        "disneyplus",
+        "youtube_premium",
+        "prime_video",
+        "hbo_max",
+        "spotify",
+        "tiktok",
+        "chatgpt",
+        "claude",
+        "gemini"
+      ],
+      "default": [
+        "netflix",
+        "disneyplus",
+        "youtube_premium",
+        "prime_video",
+        "hbo_max",
+        "spotify",
+        "tiktok",
+        "chatgpt",
+        "claude",
+        "gemini"
+      ]
+    },
+    "timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 15,
+      "default": 8
+    },
+    "jobs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3,
+      "default": 3
+    }
+  },
+  "limits": {
+    "timeout_sec": 315,
+    "stdout_bytes": 65536,
+    "stderr_bytes": 4096,
+    "memory_mib": 40,
+    "min_interval_sec": 60
+  },
+  "cache_ttl_sec": 86400,
+  "artifacts": {
+    "linux-x86_64": {
+      "bytes": 1838144,
+      "sha256": "d1ea53f4ebafd22077733fe736f39ba8ce2e1a80995b6bad26b38e1e01da2be7",
+      "signature": "998209d774b2d4e5be2652e826ef57d5b7cfe81184bbc0790d9568769b6f2c40677c8634e0457e56305b7a46210ce2a1cf12b3fdd660bd63eca57ab3e3578f08"
+    },
+    "linux-aarch64": {
+      "bytes": 1557920,
+      "sha256": "a0f41629a36f00c8bc8406ebfd6600c82af353d5d075b9b8e818c2166288f3f3",
+      "signature": "769258c6ec053c43937d1912e3f4651a343ddf017e3c60dc3f89847bdd93f209d014fa6ef837df98711f294031d9a6c8ab83cbd35c4ed07c06fb88fcefe58405"
+    },
+    "macos-aarch64": {
+      "bytes": 1398368,
+      "sha256": "5b3e22ed7eb54e26788f01f2e04376490c0b0a1be00805bc366e63884964df42"
+    }
+  }
+}
