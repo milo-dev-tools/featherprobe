@@ -1,0 +1,120 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-load",
+    "name": "系统负载快照",
+    "version": "0.1.0",
+    "schema_version": 1,
+    "category": "system",
+    "permissions": [
+      "system.read"
+    ],
+    "parameters": {
+      "windows": {
+        "type": "enum_list",
+        "choices": [
+          "1",
+          "5",
+          "15"
+        ],
+        "default": [
+          "1",
+          "5",
+          "15"
+        ]
+      }
+    },
+    "limits": {
+      "timeout_sec": 5,
+      "stdout_bytes": 4096,
+      "stderr_bytes": 1024,
+      "memory_mib": 16,
+      "min_interval_sec": 60
+    },
+    "cache_ttl_sec": 15,
+    "artifacts": {
+      "linux-aarch64": {
+        "bytes": 383640,
+        "sha256": "0c63a43fd91bc85df0c26e3bc760cc1f7a50318d6729e6f3bc82ef8baa335109",
+        "signature": "b72abfdd63a1e5d84a2bd29534ae65a6c0bf18fb737948939c7da8d1dd666e78014dc80b881c99ba2020e49f328c8c24c00857fa796929c06256f9cccde34005"
+      },
+      "linux-x86_64": {
+        "bytes": 427144,
+        "sha256": "c00f1c4147dabdb7413585cf1686f16bf04c0194372e7d3c800ca61bb4167864",
+        "signature": "e60c641fd2d674291ed2f0ad5e73e4d7f9e4836fdc87f398aeface16adf08e2e83bdf275f4832132855bbcf2cfccc1e5dba35f230610c4aa8f48cb3cbff97304"
+      }
+    }
+  },
+  "metadata": {
+    "author": "NodePulse",
+    "description": "读取 Linux 系统在不同时间窗口的平均负载，数值越大表示等待或执行中的任务越多。",
+    "icon": "activity",
+    "min_agent_version": "0.5.0"
+  },
+  "report": {
+    "row_key": [
+      "window_min"
+    ],
+    "min_rows": 1,
+    "max_rows": 3,
+    "coverage": {
+      "parameter": "windows",
+      "field": "window_min"
+    },
+    "fields": {
+      "window_min": {
+        "type": "integer",
+        "label": "统计窗口",
+        "minimum": 1,
+        "maximum": 15,
+        "unit": "min"
+      },
+      "load": {
+        "type": "number",
+        "label": "平均负载",
+        "minimum": 0,
+        "maximum": 1000000,
+        "nullable": true
+      },
+      "status": {
+        "type": "enum",
+        "label": "读取状态",
+        "choices": [
+          "ok",
+          "unavailable"
+        ]
+      }
+    }
+  },
+  "views": [
+    {
+      "type": "table",
+      "columns": [
+        "window_min",
+        "load",
+        "status"
+      ]
+    },
+    {
+      "type": "metric",
+      "field": "load"
+    },
+    {
+      "type": "status",
+      "field": "status",
+      "positive": [
+        "ok"
+      ],
+      "negative": [
+        "unavailable"
+      ]
+    },
+    {
+      "type": "chart",
+      "style": "bar",
+      "x": "window_min",
+      "y": "load"
+    }
+  ]
+}

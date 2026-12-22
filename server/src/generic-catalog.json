@@ -1,0 +1,453 @@
+[
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-backtrace",
+      "name": "回程线路检测",
+      "version": "0.2.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "network.icmp"
+      ],
+      "parameters": {
+        "targets": {
+          "type": "enum_list",
+          "choices": [
+            "bj_ct",
+            "sh_ct",
+            "gz_ct",
+            "cd_ct",
+            "bj_cu",
+            "sh_cu",
+            "gz_cu",
+            "cd_cu",
+            "bj_cm",
+            "sh_cm",
+            "gz_cm",
+            "cd_cm",
+            "cd_edu"
+          ],
+          "default": [
+            "bj_ct",
+            "sh_ct",
+            "gz_ct",
+            "cd_ct",
+            "bj_cu",
+            "sh_cu",
+            "gz_cu",
+            "cd_cu",
+            "bj_cm",
+            "sh_cm",
+            "gz_cm",
+            "cd_cm",
+            "cd_edu"
+          ]
+        },
+        "max_hops": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 30
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 800,
+          "default": 600
+        }
+      },
+      "limits": {
+        "timeout_sec": 150,
+        "stdout_bytes": 65536,
+        "stderr_bytes": 1024,
+        "memory_mib": 32,
+        "min_interval_sec": 60
+      },
+      "cache_ttl_sec": 300,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 2560968,
+          "sha256": "026111d6974ac2f267ab652fad605f9f613f10d2f02a80a6578659af662f4d9f",
+          "signature": "ec112d329fd643f50dcf15810ed0f4af92300d0f2e6cb00497488a8f4e3b8165a79cbb2b683923a1ba82e15857be1734e38de61d44127486d6114c37360a9d00"
+        },
+        "linux-x86_64": {
+          "bytes": 2616496,
+          "sha256": "0e18b889a19dbea47896ebc21dc95d9f69cb6370669f76ba1854e82fd615383e",
+          "signature": "acb110ac121dfc1312019129860636bb4f5c106b16e1472ab40042bba886fe568e1c04dc2cec9fa1fd20a93619b21d150085dc79eb8a5cec425d10cc58abff0c"
+        }
+      }
+    },
+    "metadata": {
+      "author": "NodePulse",
+      "description": "从本机检测到北京、上海、广州、成都三网和成都教育网的回程，按途经 AS 识别骨干线路。仅向所选固定目标发送 IPv4 ICMP，每跳一次，目标可见出口 IP。跳点 IP（可能含内网地址）和延迟只回传面板，离线匹配 AS。非特权 ping 受限时，已授权的 Agent 可代测。插件不获得原始套接字权限，无需修改系统设置。",
+      "icon": "network",
+      "min_agent_version": "0.7.0"
+    },
+    "report": {
+      "row_key": [
+        "target",
+        "hop"
+      ],
+      "min_rows": 1,
+      "max_rows": 390,
+      "fields": {
+        "target": {
+          "type": "enum",
+          "label": "回程目标",
+          "choices": [
+            "bj_ct",
+            "sh_ct",
+            "gz_ct",
+            "cd_ct",
+            "bj_cu",
+            "sh_cu",
+            "gz_cu",
+            "cd_cu",
+            "bj_cm",
+            "sh_cm",
+            "gz_cm",
+            "cd_cm",
+            "cd_edu"
+          ]
+        },
+        "hop": {
+          "type": "integer",
+          "label": "跳数",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "address": {
+          "type": "string",
+          "label": "响应地址",
+          "max_length": 15,
+          "nullable": true
+        },
+        "rtt_ms": {
+          "type": "number",
+          "label": "往返延迟",
+          "minimum": 0,
+          "maximum": 150000,
+          "unit": "ms",
+          "nullable": true
+        },
+        "asn": {
+          "type": "integer",
+          "label": "AS 编号",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "nullable": true
+        },
+        "country": {
+          "type": "string",
+          "label": "AS 登记地",
+          "max_length": 2,
+          "nullable": true
+        },
+        "status": {
+          "type": "enum",
+          "label": "状态",
+          "choices": [
+            "hop",
+            "reached",
+            "timeout",
+            "unreachable",
+            "unavailable",
+            "unknown"
+          ]
+        },
+        "line": {
+          "type": "enum",
+          "label": "途经网络",
+          "choices": [
+            "ct163",
+            "cn2",
+            "cu4837",
+            "cu9929",
+            "cug",
+            "cmi",
+            "cmin2",
+            "cmnet",
+            "cernet",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "target",
+          "hop",
+          "address",
+          "asn",
+          "country",
+          "line",
+          "rtt_ms",
+          "status"
+        ]
+      }
+    ],
+    "descriptor_sha256": "73d56c38fc7a19cc979c26a3a5bbe2304bc666723b490d0986e51bd4b5c9b08c"
+  },
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-load",
+      "name": "系统负载快照",
+      "version": "0.1.0",
+      "schema_version": 1,
+      "category": "system",
+      "permissions": [
+        "system.read"
+      ],
+      "parameters": {
+        "windows": {
+          "type": "enum_list",
+          "choices": [
+            "1",
+            "5",
+            "15"
+          ],
+          "default": [
+            "1",
+            "5",
+            "15"
+          ]
+        }
+      },
+      "limits": {
+        "timeout_sec": 5,
+        "stdout_bytes": 4096,
+        "stderr_bytes": 1024,
+        "memory_mib": 16,
+        "min_interval_sec": 60
+      },
+      "cache_ttl_sec": 15,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 383640,
+          "sha256": "0c63a43fd91bc85df0c26e3bc760cc1f7a50318d6729e6f3bc82ef8baa335109",
+          "signature": "b72abfdd63a1e5d84a2bd29534ae65a6c0bf18fb737948939c7da8d1dd666e78014dc80b881c99ba2020e49f328c8c24c00857fa796929c06256f9cccde34005"
+        },
+        "linux-x86_64": {
+          "bytes": 427144,
+          "sha256": "c00f1c4147dabdb7413585cf1686f16bf04c0194372e7d3c800ca61bb4167864",
+          "signature": "e60c641fd2d674291ed2f0ad5e73e4d7f9e4836fdc87f398aeface16adf08e2e83bdf275f4832132855bbcf2cfccc1e5dba35f230610c4aa8f48cb3cbff97304"
+        }
+      }
+    },
+    "metadata": {
+      "author": "NodePulse",
+      "description": "读取 Linux 系统在不同时间窗口的平均负载，数值越大表示等待或执行中的任务越多。",
+      "icon": "activity",
+      "min_agent_version": "0.5.0"
+    },
+    "report": {
+      "row_key": [
+        "window_min"
+      ],
+      "min_rows": 1,
+      "max_rows": 3,
+      "coverage": {
+        "parameter": "windows",
+        "field": "window_min"
+      },
+      "fields": {
+        "window_min": {
+          "type": "integer",
+          "label": "统计窗口",
+          "minimum": 1,
+          "maximum": 15,
+          "unit": "min"
+        },
+        "load": {
+          "type": "number",
+          "label": "平均负载",
+          "minimum": 0,
+          "maximum": 1000000,
+          "nullable": true
+        },
+        "status": {
+          "type": "enum",
+          "label": "读取状态",
+          "choices": [
+            "ok",
+            "unavailable"
+          ]
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "window_min",
+          "load",
+          "status"
+        ]
+      },
+      {
+        "type": "metric",
+        "field": "load"
+      },
+      {
+        "type": "status",
+        "field": "status",
+        "positive": [
+          "ok"
+        ],
+        "negative": [
+          "unavailable"
+        ]
+      },
+      {
+        "type": "chart",
+        "style": "bar",
+        "x": "window_min",
+        "y": "load"
+      }
+    ],
+    "descriptor_sha256": "7b949769f8bf39651ea5da696cef38b8f06adefda2dcc3ca47f16073989fcd08"
+  },
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-trace",
+      "name": "路由跟踪工具",
+      "version": "0.1.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "network.https"
+      ],
+      "parameters": {
+        "target": {
+          "type": "enum",
+          "choices": [
+            "cloudflare",
+            "google",
+            "alidns"
+          ],
+          "default": "cloudflare"
+        },
+        "ip": {
+          "type": "enum",
+          "choices": [
+            "4",
+            "6"
+          ],
+          "default": "4"
+        },
+        "max_hops": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32,
+          "default": 24
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 1000,
+          "default": 800
+        }
+      },
+      "limits": {
+        "timeout_sec": 36,
+        "stdout_bytes": 8192,
+        "stderr_bytes": 1024,
+        "memory_mib": 16,
+        "min_interval_sec": 60
+      },
+      "cache_ttl_sec": 60,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 378856,
+          "sha256": "095209aba354bd96b3025002046a643cb81476c2f00797f54afbe82e9199df65",
+          "signature": "e5e470a6a586807c734b79ed69f00569679dca56fded1a7d2c12a4ce12f341bf2c96d5f713d168cff59dba8abd4acfcc2921bae2ca2cd56bed135d78be1ecb0b"
+        },
+        "linux-x86_64": {
+          "bytes": 424264,
+          "sha256": "061f1c177bacc4f8eb4e45af11e2aa1e861fb604e79e336a19b16bd751d9e95d",
+          "signature": "8e6ca2df90d5deeb35010f20ec9b18e41d402b1323e12de6eeacd74071dfbf36e94735b2b17f6b948bf7c1d1d81c032bdbe958fd903de509b3561c0de047990c"
+        }
+      }
+    },
+    "metadata": {
+      "author": "NodePulse",
+      "description": "查看每一跳的 IP 和往返延迟。仅向所选的公共 DNS 服务（Cloudflare、Google 或阿里云）的 HTTPS 端口（TCP 443）发起握手。目标可见出口 IP，插件不发送应用数据。路由 IP（可能含内网地址）和延迟仅回传面板。建议使用 Linux 5.11 及以上。",
+      "icon": "network",
+      "min_agent_version": "0.5.0"
+    },
+    "report": {
+      "row_key": [
+        "hop"
+      ],
+      "min_rows": 1,
+      "max_rows": 32,
+      "fields": {
+        "hop": {
+          "type": "integer",
+          "label": "跳数",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "address": {
+          "type": "string",
+          "label": "响应地址",
+          "max_length": 45,
+          "nullable": true
+        },
+        "rtt_ms": {
+          "type": "number",
+          "label": "往返延迟",
+          "minimum": 0,
+          "maximum": 36000,
+          "unit": "ms",
+          "nullable": true
+        },
+        "status": {
+          "type": "enum",
+          "label": "状态",
+          "choices": [
+            "hop",
+            "reached",
+            "timeout",
+            "unreachable",
+            "refused",
+            "unavailable",
+            "unknown"
+          ]
+        },
+        "destination": {
+          "type": "string",
+          "label": "目标地址",
+          "max_length": 45
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "hop",
+          "address",
+          "rtt_ms",
+          "status",
+          "destination"
+        ]
+      },
+      {
+        "type": "chart",
+        "style": "line",
+        "x": "hop",
+        "y": "rtt_ms"
+      }
+    ],
+    "descriptor_sha256": "81d0022b2bf562f9131cd99e3ed45117b1faaef63378266862795ca697563b6c"
+  }
+]
