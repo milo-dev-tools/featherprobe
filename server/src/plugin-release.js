@@ -9,7 +9,7 @@ export const REPO = "milo-dev-tools/featherprobe";
 // and network requests go directly to the current repository.
 export const LEGACY_REPO = "milo-dev-tools/nodepulse";
 export const MEDIA = "nodepulse-media";
-const official = new Set([MEDIA,"nodepulse-load","nodepulse-trace","nodepulse-backtrace","nodepulse-docker","nodepulse-security",benchmark.id]);
+const official = new Set([MEDIA,"nodepulse-load","nodepulse-trace","nodepulse-backtrace","nodepulse-docker","nodepulse-security","nodepulse-ipquality",benchmark.id]);
 export const officialPlugin = id => official.has(id);
 export const COMMUNITY = "milo-dev-tools/featherprobe-plugins";
 export const PLATFORMS = ["linux-x86_64","linux-aarch64"];
