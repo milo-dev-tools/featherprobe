@@ -208,6 +208,30 @@
       "name": "nodepulse-security-linux-aarch64",
       "sha256": "13ab66192f685aca7ae5564534cf45537b889607e9ca42e7b1198939b5713635",
       "bytes": 452736
+    },
+    "/plugins/ipquality/0.1.0/plugin.json": {
+      "tag": "nodepulse-ipquality-v0.1.0",
+      "name": "plugin.json",
+      "sha256": "852daeefb0d5b56ff27f37269c350f97b54907497b91c597e0cc5b4d8fae7f9b",
+      "bytes": 3057
+    },
+    "/plugins/ipquality/0.1.0/plugin.json.sig": {
+      "tag": "nodepulse-ipquality-v0.1.0",
+      "name": "plugin.json.sig",
+      "sha256": "3ee7f718e4c39eeaf1e0fd99159f3164f88f0bfbbb56c148c2a6ba226b8c2ceb",
+      "bytes": 129
+    },
+    "/plugins/ipquality/0.1.0/nodepulse-ipquality-linux-x86_64": {
+      "tag": "nodepulse-ipquality-v0.1.0",
+      "name": "nodepulse-ipquality-linux-x86_64",
+      "sha256": "fd9450764208f099c638fc0b534d9ac17d2aaedb7bcbff4b683659b5053f5296",
+      "bytes": 1835384
+    },
+    "/plugins/ipquality/0.1.0/nodepulse-ipquality-linux-aarch64": {
+      "tag": "nodepulse-ipquality-v0.1.0",
+      "name": "nodepulse-ipquality-linux-aarch64",
+      "sha256": "f6ef05a9e627c45d4bff8d8f318c3a8bf73bd445f1085dd7174c61964fd25cb3",
+      "bytes": 1552056
     }
   },
   "collectors": {
