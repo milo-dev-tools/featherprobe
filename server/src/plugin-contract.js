@@ -1,0 +1,143 @@
+// The v1.1 publisher verifies signatures, validates the descriptor against the
+// versioned schemas, and emits the reviewed catalog bundled with this Worker.
+// Never derive a descriptor, a view or an adapter from a browser or Agent.
+const name = /^[a-z][a-z0-9_]{0,31}$/;
+const validKey = k => typeof k === "string" && name.test(k) && !["constructor","prototype"].includes(k);
+const validToken = value => typeof value === "string" && /^[a-z0-9][a-z0-9_-]{0,47}$/.test(value);
+const unique = (values, max, predicate) => Array.isArray(values) && values.length >= 1 &&
+  values.length <= max && new Set(values).size === values.length && values.every(predicate);
+const numeric = value => Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER;
+const int = (value, min, max) => Number.isSafeInteger(value) && min <= value && value <= max;
+const printable = (value, max) => typeof value === "string" && value.length <= max * 2 &&
+  !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069\ud800-\udfff]/u.test(value) && Array.from(value).length <= max;
+
+export const isDigest = value => typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+
+// JSON.parse has already validated syntax, but discards repeated object
+// members and turns 1.0 into 1. Check the original tokens before accepting
+// parameters or a generic response. Only declared number columns may use
+// floating-point literals in a plugin_result -> report -> results[] row.
+export function strictTokens(raw, fields) {
+  const stack = [];
+  let key;
+  for (const [token] of raw.matchAll(/"(?:[^"\\]|\\.)*"(?:\s*:)?|[{}]|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g)) {
+    if (token === "{") stack.push(new Set());
+    else if (token === "}") stack.pop();
+    else if (token.endsWith(":")) {
+      key = JSON.parse(token.slice(0, -1));
+      const keys = stack.at(-1);
+      if (!keys || keys.has(key)) return false;
+      keys.add(key);
+    } else if (token[0] !== '"' && /[.eE]/.test(token) &&
+               !(stack.length === 3 && fields?.[key]?.type === "number")) return false;
+  }
+  return true;
+}
+
+function validValue(field, value) {
+  if (value === null) return field.nullable === true;
+  switch (field.type) {
+    case "enum": return field.choices.includes(value);
+    case "string": return printable(value, field.max_length);
+    case "boolean": return typeof value === "boolean";
+    case "integer": return int(value, field.minimum, field.maximum);
+    case "number": return numeric(value) && field.minimum <= value && value <= field.maximum;
+    default: return false;
+  }
+}
+
+export function validGenericRows(spec, rows, params) {
+  const { fields, row_key, coverage } = spec;
+  const selected = coverage && params?.[coverage.parameter];
+  if (!int(rows.length, spec.min_rows, spec.max_rows) ||
+      (coverage && (!Array.isArray(selected) || selected.length !== rows.length))) return false;
+  const columns = Object.entries(fields);
+  const seen = new Set();
+  return rows.every((row, i) => {
+    if (!row || typeof row !== "object" || Array.isArray(row) || Object.keys(row).length !== columns.length ||
+        !columns.every(([k, f]) => Object.hasOwn(row, k) && validValue(f, row[k]))) return false;
+    const key = JSON.stringify(row_key.map(k => row[k]));
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return !coverage || String(row[coverage.field]) === selected[i];
+  });
+}
+
+function validField([key, field]) {
+  if (!validKey(key) || !printable(field.label, 64) || !field.label ||
+      (field.nullable !== undefined && typeof field.nullable !== "boolean")) return false;
+  switch (field.type) {
+    case "enum": return unique(field.choices, 64, validToken);
+    case "string": return int(field.max_length, 1, 256);
+    case "boolean": return true;
+    case "integer": return Number.isSafeInteger(field.minimum) &&
+      Number.isSafeInteger(field.maximum) && field.minimum <= field.maximum;
+    case "number": return numeric(field.minimum) && numeric(field.maximum) && field.minimum <= field.maximum;
+    default: return false;
+  }
+}
+
+function validReporting({ report, views, parameters }) {
+  const { fields, row_key: keys, coverage, min_rows: min, max_rows: max } = report;
+  const has = key => validKey(key) && Object.hasOwn(fields, key);
+  const measure = key => has(key) && ["number", "integer"].includes(fields[key].type);
+  const columns = Object.entries(fields);
+  if (!int(max, 1, 512) || !int(min, 0, max) || !int(columns.length, 1, 32) ||
+      !columns.every(validField) || !unique(keys, 4, k => has(k) && !fields[k].nullable &&
+        ["string","integer","enum"].includes(fields[k].type))) return false;
+  if (coverage) {
+    const param = parameters[coverage.parameter], field = fields[keys[0]];
+    if (keys.length !== 1 || keys[0] !== coverage.field || param?.type !== "enum_list" ||
+        min > 1 || param.choices.length > max || !param.choices.every(token => field.type === "integer"
+          ? /^(0|[1-9]\d*)$/.test(token) && validValue(field, Number(token))
+          : validValue(field, token))) return false;
+  }
+  return Array.isArray(views) && views.length <= 8 && views.some(v => v.type === "table") &&
+    views.every(v => {
+      switch (v.type) {
+        case "table": return unique(v.columns, 32, has);
+        case "metric": return measure(v.field);
+        case "chart": return ["line","bar"].includes(v.style) && keys.length === 1 && keys[0] === v.x && measure(v.y);
+        case "status": {
+          const field = fields[v.field];
+          const known = value => field.choices.includes(value);
+          return has(v.field) && field.type === "enum" && unique(v.positive, 64, known) &&
+            unique(v.negative, 64, value => known(value) && !v.positive.includes(value));
+        }
+        default: return false;
+      }
+    });
+}
+
+function supportsIcmp(version) {
+  if (typeof version !== "string" || !/^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/.test(version)) return false;
+  const [major, minor] = version.split(".").map(Number);
+  return major > 0 || minor >= 6;
+}
+
+// Fail closed at startup for unsupported permissions, budgets, mappings and
+// views, even when a build step was accidentally skipped.
+export function genericManifest(doc) {
+  const { standard_version, manifest, descriptor_sha256, metadata, report, views } = doc;
+  const item = { ...manifest, standard_version, descriptor_sha256, metadata, report, views };
+  const { limits: l, parameters, permissions } = item;
+  if (standard_version !== "1.1" || !isDigest(descriptor_sha256) ||
+      Object.keys(doc).some(k => !["standard_version","manifest","descriptor_sha256","metadata","report","views"].includes(k)) ||
+      Object.keys(manifest).some(k => !["manifest_version","schema_version","id","name","version","category",
+        "permissions","parameters","limits","cache_ttl_sec","artifacts"].includes(k)) ||
+      !printable(item.name, 64) || !item.name || !printable(metadata.author, 64) || !metadata.author ||
+      !printable(metadata.description, 240) || !metadata.description ||
+      !["activity","network","globe","cpu","hard-drive","server","gauge","puzzle"].includes(metadata.icon) ||
+      !Array.isArray(permissions) || permissions.some(p => !["system.read","network.https","network.icmp"].includes(p)) ||
+      (permissions.includes("network.icmp") && (permissions.length !== 1 || item.category !== "network" ||
+        !supportsIcmp(metadata.min_agent_version))) ||
+      new Set(permissions).size !== permissions.length || !int(l.timeout_sec, 1, 360) ||
+      !int(l.min_interval_sec, 1, 86400) || !int(l.stdout_bytes, 1, 65536) || !int(l.stderr_bytes, 1, 4096) ||
+      !["network","system"].includes(item.category) || !int(l.memory_mib, 1, 40) || !int(item.cache_ttl_sec, 0, 86400) ||
+      !Object.entries(parameters).every(([key, p]) => validKey(key) &&
+        !["version","help","json","pretty","list"].includes(key) &&
+        (p.type === "integer" ? int(p.minimum, 0, 2147483647) && int(p.maximum, p.minimum, 2147483647)
+          : ["enum","enum_list"].includes(p.type) && unique(p.choices, 64, validToken))) ||
+      !validReporting(item)) throw new Error("Invalid generic plugin descriptor: " + item.id);
+  return item;
+}

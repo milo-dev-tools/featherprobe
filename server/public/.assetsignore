@@ -1,0 +1,5 @@
+# GitHub Releases is the only binary origin. Keep the Media icon in the UI.
+/agent/**
+/plugins/**/nodepulse-*
+/plugins/**/plugin.json
+/plugins/**/plugin.json.sig

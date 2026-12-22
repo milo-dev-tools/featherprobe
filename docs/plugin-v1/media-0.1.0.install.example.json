@@ -1,0 +1,59 @@
+{
+  "hello_fields": {
+    "arch": "x86_64",
+    "capabilities": [
+      "plugins_v1",
+      "plugin_manage_v1",
+      "plugin_install_v1"
+    ],
+    "plugins": []
+  },
+  "post_body": {
+    "action": "install"
+  },
+  "accepted": {
+    "request_id": "06b14e15-af73-4f69-bab2-c1848ff1589b",
+    "action": "install",
+    "status": "pending"
+  },
+  "hub_to_agent": {
+    "type": "plugin_manage",
+    "protocol_version": 1,
+    "request_id": "06b14e15-af73-4f69-bab2-c1848ff1589b",
+    "plugin": "nodepulse-media",
+    "action": "install",
+    "version": "0.1.0",
+    "release": {
+      "bytes": 1838144,
+      "sha256": "d1ea53f4ebafd22077733fe736f39ba8ce2e1a80995b6bad26b38e1e01da2be7",
+      "signature": "998209d774b2d4e5be2652e826ef57d5b7cfe81184bbc0790d9568769b6f2c40677c8634e0457e56305b7a46210ce2a1cf12b3fdd660bd63eca57ab3e3578f08"
+    }
+  },
+  "agent_to_hub": {
+    "type": "plugin_managed",
+    "protocol_version": 1,
+    "request_id": "06b14e15-af73-4f69-bab2-c1848ff1589b",
+    "plugin": "nodepulse-media",
+    "action": "install",
+    "version": "0.1.0",
+    "ok": true,
+    "capabilities": [
+      "plugins_v1",
+      "plugin_manage_v1",
+      "plugin_install_v1"
+    ],
+    "plugins": [
+      {
+        "id": "nodepulse-media",
+        "version": "0.1.0",
+        "schema_version": 1,
+        "enabled": false
+      }
+    ]
+  },
+  "get_result": {
+    "request_id": "06b14e15-af73-4f69-bab2-c1848ff1589b",
+    "action": "install",
+    "status": "succeeded"
+  }
+}

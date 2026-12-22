@@ -1,0 +1,24 @@
+#project-news {display:grid;gap:8px;margin:16px 0 18px;font-size:13px;line-height:1.55}
+#project-news article {display:flex;gap:12px;align-items:center;background:var(--surface);color:var(--sub);border:1px solid var(--line);border-radius:12px;padding:7px 10px 7px 16px}
+#project-news article>span {flex:none;color:var(--link);background:var(--purple-bg);border-radius:6px;font-size:12px;font-weight:600;padding:2px 7px}
+#project-news .sponsored>span {background:var(--gold-bg);color:var(--gold)}
+#project-news article>div {flex:1;min-width:0;overflow-wrap:anywhere}
+#project-news b {color:var(--ink);margin-right:6px}
+#project-news :is(a,button),#project-versions a {display:inline-flex;align-items:center;flex:none;color:var(--link);font:inherit;font-weight:550;text-decoration:none;min-height:34px;padding:0 3px;background:none;border:none}
+#project-news button[data-dismiss] {justify-content:center;color:var(--sub);width:34px;border-radius:8px}
+#project-news button[data-dismiss]:hover {background:var(--light)}
+#project-news :is(a,button):hover,#project-versions a:hover {text-decoration:underline}
+.project-heading {display:flex;gap:12px;justify-content:space-between;align-items:center}
+#project-versions article {margin-top:12px;border-radius:12px;padding:12px 16px;background:var(--light);color:var(--sub);font-size:13px}
+#project-versions article b {color:var(--ink)}
+#project-versions p {white-space:pre-line}
+#project-versions .project-picker {display:flex;align-items:center;gap:8px;margin-top:10px}
+#project-versions .project-picker select {flex:1;min-width:0;width:0}
+#project-versions .project-picker .btn {flex:none}
+@media(max-width:640px) {
+  #project-news article {display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;padding:8px 10px}
+  #project-news article>span {align-self:start;margin-top:4px}
+  #project-news article>div {padding-top:4px}
+  #project-news article>button[data-dismiss] {grid-column:3;grid-row:1;align-self:start}
+  #project-news article>:is(a,[data-versions]) {grid-column:2;justify-self:start;padding:0}
+}

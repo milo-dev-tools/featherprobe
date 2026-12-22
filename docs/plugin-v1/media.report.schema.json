@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "media.report.schema.json",
+  "title": "NodePulse Media 报告 v1",
+  "allOf": [
+    { "$ref": "report.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "plugin": { "const": "nodepulse-media" },
+        "results": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["service", "ip_version", "status", "reason", "region_hint", "region_source", "http_status", "elapsed_ms", "truncated"],
+            "properties": {
+              "service": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+              "ip_version": { "enum": [4, 6] },
+              "status": { "enum": ["reachable", "restricted", "unknown", "network_error"] },
+              "reason": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+              "region_hint": { "type": ["string","null"], "pattern": "^[A-Z]{2}$" },
+              "region_source": { "type": ["string","null"], "maxLength": 48 },
+              "http_status": { "type": ["integer","null"], "minimum": 100, "maximum": 599 },
+              "elapsed_ms": { "type": "integer", "minimum": 0 },
+              "truncated": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

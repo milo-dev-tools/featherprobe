@@ -1,13 +1,765 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="light" data-theme="light">
+<html lang="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>NodePulse · 服务器探针</title>
-  <script type="module" crossorigin src="/assets/index-DpSG0xaX.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-zIavrWrx.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%235853e6'/%3E%3Cpath d='M3 12h4l2.5-6 4 12L16 12h5' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/vendor/xterm.css">
+<link rel="stylesheet" href="/vendor/uplot.min.css">
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/plugins.css">
+<link rel="stylesheet" href="/plugin-store.css">
+<link rel="stylesheet" href="/plugin-runner.css">
+<link rel="stylesheet" href="/telegram.css">
+<link rel="stylesheet" href="/audit.css">
+<link rel="stylesheet" href="/project.css">
 </head>
 <body>
-<div id="root"></div>
+<div class="orbs" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span><span class="orb o4"></span></div>
+
+<!-- Login -->
+<section id="login-view" class="login-wrap hidden">
+  <svg class="login-trace" viewBox="0 0 1480 340" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <path d="M0 200h150l32-44 34 96 53-190 48 174 38-70 28 34h667l42-42 39 66 54-139 43 177 44-100 33 38h175"/>
+    <circle cx="150" cy="200" r="5"/><circle cx="1305" cy="200" r="5"/>
+  </svg>
+  <div class="glass tg-login-frame">
+    <header class="login-brand">
+      <h1 class="logo"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg></span>NodePulse</h1>
+      <p>登录服务器管理面板</p>
+    </header>
+    <div id="login-methods" role="tablist" aria-label="登录方式">
+      <button type="button" id="login-method-password" role="tab" aria-controls="login-form" aria-selected="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="16" cy="8" r="6"/><path d="m11.8 12.2-9 9H7l1-3 3-1 3-3"/></svg>口令登录</button>
+      <button type="button" id="login-method-telegram" role="tab" aria-controls="tg-login" aria-selected="false" tabindex="-1" disabled title="请先用口令登录，在设置中绑定 Telegram"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M20.8 3.7c1-.4 1.6.2 1.4 1.4L19 20c-.2 1.1-1 1.4-2 .8l-6-4.5-2.7 2.6c-.3.3-.5.5-1 .5l.4-6.1L18.8 6.6c.5-.4-.1-.6-.6-.3L5.6 14.1.9 12.6c-1-.3-1-1 .2-1.5z"/></svg><span>Telegram 未启用</span></button>
+    </div>
+    <form id="login-form" class="login-card" role="tabpanel" aria-labelledby="login-method-password">
+      <label for="login-password">管理员口令</label>
+      <div class="login-field">
+        <input id="login-password" type="password" autocomplete="current-password" required placeholder="请输入管理员口令" autofocus>
+        <button type="button" id="login-reveal" aria-label="显示口令" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12q10-16 20 0-10 16-20 0Z"/><circle cx="12" cy="12" r="3"/><path class="eye-line" d="M3 3l18 18"/></svg></button>
+      </div>
+      <label id="login-totp-wrap" class="hidden">两步验证码
+        <input id="login-totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="输入验证器中的 6 位动态码">
+      </label>
+      <p id="login-error" class="error hidden" role="alert"></p>
+      <button class="btn primary block" type="submit">登录</button>
+    </form>
+    <section id="tg-login" class="hidden" role="tabpanel" aria-labelledby="login-method-telegram">
+      <div id="tg-login-request"></div>
+      <p id="tg-login-error" class="small muted hidden" role="status"></p>
+      <button type="button" id="tg-login-refresh" class="btn hidden"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-refresh-cw"/></svg>刷新二维码</button>
+    </section>
+  </div>
+</section>
+
+<!-- Main -->
+<div id="app-view" class="hidden">
+ <div class="shell">
+  <button id="np-scrim" type="button" aria-label="关闭侧栏" tabindex="-1"></button>
+  <aside id="sidebar" class="sidebar">
+    <div class="side-brand">
+      <span class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2.5-6 4 12L16 12h5"/></svg></span>
+      <span class="brand-text"><b>NodePulse</b><small>节点脉冲探针</small></span>
+    </div>
+    <nav class="side-nav" aria-label="主导航">
+      <p class="nav-sec">工作空间</p>
+      <button class="nav-item active" data-nav="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>总览</button>
+      <button class="nav-item" data-nav="servers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01" stroke-linecap="round" stroke-width="2.6"/></svg>服务器<span class="nav-badge" id="nav-server-count">0</span></button>
+      <button class="nav-item" data-nav="terminal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M12.5 15H17"/></svg>终端<span id="term-badge" class="term-badge hidden">0</span></button>
+      <button class="nav-item" data-nav="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M18 9a6 6 0 1 0-12 0c0 6-2.5 7-2.5 7h17S18 15 18 9"/><path d="M10 20a2.2 2.2 0 0 0 4 0"/></svg>告警<span class="nav-badge warn hidden" id="nav-alert-count">0</span></button>
+      <button class="nav-item" data-nav="plugins"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3 9h18v12H3zM2 9l3-6h14l3 6M7 9v3a2.5 2.5 0 0 1-5 0V9m5 0v3a2.5 2.5 0 0 0 5 0V9m0 0v3a2.5 2.5 0 0 0 5 0V9m0 0v3a2.5 2.5 0 0 0 5 0V9"/></svg>插件商店</button>
+      <p class="nav-sec">分享与管理</p>
+      <button class="nav-item" data-nav="share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 3 3 3.5-3.5L20 17"/></svg>分享卡片</button>
+      <button class="nav-item" data-nav="audit"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7m1-18 6 6v2m-6-8v6h6M8 9h2m-2 4h3m-3 4h1"/><circle cx="17" cy="16" r="3.5"/><path d="m19.5 18.5 2.5 2.5"/></svg>日志审计</button>
+      <button class="nav-item" data-nav="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.5-2-3.4-2.3 1a7 7 0 0 0-2-1.2L14.2 3h-4l-.4 2.7a7 7 0 0 0-2 1.2l-2.3-1-2 3.4 2 1.5A7 7 0 0 0 5.6 12c0 .4 0 .8.1 1.2l-2 1.5 2 3.4 2.3-1a7 7 0 0 0 2 1.2l.4 2.7h4l.4-2.7a7 7 0 0 0 2-1.2l2.3 1 2-3.4-2-1.5c.1-.4.1-.8.1-1.2Z"/></svg>设置</button>
+    </nav>
+    <div id="side-shortcuts"></div>
+    <div class="np-sidebar-bottom">
+      <div><span>节点在线</span><b id="np-nodes"></b></div>
+      <progress id="np-online" value="0" max="1" aria-label="节点在线比例"></progress>
+      <div>Agent <span id="agent-version">–</span></div>
+    </div>
+    <button class="btn ghost side-logout" id="logout-btn" title="退出登录">退出登录</button>
+  </aside>
+
+  <main class="main">
+    <header class="np-bar">
+      <button type="button" id="np-toggle" aria-controls="sidebar" aria-label="切换侧栏"></button>
+      <nav id="np-trail" aria-label="当前位置"></nav>
+      <span id="np-connection">连接中</span>
+      <button type="button" id="np-theme" aria-label="切换主题"></button>
+    </header>
+    <header class="page-head">
+      <div class="page-title">
+        <h1>服务器总览</h1>
+        <p>最后更新 <b class="upd" id="last-update">–</b><span class="paused-tag">已暂停刷新</span></p>
+      </div>
+      <div class="head-actions">
+        <input id="search" type="search" placeholder="搜索名称 / IP / 地区 / 分组">
+        <button class="btn" id="pause-btn" title="暂停面板数据刷新（终端不受影响）" aria-pressed="false">❚❚ 暂停刷新</button>
+        <button class="btn primary" id="add-btn">＋ 添加服务器</button>
+      </div>
+    </header>
+
+    <section id="project-news" class="hidden" aria-label="项目动态"></section>
+    <section class="stat-grid" aria-label="总览统计">
+      <div class="glass stat-card">
+        <p class="stat-k"><span class="stat-ico green">▦</span>在线服务器</p>
+        <p class="stat-v"><b id="stat-online">0</b> <span id="stat-total">/ 0 台</span></p>
+        <p class="stat-sub" id="stat-online-sub">–</p>
+      </div>
+      <div class="glass stat-card">
+        <p class="stat-k"><span class="stat-ico blue">♥</span>平均健康分</p>
+        <p class="stat-v"><b id="stat-health">–</b></p>
+        <p class="stat-sub">CPU / 内存 / 磁盘 / 负载综合</p>
+      </div>
+      <div class="glass stat-card">
+        <p class="stat-k"><span class="stat-ico violet">▤</span>Agent 内存占用</p>
+        <p class="stat-v"><b>3–4</b> <span>MB</span></p>
+        <p class="stat-sub">静态二进制 · <span class="green-t">极低占用</span>（实测）</p>
+      </div>
+      <div class="glass stat-card">
+        <p class="stat-k"><span class="stat-ico amber">☁</span>Cloudflare 服务端</p>
+        <p class="stat-v cf-v"><span id="ws-dot" class="dot off"></span><b id="ws-label">连接中…</b></p>
+        <p class="stat-sub" id="ws-sub">Worker + DO 长连接 · 边缘节点</p>
+      </div>
+    </section>
+
+    <section id="plugin-runner-panel" class="hidden" aria-label="运行插件"></section>
+    <section id="plugins-panel" class="hidden" aria-label="插件商店"></section>
+
+    <section id="audit-panel" class="hidden" aria-labelledby="audit-title">
+      <div class="audit-heading">
+        <h1 id="audit-title">日志审计</h1>
+        <div class="audit-actions">
+          <button type="button" class="btn" id="audit-archive" aria-haspopup="dialog" title="管理 R2 加密归档">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-hard-drive"/></svg><span>R2 归档</span>
+          </button>
+          <button type="button" class="btn" id="audit-export" disabled title="导出符合筛选条件的全部日志，IP 已脱敏，最多 5,000 条">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-download"/></svg><span>导出 CSV</span>
+          </button>
+          <button type="button" class="btn hidden" id="audit-revoke-others" aria-haspopup="dialog" disabled>
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-log-out"/></svg>下线其他设备
+          </button>
+          <button type="button" class="btn" id="audit-refresh" aria-label="刷新" title="刷新">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-refresh-cw"/></svg><span>刷新</span>
+          </button>
+        </div>
+      </div>
+      <div class="audit-nav">
+        <div role="tablist" aria-label="审计分类" id="audit-tabs">
+          <button type="button" role="tab" id="audit-tab-login" aria-selected="true" aria-controls="audit-page" data-audit-tab="login">登录日志</button>
+          <button type="button" role="tab" id="audit-tab-operation" aria-selected="false" aria-controls="audit-page" data-audit-tab="operation" tabindex="-1">操作日志</button>
+          <button type="button" role="tab" id="audit-tab-terminal" aria-selected="false" aria-controls="audit-page" data-audit-tab="terminal" tabindex="-1">终端审计</button>
+          <button type="button" role="tab" id="audit-tab-devices" aria-selected="false" aria-controls="audit-page" data-audit-tab="devices" tabindex="-1">登录设备</button>
+        </div>
+        <span id="audit-retention"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-clock-3"/></svg>保留 30 天</span>
+      </div>
+      <section role="tabpanel" id="audit-page" aria-labelledby="audit-tab-login">
+        <form id="audit-filters" autocomplete="off">
+          <div class="audit-query">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-search"/></svg>
+            <input id="audit-search" type="search" aria-label="搜索日志" maxlength="80" placeholder="搜索日志">
+          </div>
+          <select id="audit-period" aria-label="时间范围">
+            <option value="30">近 30 天</option>
+            <option value="7">近 7 天</option>
+            <option value="1">近 24 小时</option>
+            <option value="today">今天</option>
+          </select>
+          <select id="audit-server" class="hidden" aria-label="目标服务器"><option value="">全部服务器</option></select>
+          <select id="audit-action" aria-label="事件类型"><option value="">全部类型</option></select>
+          <select id="audit-status" aria-label="执行结果">
+            <option value="">全部结果</option>
+          </select>
+          <button type="reset" id="audit-reset">重置</button>
+        </form>
+        <section id="audit-notifications" class="audit-sheet hidden">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-shield-check"/></svg>
+          <div>
+            <label for="audit-notify">Telegram 登录提醒</label>
+            <p id="audit-notify-note"></p>
+          </div>
+          <button type="button" class="btn hidden" id="audit-notify-setup">去设置</button>
+          <span class="pref-switch"><input id="audit-notify" type="checkbox" role="switch" aria-describedby="audit-notify-note"></span>
+        </section>
+        <div class="audit-sheet">
+          <div id="audit-content"></div>
+          <footer id="audit-footer" class="hidden">
+            <span id="audit-count" role="status"></span>
+            <div>
+              <button id="audit-prev" type="button" class="btn" aria-label="上一页"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-chevron-left"/></svg></button>
+              <span id="audit-page-number"></span>
+              <button id="audit-next" type="button" class="btn" aria-label="下一页"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-chevron-right"/></svg></button>
+            </div>
+          </footer>
+        </div>
+      </section>
+    </section>
+
+    <section class="glass alerts-panel hidden" id="alerts-panel" aria-label="告警中心">
+      <div class="alerts-head">
+        <div>
+          <h2>告警消息</h2>
+          <p class="muted small" id="alerts-summary">正在加载告警消息…</p>
+        </div>
+        <div class="alerts-tools">
+          <div class="pill-group" id="alert-filter-pills" role="tablist" aria-label="告警筛选">
+            <button class="pill active" data-alert-filter="active">进行中</button>
+            <button class="pill" data-alert-filter="all">全部</button>
+          </div>
+          <button class="btn" id="alerts-refresh">刷新</button>
+        </div>
+      </div>
+      <div id="alerts-empty" class="alerts-empty hidden">
+        <div class="alerts-empty-icon">✓</div>
+        <h3 id="alerts-empty-title">暂无进行中的告警</h3>
+        <p class="muted" id="alerts-empty-text">节点离线或 CPU / 内存 / 磁盘超过阈值时，告警消息会出现在这里。</p>
+      </div>
+      <div id="alerts-list" class="alerts-list"></div>
+    </section>
+
+    <section class="glass nodes-panel" id="nodes-panel">
+      <div class="nodes-head">
+        <h2>全部节点 <span class="muted small">点选卡片查看详情与终端</span></h2>
+        <div class="nodes-tools">
+          <div class="pill-group" id="filter-pills" role="tablist" aria-label="节点筛选">
+            <button class="pill active" data-filter="all">全部</button>
+            <button class="pill" data-filter="online">在线</button>
+            <button class="pill" data-filter="alert">告警</button>
+            <button class="pill" data-filter="offline">离线</button>
+          </div>
+          <select id="sort" aria-label="排序">
+            <option value="default">默认排序</option>
+            <option value="health">健康分低→高</option>
+            <option value="cpu">CPU 高→低</option>
+            <option value="name">名称</option>
+          </select>
+        </div>
+      </div>
+      <div id="empty-state" class="empty hidden">
+        <h2>还没有服务器</h2>
+        <p class="muted">添加一台服务器，拿到一键安装命令，在 VPS 上执行后 Agent 会自动连回来上报指标。</p>
+        <button class="btn primary" id="empty-add-btn">＋ 添加第一台服务器</button>
+      </div>
+      <div id="grid"></div>
+      <p id="no-match" class="muted center hidden">没有匹配的服务器。<button class="btn" id="clear-search">清除搜索与筛选</button></p>
+    </section>
+  </main>
+ </div>
+</div>
+
+<!-- Terminal dock: multi-tab shells, survive drawer/server switching -->
+<section id="term-dock" class="term-dock glass hidden" aria-label="命令终端">
+  <div class="term-dock-head">
+    <div id="term-tabs" class="term-tabs"></div>
+    <span id="term-reconnect-status" class="term-reconnect-status hidden" role="status"></span>
+    <button class="btn" id="term-new">＋ 新终端</button>
+    <button class="btn ghost" id="term-dock-close">收起</button>
+  </div>
+  <div id="term-locked" class="hidden">
+    <strong>验证后才能连接此终端</strong>
+    <span class="muted small">请使用验证器或 Telegram 授权当前登录。</span>
+    <button type="button" class="btn primary" id="term-unlock">验证并连接</button>
+  </div>
+  <div id="term-panes" class="term-panes"></div>
+  <p id="term-dock-empty" class="muted small center">暂无终端。在服务器详情里开启终端权限后点「新建终端」。</p>
+</section>
+
+<!-- Detail drawer: grouped tabs (overview / terminal / alerts / settings) -->
+<div id="drawer-overlay" class="overlay hidden"></div>
+<aside id="drawer" class="drawer glass hidden" aria-label="服务器详情">
+  <div class="drawer-head">
+    <div>
+      <h2 id="d-name">–</h2>
+      <p class="muted small" id="d-sub">–</p>
+    </div>
+    <div class="drawer-head-actions">
+      <span id="d-health" class="health-badge">–</span>
+      <button class="btn ghost" id="drawer-close" aria-label="关闭详情">✕</button>
+    </div>
+  </div>
+
+  <nav class="d-tabs pill-group" role="tablist" aria-label="服务器详情分组">
+    <button class="pill active" role="tab" aria-selected="true" data-detail-tab="overview">概览</button>
+    <button class="pill" role="tab" aria-selected="false" data-detail-tab="terminal">终端<span class="d-tab-badge hidden" id="d-term-count">0</span></button>
+    <button class="pill" role="tab" aria-selected="false" data-detail-tab="plugins" aria-controls="d-plugin-panel">插件<span class="d-tab-badge hidden" id="d-plugin-count"></span></button>
+    <button class="pill" role="tab" aria-selected="false" data-detail-tab="alerts">告警<span class="d-tab-badge warn hidden" id="d-alert-count">0</span></button>
+    <button class="pill" role="tab" aria-selected="false" data-detail-tab="settings">设置</button>
+  </nav>
+
+  <section class="d-panel" data-detail-panel="overview">
+    <div class="d-metrics" id="d-metrics"></div>
+    <div class="chart-head">
+      <h3>趋势（24 小时）</h3>
+      <div class="legend"><span class="lg cpu">CPU</span><span class="lg mem">内存</span><span class="lg net">网络</span></div>
+    </div>
+    <div id="d-chart" class="chart">
+      <div id="d-chart-mount"></div>
+      <div id="d-chart-empty" class="chart-empty hidden">暂无历史数据（指标每 30 秒入库一条）</div>
+      <div id="d-chart-tooltip" class="chart-tooltip hidden"></div>
+    </div>
+    <h3>系统信息</h3>
+    <dl class="sysinfo" id="d-sysinfo"></dl>
+    <div class="d-overview-actions">
+      <button class="btn" id="d-plugins" data-detail-goto="plugins">查看插件</button>
+      <button class="btn" id="d-share-btn">生成分享卡</button>
+      <button class="btn" data-detail-goto="terminal">打开终端</button>
+    </div>
+  </section>
+
+  <section class="d-panel hidden" data-detail-panel="plugins" id="d-plugin-panel" aria-label="节点插件"></section>
+
+  <section class="d-panel hidden" data-detail-panel="terminal">
+    <h3>命令终端</h3>
+    <div class="term-controls">
+      <label class="switch-wrap">
+        <input type="checkbox" id="d-term-toggle" class="d-term-toggle">
+        <span class="switch"></span>
+        <span>允许终端（逐台开启，默认关闭）</span>
+      </label>
+      <button class="btn primary" id="term-connect">＋ 新建终端</button>
+      <span class="muted small" id="term-status"></span>
+    </div>
+    <p class="muted small" id="term-hint"></p>
+    <p class="muted small">切换服务器或收起面板不会中断终端。连续 10 分钟无输入输出会结束空闲会话，授权有效期内可直接新建。每台最多 4 个，总共最多 16 个。</p>
+    <h3>本机终端会话</h3>
+    <div id="d-term-sessions" class="d-term-sessions"></div>
+    <p class="muted small center hidden" id="d-term-empty">暂无终端会话。开启权限后点「新建终端」。</p>
+  </section>
+
+  <section class="d-panel hidden" data-detail-panel="alerts">
+    <div class="d-alerts-head">
+      <h3>该服务器的告警</h3>
+      <button class="btn" id="d-alerts-refresh">刷新</button>
+    </div>
+    <p class="muted small" id="d-alerts-summary">正在加载告警消息…</p>
+    <div id="d-alerts-empty" class="alerts-empty hidden">
+      <div class="alerts-empty-icon">✓</div>
+      <h3>暂无告警消息</h3>
+      <p class="muted">这台服务器离线或 CPU / 内存 / 磁盘超过阈值时，告警会出现在这里。</p>
+    </div>
+    <div id="d-alerts-list" class="alerts-list"></div>
+  </section>
+
+  <section class="d-panel hidden" data-detail-panel="settings">
+    <h3>基本信息</h3>
+    <label>服务器名称
+      <span class="group-edit">
+        <input id="d-rename" type="text" maxlength="64" placeholder="服务器名称">
+        <button class="btn" id="d-rename-save">保存名称</button>
+      </span>
+    </label>
+    <label>分组
+      <span class="group-edit">
+        <input id="d-group" type="text" list="group-list" placeholder="未分组（输入新分组名可新建）" maxlength="64">
+        <button class="btn" id="d-group-save">保存分组</button>
+      </span>
+    </label>
+
+    <h3 id="d-report-title">指标上报间隔（心跳）</h3>
+    <div class="report-editor">
+      <fieldset id="d-report" class="report-picker" aria-labelledby="d-report-title" aria-describedby="d-report-status"></fieldset>
+      <button type="button" class="btn" id="d-report-save" disabled>保存间隔</button>
+    </div>
+    <p class="muted small" role="status" id="d-report-status"></p>
+    <div id="d-report-upgrade" class="hidden">
+      <p class="muted small">通过 GitHub Releases 升级。命令会校验安装脚本与程序的 SHA-256，保留本机配置和插件授权，随后重启 Agent。</p>
+      <div class="cmd-row"><code id="d-report-command"></code><button type="button" class="btn" data-copy="d-report-command">复制</button></div>
+    </div>
+
+    <h3>终端权限</h3>
+    <div class="term-controls">
+      <label class="switch-wrap">
+        <input type="checkbox" id="d-term-toggle-settings" class="d-term-toggle">
+        <span class="switch"></span>
+        <span>允许终端（逐台开启，默认关闭）</span>
+      </label>
+      <button class="btn" data-detail-goto="terminal">去终端标签</button>
+    </div>
+    <p class="muted small">开启时可选择授权 12 或 24 小时，使用验证器或 Telegram 确认。关闭权限会结束该服务器全部终端会话。</p>
+
+    <h3>分享</h3>
+    <button class="btn" id="d-share-btn-settings">生成分享卡</button>
+
+    <div class="danger-zone">
+      <div>
+        <b>删除服务器</b>
+        <p class="muted small">历史指标一并删除，Agent 将无法再连接。此操作不可恢复。</p>
+      </div>
+      <button class="btn danger" id="d-delete-btn">删除服务器</button>
+    </div>
+  </section>
+</aside>
+
+<!-- Add server modal -->
+<div id="add-modal" class="modal hidden">
+  <div class="glass modal-card">
+    <div class="modal-head"><h2>添加服务器</h2><button class="btn ghost" data-close="add-modal" aria-label="关闭">✕</button></div>
+    <div id="add-step1">
+      <label>服务器名称
+        <input id="add-name" type="text" placeholder="例如：东京 VPS-01" maxlength="64">
+      </label>
+      <label>分组（可选，可新建）
+        <input id="add-group" type="text" list="group-list" placeholder="例如：生产 / 测试，留空为未分组" maxlength="64">
+        <datalist id="group-list"></datalist>
+      </label>
+      <div id="add-report-title">指标上报间隔（心跳）</div>
+      <fieldset id="add-report" class="report-picker" aria-labelledby="add-report-title" aria-describedby="add-report-info"></fieldset>
+      <p id="add-report-info" class="muted small"></p>
+      <div id="add-plugin-option">
+        <label class="allow-manage"><input type="checkbox" id="add-plugins" checked>允许面板在此节点安装和管理签名插件</label>
+        <p class="muted small">仅支持官方 Media。新安装的插件默认停用，无需开启终端。</p>
+      </div>
+      <p id="add-error" class="error hidden"></p>
+      <button class="btn primary block" id="add-create">创建并生成安装命令</button>
+    </div>
+    <div id="add-step2" class="hidden">
+      <p class="muted small">在 VPS 上以 root 执行一键安装（token 只显示这一次，请妥善保存）：</p>
+      <label>一键安装命令</label>
+      <div class="cmd-row"><code id="install-cmd"></code><button class="btn" data-copy="install-cmd">复制</button></div>
+      <label>手动运行 Agent</label>
+      <div class="cmd-row"><code id="manual-cmd"></code><button class="btn" data-copy="manual-cmd">复制</button></div>
+      <p class="muted small">Agent 启动后会出站连接本面板，卡片将自动变为在线。</p>
+      <button class="btn primary block" data-close="add-modal">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- Share card modal -->
+<div id="share-modal" class="modal hidden">
+  <div class="glass modal-card wide">
+    <div class="modal-head"><h2>分享卡</h2><button class="btn ghost" data-close="share-modal" aria-label="关闭">✕</button></div>
+    <div class="share-controls">
+      <label>服务器 <select id="share-select"></select></label>
+      <label class="check"><input type="checkbox" id="share-hide" checked> 隐藏主机名 / IP / 地区 / 运营商</label>
+      <button class="btn primary" id="share-download">下载 PNG</button>
+    </div>
+    <canvas id="share-canvas" width="1200" height="630" class="share-preview"></canvas>
+    <div class="rs-manage">
+      <div><b>插件报告</b><p>查看或撤销所选服务器的分享链接。</p></div>
+      <button class="btn" id="rs-manage" type="button" aria-haspopup="dialog">管理报告链接</button>
+    </div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="pref-heading">
+  <div class="modal-card settings-card">
+    <aside class="pref-rail">
+      <h2 id="pref-heading"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-settings"/></svg>设置</h2>
+      <div role="tablist" aria-label="设置分类" id="pref-tabs">
+        <button type="button" id="settings-tab-telegram" role="tab" aria-selected="true" tabindex="0" aria-controls="settings-telegram" data-settings-tab="telegram"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M20.8 3.7c1-.4 1.6.2 1.4 1.4L19 20c-.2 1.1-1 1.4-2 .8l-6-4.5-2.7 2.6c-.3.3-.5.5-1 .5l.4-6.1L18.8 6.6c.5-.4-.1-.6-.6-.3L5.6 14.1.9 12.6c-1-.3-1-1 .2-1.5z"/></svg>Telegram</button>
+        <button type="button" id="settings-tab-security" role="tab" aria-selected="false" tabindex="-1" aria-controls="settings-security" data-settings-tab="security"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-shield-check"/></svg>登录安全</button>
+        <button type="button" id="settings-tab-alerts" role="tab" aria-selected="false" tabindex="-1" aria-controls="settings-alerts" data-settings-tab="alerts"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 21a2.5 2.5 0 0 0 4 0M19 10a7 7 0 0 0-14 0c0 5-2 5-2 7h18c0-2-2-2-2-7Z"/></svg>告警规则</button>
+        <button type="button" id="settings-tab-panel" role="tab" aria-selected="false" tabindex="-1" aria-controls="settings-panel" data-settings-tab="panel"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-sliders-horizontal"/></svg>面板偏好</button>
+        <button type="button" id="settings-tab-usage" role="tab" aria-selected="false" tabindex="-1" aria-controls="settings-usage" data-settings-tab="usage"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-chart-no-axes-combined"/></svg>CF 用量</button>
+      </div>
+      <button type="button" class="pref-signout" id="settings-logout"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-log-out"/></svg>退出登录</button>
+    </aside>
+    <button type="button" class="pref-close" data-close="settings-modal" aria-label="关闭设置"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-x"/></svg></button>
+    <div class="pref-body">
+      <section id="settings-telegram" role="tabpanel" aria-labelledby="settings-tab-telegram" class="pref-page"><h2>Telegram</h2>
+        <div id="tg-settings">
+          <div id="tg-overview">
+            <div class="tg-bot">
+              <span class="tg-plane"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M20.8 3.7c1-.4 1.6.2 1.4 1.4L19 20c-.2 1.1-1 1.4-2 .8l-6-4.5-2.7 2.6c-.3.3-.5.5-1 .5l.4-6.1L18.8 6.6c.5-.4-.1-.6-.6-.3L5.6 14.1.9 12.6c-1-.3-1-1 .2-1.5z"/></svg></span>
+              <div><strong id="tg-bot-name">Telegram Bot</strong><p id="tg-bot-description">正在读取机器人配置…</p></div>
+              <span id="tg-bot-state" class="pref-badge hidden"></span>
+            </div>
+            <div class="pref-row">
+              <span class="pref-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 21a2.5 2.5 0 0 0 4 0M19 10a7 7 0 0 0-14 0c0 5-2 5-2 7h18c0-2-2-2-2-7Z"/></svg></span>
+              <div><h3>告警通知 <span class="pref-flag" id="tg-notify-state"></span></h3>
+                <p id="tg-notify-description">向个人或群组发送服务器告警。</p>
+              </div>
+              <div class="pref-buttons">
+                <button type="button" id="tg-notify-test" class="btn ghost hidden">测试</button>
+                <button type="button" id="tg-notify-edit" class="btn" disabled>配置</button>
+              </div>
+            </div>
+            <p class="pref-result hidden" id="tg-test-result" role="status"></p>
+            <div class="pref-row">
+              <span class="pref-icon"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-shield-check"/></svg></span>
+              <div><h3>扫码登录与终端授权 <span class="pref-flag" id="tg-state"></span></h3>
+                <p id="tg-description">绑定个人账号后，在私聊中确认请求。</p>
+              </div>
+              <div class="pref-buttons"><button type="button" id="tg-edit" class="btn primary" disabled>绑定账号</button></div>
+            </div>
+            <p class="pref-note"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-info"/></svg>群组只能接收通知。登录和终端请求只发给绑定的个人账号。</p>
+            <button type="button" id="tg-retry" class="btn hidden">重新加载</button>
+          </div>
+
+          <form id="tg-notify-form" class="hidden" autocomplete="off">
+            <h3>告警通知</h3>
+            <label class="pref-switch">启用 Telegram 通知<input id="alert-tg-enabled" role="switch" type="checkbox"></label>
+            <label id="tg-notify-source-wrap">通知机器人
+              <select id="tg-notify-source"></select>
+            </label>
+            <label id="alert-tg-token-wrap">Bot Token
+              <input id="alert-tg-token" type="password" autocomplete="off" placeholder="输入 BotFather 提供的 Token">
+            </label>
+            <label>接收方 Chat ID
+              <input id="alert-tg-chat" type="text" maxlength="64" placeholder="个人、群组或频道的 Chat ID">
+            </label>
+            <p id="tg-notify-help" class="pref-help"></p>
+            <div class="settings-actions">
+              <button type="submit" id="tg-notify-save" class="btn primary">保存通知设置</button>
+              <button type="button" id="tg-notify-cancel" class="btn">取消</button>
+            </div>
+          </form>
+
+          <form id="tg-form" class="hidden" autocomplete="off">
+            <h3 id="tg-form-title">绑定个人账号</h3>
+            <div id="tg-bot-fields">
+              <label id="tg-source-wrap">登录机器人
+                <select id="tg-source">
+                  <option value="alerts">使用已保存的通知机器人</option>
+                  <option value="new">使用其他机器人</option>
+                </select>
+              </label>
+              <label id="tg-token-wrap">Bot Token
+                <input id="tg-token" type="password" autocomplete="off" placeholder="输入 BotFather 提供的 Token">
+              </label>
+              <p class="pref-help" id="tg-source-help"></p>
+              <label>个人 Telegram 用户 ID
+                <input id="tg-user" type="text" inputmode="numeric" autocomplete="off" required pattern="[1-9][0-9]*" maxlength="16" placeholder="输入本人的数字 ID">
+              </label>
+            </div>
+            <p id="tg-disable-help" class="pref-help hidden">解绑后无法再用 Telegram 登录，终端需要重新验证。通知设置保持不变。</p>
+            <div class="settings-grid">
+              <label>管理员口令<input id="tg-password" type="password" required autocomplete="current-password" placeholder="输入面板管理员口令"></label>
+              <label class="hidden" id="tg-totp-field">两步验证码
+                <input id="tg-totp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="输入新的 6 位验证码" disabled required>
+              </label>
+            </div>
+            <div class="settings-actions">
+              <button type="submit" id="tg-submit" class="btn primary">生成绑定二维码</button>
+              <button type="button" id="tg-cancel" class="btn">取消</button>
+            </div>
+          </form>
+          <div id="tg-settings-request"></div>
+          <p role="alert" class="error hidden" id="tg-error"></p>
+          <p id="tg-create-bot" class="pref-help hidden">还没有机器人？在 <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">@BotFather</a> 中创建并获取 Token。</p>
+        </div>
+      </section>
+
+      <section id="settings-security" role="tabpanel" aria-labelledby="settings-tab-security" class="pref-page hidden"><h2>登录安全</h2>
+        <h3>两步验证 <span id="totp-state" class="pref-flag"></span></h3>
+        <p id="totp-status" class="pref-help">读取验证状态中…</p>
+        <div id="totp-setup-area" class="hidden">
+          <p class="muted small">请在 5 分钟内用验证器扫码或手动添加密钥，再输入 6 位动态码确认开启。</p>
+          <div class="totp-setup-flex">
+            <div id="totp-qr" class="totp-qr"></div>
+            <div>
+              <span class="pref-key-label">密钥（手动添加）</span><div class="cmd-row"><code id="totp-secret"></code><button class="btn" data-copy="totp-secret">复制</button></div>
+              <label>验证码
+                <input id="totp-enable-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
+              </label>
+              <button class="btn primary" id="totp-enable">确认开启两步验证</button> <button class="btn ghost" id="totp-cancel-setup">取消</button>
+            </div>
+          </div>
+        </div>
+        <div id="totp-off-area">
+          <label>管理员口令<input id="totp-setup-password" type="password" autocomplete="current-password" placeholder="输入口令后设置验证器"></label>
+          <button class="btn primary" id="totp-start-setup">开启两步验证</button>
+        </div>
+        <div id="totp-disable-area" class="hidden">
+          <div class="settings-grid">
+            <label>管理员口令<input id="totp-disable-password" type="password" autocomplete="current-password"></label>
+            <label>验证码<input id="totp-disable-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456"></label>
+          </div>
+          <button class="btn danger" id="totp-disable">关闭两步验证</button>
+        </div>
+        <div class="pref-rule">
+          <h3>终端访问</h3>
+          <p>开启终端需通过验证器或 Telegram 确认。可选择授权 12 或 24 小时，仅允许本次登录在当前服务器新建或重连终端。</p>
+          <button type="button" class="pref-link" data-go-settings="telegram">管理 Telegram 授权 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-arrow-right"/></svg></button>
+        </div>
+      </section>
+
+      <section id="settings-alerts" role="tabpanel" aria-labelledby="settings-tab-alerts" class="pref-page hidden"><h2>告警规则</h2>
+        <form id="alert-form">
+          <h3>触发条件</h3>
+          <p class="pref-help">节点离线约 1 分钟或 CPU、内存、磁盘占用超过阈值时发送告警。恢复通知不受冷却时间限制。</p>
+          <div class="settings-grid">
+            <label>资源使用率阈值（%）<input id="alert-threshold" type="number" required min="50" max="99" value="85"></label>
+            <label>同类告警冷却时间（分钟）<input id="alert-cooldown" type="number" required min="1" max="1440" value="30"></label>
+          </div>
+          <div class="pref-rule">
+            <label class="pref-switch">通用 Webhook<input id="alert-webhook-enabled" role="switch" type="checkbox"></label>
+            <label>Webhook URL <span class="muted" id="alert-webhook-state"></span>
+              <input id="alert-webhook-url" type="url" placeholder="https://" autocomplete="off">
+            </label>
+          </div>
+          <div class="settings-actions">
+            <button type="submit" class="btn primary" id="alert-save">保存规则</button>
+            <button type="button" class="btn" id="alert-test">测试 Webhook</button>
+          </div>
+          <p class="pref-result" id="alert-result" role="status"></p>
+        </form>
+        <button type="button" class="pref-link" data-go-settings="telegram">管理 Telegram 通知 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-arrow-right"/></svg></button>
+      </section>
+
+      <section id="settings-usage" role="tabpanel" aria-labelledby="settings-tab-usage" class="pref-page hidden">
+        <div class="usage-tools">
+          <h2>Cloudflare 用量</h2>
+          <div role="group" aria-label="统计日期（UTC）">
+            <button type="button" data-usage-day="today" aria-pressed="true">今天</button>
+            <button type="button" data-usage-day="yesterday" aria-pressed="false">昨天</button>
+          </div>
+          <button type="button" id="usage-refresh" aria-label="刷新用量" title="刷新用量，每 3 分钟更新一次"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-refresh-cw"/></svg></button>
+        </div>
+        <div class="usage-meta">
+          <span id="usage-stamp" role="status"></span>
+          <a href="https://dash.cloudflare.com/?to=/:account/billing" target="_blank" rel="noopener noreferrer">官方账单 ↗</a>
+        </div>
+        <p id="usage-error" class="hidden" role="alert"></p>
+        <table id="usage-table" class="hidden" aria-label="本站与账号合计占 Cloudflare 免费版额度的比例">
+          <thead><tr><th scope="col">资源</th><th scope="col">本站</th><th scope="col">账号合计</th><th scope="col">免费额度</th></tr></thead>
+          <tbody id="usage-rows"></tbody>
+        </table>
+        <div id="usage-note">
+          <p>账号合计包含本站。按免费版额度估算，每天 UTC 00:00 重置。存储按容量计算，显示各命名空间的当日峰值，未采样时显示「—」。</p>
+          <p>DO 请求按每 20 条入站 WebSocket 消息折算 1 次。分析数据可能延迟，实际计费以 Cloudflare 账单为准。</p>
+        </div>
+      </section>
+
+      <section id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-panel" class="pref-page hidden"><h2>面板偏好</h2>
+        <h3 id="setting-report-title">默认上报间隔（心跳）</h3>
+        <p class="pref-help">仅影响跟随全局的节点。Agent 0.4.0 及以上版本支持在线切换。</p>
+        <div class="report-editor">
+          <fieldset id="setting-report" class="report-picker" aria-labelledby="setting-report-title" aria-describedby="setting-report-status" disabled></fieldset>
+          <button type="button" class="btn primary" id="setting-report-save" disabled>保存间隔</button>
+        </div>
+        <p class="pref-help" id="setting-report-status" role="status"></p>
+        <div class="pref-rule">
+          <label class="pref-switch">分享卡默认隐藏主机名、IP 和地区<input id="setting-share-hide" type="checkbox" role="switch"></label>
+        </div>
+        <div class="pref-rule">
+          <div class="project-heading"><h3>版本更新</h3><button type="button" class="btn" id="project-check">检查更新</button></div>
+          <p class="pref-help" id="project-status" role="status"></p>
+          <div id="project-versions"></div>
+          <p class="pref-help" id="project-privacy"></p>
+        </div>
+        <div class="pref-rule">
+          <h3>面板信息</h3>
+          <dl class="pref-info">
+            <dt>Agent 发布版本</dt><dd><a id="agent-release-page" href="https://github.com/milo-dev-tools/nodepulse/releases" target="_blank" rel="noopener noreferrer">GitHub · v<span id="bundled-agent-version">0.8.0</span> ↗</a></dd>
+            <dt>历史指标</dt><dd>每 30 秒记录一次，保留 7 天</dd>
+            <dt>终端上限</dt><dd>单台 4 个，总计 16 个</dd>
+            <dt>默认终端权限</dt><dd>关闭，逐台授权</dd>
+          </dl>
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<dialog id="audit-dialog" aria-labelledby="audit-detail-title">
+  <header>
+    <div><span id="audit-kind"></span><h2 id="audit-detail-title"></h2></div>
+    <button type="button" id="audit-close" aria-label="关闭" autofocus><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-x"/></svg></button>
+  </header>
+  <div class="audit-body">
+    <dl id="audit-summary"></dl>
+    <p id="audit-description" class="hidden" role="status"></p>
+    <div id="audit-archive-actions" class="hidden">
+      <button type="button" class="btn" id="audit-archive-reload">刷新状态</button>
+      <button type="button" class="btn" id="audit-archive-disable" data-archive="disable">停用归档</button>
+      <button type="button" class="btn primary" id="audit-archive-run" data-archive="run">立即归档</button>
+      <button type="button" class="btn primary" id="audit-archive-enable" data-archive="enable">启用归档</button>
+    </div>
+    <div id="audit-origin">
+      <span>来源 IP</span><b id="audit-ip"></b>
+      <button id="audit-reveal" type="button">查看完整 IP</button>
+    </div>
+    <form id="audit-auth" class="hidden" autocomplete="off">
+      <p id="audit-auth-note" role="status"></p>
+      <div id="audit-totp" class="hidden">
+        <input id="audit-code" type="text" inputmode="numeric" maxlength="6" pattern="[0-9]{6}" autocomplete="one-time-code" placeholder="6 位动态码" aria-label="验证器动态码" required>
+        <button class="btn primary" id="audit-verify" type="submit">验证并查看</button>
+      </div>
+      <button class="btn hidden" type="button" id="audit-telegram">使用 Telegram 授权</button>
+      <button class="btn hidden" type="button" id="audit-setup">前往登录安全设置</button>
+      <p class="hidden" role="alert" id="audit-error"></p>
+    </form>
+    <dl id="audit-detail"></dl>
+  </div>
+</dialog>
+
+<dialog id="term-auth" aria-labelledby="term-auth-title" aria-describedby="term-auth-description">
+  <form id="term-auth-form">
+    <div class="modal-head">
+      <h2 id="term-auth-title">验证终端权限</h2>
+      <button type="button" class="btn ghost" id="term-auth-cancel" aria-label="取消验证">✕</button>
+    </div>
+    <div class="term-auth-node"><b id="term-auth-name"></b><span id="term-auth-id"></span></div>
+    <p id="term-auth-description">终端可按 Agent 的权限执行命令。授权仅用于在这台服务器新建或重连终端，随当前登录失效。</p>
+    <fieldset id="term-auth-hours">
+      <legend>连接授权时长</legend>
+      <label><input type="radio" name="grant_hours" value="12" checked>12 小时</label>
+      <label><input type="radio" name="grant_hours" value="24">24 小时</label>
+    </fieldset>
+    <div id="term-auth-totp">
+      <label>验证器动态码
+        <input id="term-auth-code" type="text" inputmode="numeric" autocomplete="one-time-code"
+               pattern="[0-9]{6}" maxlength="6" required placeholder="输入新的 6 位验证码">
+      </label>
+      <button class="btn primary block" type="submit" id="term-auth-submit">验证并开启</button>
+    </div>
+    <button type="button" id="term-auth-tg" class="btn block">使用 Telegram 授权</button>
+    <div id="term-auth-empty" class="hidden">
+      <p>尚未配置验证方式。请先在设置中开启两步验证或绑定 Telegram。</p>
+      <button type="button" id="term-auth-settings" class="btn primary block">前往设置</button>
+    </div>
+    <p class="error hidden" id="term-auth-error" role="alert"></p>
+  </form>
+</dialog>
+
+<div id="toast" class="toast hidden"></div>
+
+<template id="tg-scan">
+  <div class="tg-scan">
+    <div class="tg-qr" aria-hidden="true"></div>
+    <div class="tg-steps">
+      <p class="tg-status" role="status"></p>
+      <p class="tg-meta small muted"><span class="tg-check"></span><span class="tg-expiry"></span></p>
+      <div class="tg-actions">
+        <a class="tg-open" target="_blank" rel="noopener noreferrer">打开 Telegram</a>
+        <button type="button" class="tg-stop">取消</button>
+      </div>
+    </div>
+  </div>
+</template>
+<dialog id="tg-approve" aria-labelledby="tg-approve-title">
+  <h2 id="tg-approve-title">Telegram 授权</h2>
+  <p id="tg-approve-info" class="muted"></p>
+  <div id="tg-approve-request"></div>
+  <p role="alert" class="error hidden" id="tg-approve-error"></p>
+  <button type="button" class="btn" id="tg-approve-cancel" autofocus>取消</button>
+</dialog>
+<script src="/vendor/uplot.min.js"></script>
+<script src="/vendor/qrcode.js"></script>
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
+<dialog id="plugin-confirm" aria-labelledby="plugin-confirm-title">
+  <form method="dialog">
+    <h3 id="plugin-confirm-title"></h3>
+    <p>将从服务器「<b id="plugin-confirm-node"></b>」删除该插件。<span id="plugin-confirm-policy"></span>历史报告按原期限保留。</p>
+    <div><button type="submit" value="cancel" class="btn" autofocus>取消</button>
+      <button type="submit" value="uninstall" class="btn danger">确认卸载</button></div>
+  </form>
+</dialog>
+<script src="/plugins.js"></script>
+<script src="/plugin-store.js"></script>
+<script src="/plugin-report.js"></script>
+<script src="/report-sharing.js"></script>
+<script src="/plugin-runner.js"></script>
+<script src="/telegram.js"></script>
+<script src="/audit.js"></script>
+<script src="/project.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>

@@ -8,7 +8,7 @@
 // The Hub uses the WebSocket Hibernation API (ctx.acceptWebSocket) so idle
 // connections do not keep the DO awake/billed. Every accepted socket carries
 // a serialized attachment plus tags ("agent", "agent:<id>", "browser"); both
-// survive hibernation. Browser attachments hold {role, term_sessions:[ids],
+// survive hibernation. Browser attachments hold {role, session, expires, term_sessions:[ids],
 // pending_replays:{attach_id: session_id}} — the terminal sessions that
 // socket is subscribed to — which is how routing is recovered after wake.
 //
@@ -30,10 +30,20 @@
 // Storage is DO SQLite (ctx.storage.sql): servers + downsampled metrics.
 // Agent tokens are stored only as SHA-256 hashes.
 
-const SESSION_COOKIE = "np_session";
-const SESSION_TTL_SEC = 7 * 24 * 3600;
+import { PluginStore, inventory, catalog, currentPlugins } from "./plugins.js";
+import { legacyDownload } from "./legacy-downloads.js";
+import { agentRelease, installCommand } from "./releases.js";
+import { ReportShares } from "./report-shares.js";
+import { strictTokens } from "./plugin-contract.js";
+import { PanelProject } from "./project.js";
+import { CloudflareUsage } from "./usage.js";
+import { Audit, edgeAuditSource } from "./audit.js";
+import { AuditArchive } from "./archive.js";
+import { Auth, json, randomToken, safeEqual, sha256Hex } from "./auth.js";
+
 const METRICS_STORE_INTERVAL_MS = 30_000; // downsample: at most 1 row / 30s / server
 const METRICS_RETENTION_MS = 7 * 24 * 3600 * 1000;
+const DEFAULT_REPORT_SECONDS = 5;
 const MAX_TERM_PER_SERVER = 4;
 const MAX_TERM_TOTAL = 16;
 // Agent closes shells after 10 min without input/output; registry rows
@@ -42,6 +52,7 @@ const TERM_SESSION_TTL_MS = 11 * 60 * 1000;
 const FRAME_VERSION = 1;
 const FRAME_FLAG_REPLAY = 0x01;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const PUBLIC_REPORT = "/api/public/plugin-report";
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -49,91 +60,21 @@ const SESSION_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
 const enc = new TextEncoder();
 
-function json(data, status = 200, extraHeaders = {}) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { "content-type": "application/json; charset=utf-8", ...extraHeaders },
-  });
+// null removes an override. An inherited, unset default respects the Agent's
+// own CLI/environment value, which may differ from both panel presets.
+function validReportInterval(value) {
+  return value === null || value === 2 || value === 5;
 }
 
-function base64url(bytes) {
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-}
-
-function base64urlDecode(str) {
-  const b64 = str.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (str.length % 4)) % 4);
-  const bin = atob(b64);
-  return Uint8Array.from(bin, (c) => c.charCodeAt(0));
-}
-
-async function sha256Hex(text) {
-  const digest = await crypto.subtle.digest("SHA-256", enc.encode(text));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-// Constant-time-ish comparison over equal-length hex/base64 strings.
-function safeEqual(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
-
-async function hmac(secret, message) {
-  const key = await crypto.subtle.importKey(
-    "raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"],
-  );
-  const sig = await crypto.subtle.sign("HMAC", key, enc.encode(message));
-  return base64url(new Uint8Array(sig));
-}
-
-function randomToken(bytes = 32) {
-  return base64url(crypto.getRandomValues(new Uint8Array(bytes)));
-}
-
-// --- TOTP (RFC 6238, SHA-1, 30s step, 6 digits) ---------------------------
-const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-function base32Encode(bytes) {
-  let bits = 0, value = 0, out = "";
-  for (const b of bytes) {
-    value = (value << 8) | b; bits += 8;
-    while (bits >= 5) { out += B32[(value >>> (bits - 5)) & 31]; bits -= 5; }
-  }
-  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
-  return out;
-}
-function base32Decode(str) {
-  const clean = String(str).toUpperCase().replace(/[^A-Z2-7]/g, "");
-  let bits = 0, value = 0; const out = [];
-  for (const c of clean) {
-    value = (value << 5) | B32.indexOf(c); bits += 5;
-    if (bits >= 8) { out.push((value >>> (bits - 8)) & 255); bits -= 8; }
-  }
-  return new Uint8Array(out);
-}
-async function totpCode(secretB32, counter) {
-  const key = await crypto.subtle.importKey(
-    "raw", base32Decode(secretB32), { name: "HMAC", hash: "SHA-1" }, false, ["sign"]);
-  const msg = new Uint8Array(8);
-  let c = BigInt(counter);
-  for (let i = 7; i >= 0; i--) { msg[i] = Number(c & 255n); c >>= 8n; }
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, msg));
-  const off = sig[sig.length - 1] & 15;
-  const code = (((sig[off] & 127) << 24) | (sig[off + 1] << 16) |
-    (sig[off + 2] << 8) | sig[off + 3]) % 1_000_000;
-  return String(code).padStart(6, "0");
-}
-// Returns matched counter or -1. Window +-1 step; caller enforces anti-replay.
-async function verifyTotp(secretB32, code, nowMs = Date.now()) {
-  const given = String(code || "").replace(/\s/g, "");
-  if (!/^\d{6}$/.test(given)) return -1;
-  const counter = Math.floor(nowMs / 30000);
-  for (const delta of [0, -1, 1]) {
-    if (safeEqual(await totpCode(secretB32, counter + delta), given)) return counter + delta;
-  }
-  return -1;
+function reportStatus(row, agent, seconds, hello) {
+  const local = agent?.report_local ?? hello?.report_interval_secs ?? DEFAULT_REPORT_SECONDS;
+  return {
+    report_interval: row.report_interval ?? null,
+    report_effective: row.report_interval ?? seconds ?? local,
+    report_supported: !!agent?.report_supported,
+    report_actual: agent?.report_actual ?? null,
+    report_pending: agent?.report_target != null,
+  };
 }
 
 function validSessionId(sid) {
@@ -166,36 +107,6 @@ function encodeTermFrame(session_id, flags, payload) {
 function num(v, fallback = 0) {
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) ? n : fallback;
-}
-
-function parseCookies(request) {
-  const out = {};
-  const header = request.headers.get("cookie") || "";
-  for (const part of header.split(";")) {
-    const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = part.slice(i + 1).trim();
-  }
-  return out;
-}
-
-// Session cookie value: "<expUnixSec>.<base64url HMAC-SHA256(exp)>"
-async function makeSessionCookie(env, url) {
-  const exp = Math.floor(Date.now() / 1000) + SESSION_TTL_SEC;
-  const sig = await hmac(env.SESSION_SECRET, String(exp));
-  const secure = url.protocol === "https:" ? "; Secure" : "";
-  return `${SESSION_COOKIE}=${exp}.${sig}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${SESSION_TTL_SEC}${secure}`;
-}
-
-async function isLoggedIn(request, env) {
-  if (!env.SESSION_SECRET) return false;
-  const raw = parseCookies(request)[SESSION_COOKIE];
-  if (!raw) return false;
-  const dot = raw.indexOf(".");
-  if (dot < 1) return false;
-  const exp = Number(raw.slice(0, dot));
-  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
-  const expected = await hmac(env.SESSION_SECRET, String(exp));
-  return safeEqual(raw.slice(dot + 1), expected);
 }
 
 // ---------------------------------------------------------------------------
@@ -239,13 +150,39 @@ export default {
       // copy so agents cannot spoof their region/IP/ASN.
       const headers = new Headers(request.headers);
       headers.delete("x-np-net");
+      headers.delete("x-np-audit");
+      if (path === PUBLIC_REPORT) {
+        // A report token grants read access to its own snapshot only.
+        headers.delete("cookie");
+        headers.delete("authorization");
+      } else if (path === "/ws/browser" || path === "/api/audit/export.csv" || path === "/api/devices" ||
+          (path.startsWith("/api/") && request.method !== "GET")) {
+        headers.set("x-np-audit", edgeAuditSource(request));
+      }
       if (path === "/ws/agent") {
         const net = netInfoFromRequest(request, env);
         if (net) headers.set("x-np-net", JSON.stringify(net));
       }
       return stub.fetch(new Request(request, { headers }));
     }
-    if (env.ASSETS) return env.ASSETS.fetch(request);
+    const legacy = await legacyDownload(request, path);
+    if (legacy) return legacy;
+    if (env.ASSETS) {
+      const asset = await env.ASSETS.fetch(request);
+      if (!/^\/share(?:\/|\.html)?$/.test(path)) return asset;
+      const response = new Response(asset.body,asset);
+      const headers = response.headers;
+      headers.set("cache-control","no-store");
+      headers.set("referrer-policy","no-referrer");
+      headers.set("x-robots-tag","noindex, nofollow, nosnippet");
+      headers.set("x-content-type-options","nosniff");
+      headers.set("content-security-policy",[
+        "default-src 'none'", "script-src 'self'", "connect-src 'self'", "font-src 'self'",
+        "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+        "frame-ancestors 'none'", "base-uri 'none'", "form-action 'none'",
+      ].join("; "));
+      return response;
+    }
     return new Response("Not found", { status: 404 });
   },
 };
@@ -259,6 +196,13 @@ export class Hub {
     this.ctx = ctx;
     this.env = env;
     this.sql = ctx.storage.sql;
+    this.audit = new Audit(this);
+    this.plugins = new PluginStore(this);
+    this.reportShares = new ReportShares(this);
+    this.auth = new Auth(this);
+    this.archive = new AuditArchive(this);
+    this.usage = new CloudflareUsage(this);
+    this.project = new PanelProject(ctx, env);
     // In-memory latest metrics per server. Lost on hibernation by design:
     // snapshot falls back to the newest SQLite row until the agent's next
     // metrics frame (<=5s after wake) repopulates it.
@@ -334,20 +278,27 @@ export class Hub {
     // net_json: {ip,country,city,region,colo,asn,as_org} from request.cf.
     try { this.sql.exec("ALTER TABLE servers ADD COLUMN net_json TEXT"); }
     catch { /* column already exists */ }
+    try { this.sql.exec("ALTER TABLE servers ADD COLUMN report_interval INTEGER CHECK(report_interval IN (2,5))"); }
+    catch { /* column already exists */ }
     try { this.sql.exec("ALTER TABLE metrics ADD COLUMN latency_ms REAL"); }
     catch { /* column already exists */ }
+    try { this.sql.exec("ALTER TABLE term_sessions ADD COLUMN audit_ref TEXT"); }
+    catch (e) { if (!/duplicate column name/i.test(e.message)) throw e; }
+    for (const r of this.sql.exec("SELECT session_id FROM term_sessions WHERE audit_ref IS NULL").toArray()) {
+      this.sql.exec("UPDATE term_sessions SET audit_ref=? WHERE session_id=?",crypto.randomUUID(),r.session_id);
+    }
   }
 
   // -- connection bookkeeping (hibernation-safe: tags + attachments) --------
 
-  onlineServerIds(excludeWs = null) {
-    const ids = new Set();
+  onlineAgents(excludeWs = null) {
+    const agents = new Map();
     for (const ws of this.ctx.getWebSockets("agent")) {
       if (ws === excludeWs || ws.readyState !== 1) continue;
       const att = ws.deserializeAttachment();
-      if (att?.server_id) ids.add(att.server_id);
+      if (att?.server_id) agents.set(att.server_id, att);
     }
-    return ids;
+    return agents;
   }
 
   agentSocket(serverId) {
@@ -362,6 +313,10 @@ export class Hub {
     const text = JSON.stringify(obj);
     for (const ws of this.ctx.getWebSockets("browser")) {
       if (ws === excludeWs) continue;
+      if (!(ws.deserializeAttachment()?.expires > Date.now())) {
+        try { ws.close(4001, "session expired"); } catch { /* already closed */ }
+        continue;
+      }
       try { ws.send(text); } catch { /* socket going away */ }
     }
   }
@@ -374,7 +329,7 @@ export class Hub {
 
   latestMetrics(serverId) {
     const mem = this.latest.get(serverId);
-    if (mem) return mem;
+    if (mem) return mem.data;
     const row = this.sql.exec(
       "SELECT ts, cpu_pct, mem_used, mem_total, disk_used, disk_total, net_rx_bps, net_tx_bps, load1, latency_ms " +
       "FROM metrics WHERE server_id = ? ORDER BY ts DESC LIMIT 1", serverId,
@@ -382,9 +337,12 @@ export class Hub {
     return row || null;
   }
 
-  publicServer(row, onlineIds) {
+  publicServer(row, onlineAgents, seconds = this.reportingSeconds()) {
     let hello = null;
     try { hello = row.hello_json ? JSON.parse(row.hello_json) : null; } catch { hello = null; }
+    // A newer deployment can change the catalog without a fresh hello.
+    // Re-evaluate availability without changing the original report time.
+    if (hello?.plugins_reported_at) hello.plugins = inventory(hello).plugins;
     let net = null;
     try { net = row.net_json ? JSON.parse(row.net_json) : null; } catch { net = null; }
     return {
@@ -392,97 +350,114 @@ export class Hub {
       name: row.name,
       group: row.group_name || "",
       terminal_enabled: !!row.terminal_enabled,
+      ...reportStatus(row, onlineAgents.get(row.id), seconds, hello),
       created_at: row.created_at,
-      last_seen: row.last_seen,
-      online: onlineIds.has(row.id),
+      last_seen: Math.max(row.last_seen || 0, this.latest.get(row.id)?.receivedAt || 0) || null,
+      online: onlineAgents.has(row.id),
+      // Keep the previous hello for offline history, but never use it to
+      // claim that a replacement connection has already reported plugins.
+      plugins_pending: onlineAgents.has(row.id) && !onlineAgents.get(row.id).capabilities,
       hello,
       net,
       latest: this.latestMetrics(row.id),
     };
   }
 
-  listServers() {
-    const onlineIds = this.onlineServerIds();
+  listServers(seconds = this.reportingSeconds()) {
+    const onlineAgents = this.onlineAgents();
     return this.sql.exec("SELECT * FROM servers ORDER BY created_at ASC").toArray()
-      .map((row) => this.publicServer(row, onlineIds));
+      .map((row) => this.publicServer(row, onlineAgents, seconds));
   }
 
   // -- HTTP / WS entry ---------------------------------------------------------
 
   async fetch(request) {
+    let response;
+    try {
+      response = await this.route(request);
+      return response;
+    } finally {
+      this.auth.feedback.finish(request, response?.ok);
+    }
+  }
+
+  async route(request) {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
 
     if (path === "/ws/agent") return this.handleAgentConnect(request);
-    if (path === "/ws/browser") {
-      if (!(await isLoggedIn(request, this.env))) return json({ error: "unauthorized" }, 401);
-      return this.handleBrowserConnect(request);
+    if (path === "/api/telegram/webhook" && method === "POST") return this.auth.webhook(request);
+    // Same-origin browser mutations and WS upgrades only. Non-browser clients
+    // may omit Origin, but still need the session and action-specific proof.
+    if ((method !== "GET" || path === "/ws/browser" || path === "/api/audit/export.csv") &&
+        request.headers.has("origin") && request.headers.get("origin") !== url.origin) {
+      return json({ error: "invalid origin" }, 403);
     }
-
-    // Auth endpoints
-    if (path === "/api/login" && method === "POST") return this.handleLogin(request, url);
-    if (path === "/api/logout" && method === "POST") {
-      const secure = url.protocol === "https:" ? "; Secure" : "";
-      return json({ ok: true }, 200, {
-        "set-cookie": `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secure}`,
-      });
-    }
+    if (path === "/api/audit/export.csv" && ["cross-site","same-site"].includes(request.headers.get("sec-fetch-site")))
+      return json({ error: "invalid origin" }, 403);
+    if (path === PUBLIC_REPORT) return this.reportShares.read(request);
+    const session = await this.auth.session(request);
     if (path === "/api/me" && method === "GET") {
-      return json({ logged_in: await isLoggedIn(request, this.env) });
+      return json({ logged_in: !!session, telegram_enabled: this.auth.telegramEnabled(url) });
     }
+    if (path === "/api/login" && method === "POST") return this.auth.login(request, url);
+    if (path === "/api/logout" && method === "POST") return this.auth.logout(session, url, request);
+    if (path.startsWith("/api/telegram/") && method === "POST") {
+      return this.auth.telegram(request, url, session);
+    }
+    if (!session) return json({ error: "unauthorized" }, 401);
+    if (path === "/api/devices" || path === "/api/devices/revoke" || path === "/api/devices/notifications")
+      return this.auth.devices(request, url, session);
+    if (path === "/api/audit" && method === "GET") return this.audit.list(url);
+    if (path === "/api/audit/export.csv" && method === "GET") return this.audit.exportCSV(request, url, session);
+    if (path === "/api/audit/archive") return this.archive.handle(request, session);
+    const reveal = path.match(/^\/api\/audit\/([1-9]\d{0,15})\/reveal$/);
+    if (reveal && method === "POST") return this.audit.reveal(request, session, Number(reveal[1]));
+    if (path === "/ws/browser") return this.handleBrowserConnect(request, session);
+    if (path.startsWith("/api/settings/telegram") || path.startsWith("/api/settings/totp") ||
+        path === "/api/terminal/authorize") return this.auth.settings(request, url, session);
 
-    // Everything below requires a session.
-    if (!(await isLoggedIn(request, this.env))) return json({ error: "unauthorized" }, 401);
+    if (path === "/api/project" && method === "GET") {
+      return json(await this.project.read(url.searchParams.get("refresh") === "1"));
+    }
+    if (path === "/api/plugins" && method === "GET") return catalog();
+    const shares = path.match(/^\/api\/servers\/([^/]+)\/plugin-shares(?:\/([^/]+))?$/);
+    if (shares) return this.reportShares.manage(request,shares[1],shares[2],session);
+    const manage = path.match(/^\/api\/servers\/([^/]+)\/plugins\/([^/]+)\/manage(?:\/([^/]+))?$/);
+    if (manage) return this.plugins.manage(request, manage[1], manage[2], manage[3], session);
+    const run = path.match(/^\/api\/servers\/([^/]+)\/plugin-runs(?:\/([^/]+)(\/cancel)?)?$/);
+    if (run) return this.plugins.route(request, run[1], run[2], !!run[3], session);
 
     if (path === "/api/servers" && method === "GET") {
-      return json({ servers: this.listServers(), groups: this.listGroups() });
+      const seconds = this.reportingSeconds();
+      return json({ servers: this.listServers(seconds), agent_release: agentRelease, groups: this.listGroups(), reporting: { seconds } });
     }
+    if (path === "/api/settings/usage" && method === "GET") {
+      const day = url.searchParams.get("day") ?? "today";
+      if (day !== "today" && day !== "yesterday") return json({ error: "invalid_day" }, 400);
+      return json(await this.usage.read(day));
+    }
+    if (path === "/api/settings/reporting" && method === "GET") return json({ seconds: this.reportingSeconds() });
+    if (path === "/api/settings/reporting" && method === "PUT") return this.handlePutReporting(request, session);
     if (path === "/api/groups" && method === "GET") {
       return json({ groups: this.listGroups() });
     }
     if (path === "/api/alerts" && method === "GET") return this.handleListAlerts(url);
     if (path === "/api/settings/alerts" && method === "GET") return json(this.publicAlertConfig());
-    if (path === "/api/settings/alerts" && method === "PUT") return this.handlePutAlerts(request);
-    if (path === "/api/settings/alerts/test" && method === "POST") return this.handleTestAlert(request);
-    if (path === "/api/settings/totp" && method === "GET") {
-      return json({ enabled: !!this.getSetting("totp", {}).enabled });
-    }
-    if (path === "/api/settings/totp/setup" && method === "POST") return this.handleTotpSetup();
-    if (path === "/api/settings/totp/enable" && method === "POST") return this.handleTotpEnable(request);
-    if (path === "/api/settings/totp/disable" && method === "POST") return this.handleTotpDisable(request);
-    if (path === "/api/servers" && method === "POST") return this.handleCreateServer(request, url);
+    if (path === "/api/settings/alerts" && method === "PUT") return this.handlePutAlerts(request, session);
+    if (path === "/api/settings/alerts/test" && method === "POST") return this.handleTestAlert(request, session);
+
+    if (path === "/api/servers" && method === "POST") return this.handleCreateServer(request, url, session);
 
     const m = path.match(/^\/api\/servers\/([^/]+)(\/history)?$/);
     if (m) {
       const id = decodeURIComponent(m[1]);
       if (m[2] === "/history" && method === "GET") return this.handleHistory(id, url);
-      if (!m[2] && method === "PATCH") return this.handlePatchServer(id, request);
-      if (!m[2] && method === "DELETE") return this.handleDeleteServer(id);
+      if (!m[2] && method === "PATCH") return this.handlePatchServer(id, request, session);
+      if (!m[2] && method === "DELETE") return this.handleDeleteServer(id, request, session);
     }
     return json({ error: "not found" }, 404);
-  }
-
-  async handleLogin(request, url) {
-    if (!this.env.ADMIN_PASSWORD || !this.env.SESSION_SECRET) {
-      return json({ error: "server not configured: set ADMIN_PASSWORD and SESSION_SECRET secrets" }, 500);
-    }
-    let body = {};
-    try { body = await request.json(); } catch { /* fall through */ }
-    const given = typeof body.password === "string" ? body.password : "";
-    const [givenHash, realHash] = await Promise.all([sha256Hex(given), sha256Hex(this.env.ADMIN_PASSWORD)]);
-    if (!safeEqual(givenHash, realHash)) return json({ error: "invalid password" }, 401);
-    const totp = this.getSetting("totp", {});
-    if (totp.enabled) {
-      if (!body.totp) return json({ error: "totp_required", totp_required: true }, 401);
-      const counter = await verifyTotp(totp.secret, body.totp);
-      if (counter < 0 || counter <= (totp.last_counter || 0)) {
-        return json({ error: "invalid totp code" }, 401);
-      }
-      totp.last_counter = counter; // anti-replay
-      this.setSetting("totp", totp);
-    }
-    return json({ ok: true }, 200, { "set-cookie": await makeSessionCookie(this.env, url) });
   }
 
   // -- settings / groups ------------------------------------------------------
@@ -497,6 +472,70 @@ export class Hub {
       "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       key, JSON.stringify(value));
   }
+  reportingSeconds() {
+    return this.getSetting("reporting", null)?.seconds ?? null;
+  }
+
+  async handlePutReporting(request, session) {
+    const body = await request.json().catch(() => null);
+    const seconds = body?.seconds;
+    const ctx = this.audit.context(request,session);
+    if (!validReportInterval(seconds)) {
+      this.audit.record(ctx,"operation","reporting.default","failed",{ detail:{ reason:"invalid_report_interval" } });
+      return json({ error: "invalid_report_interval" }, 400);
+    }
+    const previous = this.reportingSeconds();
+    if (seconds !== previous) {
+      const ref = crypto.randomUUID();
+      this.setSetting("reporting", { seconds });
+      this.audit.record(ctx,"operation","reporting.default","success",{ ref, detail:{ from:previous,to:seconds } });
+      this.broadcastToBrowsers({ type: "reporting_updated", seconds });
+      for (const row of this.sql.exec("SELECT * FROM servers WHERE report_interval IS NULL").toArray()) {
+        this.syncReportInterval(row, seconds, ref);
+      }
+    }
+    return json({ seconds });
+  }
+
+  // Commands are scoped to the current socket. Keep the last acknowledged
+  // value and any outstanding target in its hibernation-safe attachment.
+  syncReportInterval(row, seconds = this.reportingSeconds(), auditRef = "") {
+    const ws = this.agentSocket(row.id);
+    const att = ws?.deserializeAttachment();
+    if (att?.report_supported) {
+      const selected = row.report_interval ?? seconds;
+      const target = selected ?? att.report_local;
+      if (target !== (att.report_target ?? att.report_actual)) {
+        try {
+          ws.send(JSON.stringify({ type: "set_report_interval", seconds: selected }));
+          att.report_target = target;
+          att.report_ref = auditRef;
+          ws.serializeAttachment(att);
+        } catch { /* settings persist and are retried after reconnect */ }
+      }
+    }
+    const server = this.publicServer(row, att ? new Map([[row.id, att]]) : new Map(), seconds);
+    this.broadcastToBrowsers({ type: "server_updated", server });
+    return server;
+  }
+
+  acknowledgeReportInterval(ws, att, seconds) {
+    if (!att.report_supported || att.report_target == null || att.report_target !== seconds ||
+        this.agentSocket(att.server_id) !== ws) return;
+    att.report_actual = seconds;
+    delete att.report_target;
+    const ref = att.report_ref;
+    delete att.report_ref;
+    ws.serializeAttachment(att);
+    const row = this.serverRow(att.server_id);
+    if (row) {
+      this.audit.record(null,"operation","reporting.applied","success",{
+        server_id:row.id,server_name:row.name,ref,detail:{seconds},
+      });
+      this.syncReportInterval(row);
+    }
+  }
+
   listGroups() {
     return this.sql.exec(
       "SELECT DISTINCT group_name FROM servers WHERE group_name != '' ORDER BY group_name ASC",
@@ -668,66 +707,107 @@ export class Hub {
       threshold: c.threshold, cooldown_min: c.cooldown_min,
     };
   }
-  async handlePutAlerts(request) {
+  async handlePutAlerts(request, session) {
+    const ctx = this.audit.context(request,session);
+    const reject = reason => {
+      this.audit.record(ctx,"operation","alerts.update","failed",{detail:{reason:"invalid_request"}});
+      return json({error:reason},400);
+    };
     let body = {};
-    try { body = await request.json(); } catch { /* fall through */ }
+    try { body = await request.json(); } catch { return reject("invalid body"); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return reject("invalid body");
     const c = this.alertConfig();
+    const before = { ...c };
     if (typeof body.tg_enabled === "boolean") c.tg_enabled = body.tg_enabled;
     if (typeof body.webhook_enabled === "boolean") c.webhook_enabled = body.webhook_enabled;
-    // Empty secret fields mean "keep existing" (UI never receives plaintext).
-    if (typeof body.tg_bot_token === "string" && body.tg_bot_token.trim()) {
+    // Snapshot a verified login credential on explicit request. Editing or
+    // clearing one configuration later must never redirect the other.
+    if (body.use_login_bot === true) {
+      if ("tg_bot_token" in body || body.tg_bot_token_clear) {
+        return reject("ambiguous_bot_token");
+      }
+      const bot = this.auth.bot;
+      if (!bot.enabled || !bot.token) return reject("login_bot_missing");
+      c.tg_bot_token = bot.token;
+    } else if (typeof body.tg_bot_token === "string" && body.tg_bot_token.trim()) {
       c.tg_bot_token = body.tg_bot_token.trim();
     }
     if (body.tg_bot_token_clear) c.tg_bot_token = "";
     if (typeof body.tg_chat_id === "string") c.tg_chat_id = body.tg_chat_id.trim().slice(0, 64);
     if (typeof body.webhook_url === "string" && body.webhook_url.trim()) {
       const u = body.webhook_url.trim();
-      if (!/^https?:\/\//.test(u)) return json({ error: "webhook_url must start with http(s)://" }, 400);
+      if (!/^https?:\/\//.test(u)) return reject("webhook_url must start with http(s)://");
       c.webhook_url = u;
     }
     if (body.webhook_url_clear) c.webhook_url = "";
     if (body.threshold != null) c.threshold = Math.min(99, Math.max(50, num(body.threshold, 85)));
     if (body.cooldown_min != null) c.cooldown_min = Math.min(1440, Math.max(1, num(body.cooldown_min, 30)));
     this.setSetting("alerts", c);
+    // Record changed switches/thresholds and only the fact a credential changed.
+    const detail = {};
+    for (const key of ["tg_enabled","webhook_enabled","threshold","cooldown_min"]) {
+      if (before[key] !== c[key]) detail[key] = c[key];
+    }
+    if (before.tg_bot_token !== c.tg_bot_token || before.tg_chat_id !== c.tg_chat_id) detail.telegram_changed = true;
+    if (before.webhook_url !== c.webhook_url) detail.webhook_changed = true;
+    if (Object.keys(detail).length) this.audit.record(ctx,"operation","alerts.update","success",{detail});
     return json(this.publicAlertConfig());
   }
-  async sendAlert(event) {
+  async sendAlert(event, channel) {
     const c = this.alertConfig();
     const results = {};
     const text = event.message;
-    if (c.tg_enabled && c.tg_bot_token && c.tg_chat_id) {
+    if ((!channel || channel === "telegram") && c.tg_enabled && c.tg_bot_token && c.tg_chat_id) {
       const base = (this.env.ALERT_TG_API_BASE || "https://api.telegram.org").replace(/\/$/, "");
       try {
         const res = await fetch(`${base}/bot${c.tg_bot_token}/sendMessage`, {
-          method: "POST", headers: { "content-type": "application/json" },
+          method: "POST", redirect: "manual", headers: { "content-type": "application/json" },
           body: JSON.stringify({ chat_id: c.tg_chat_id, text }),
         });
         results.telegram = res.ok ? "ok" : `http_${res.status}`;
-      } catch (e) { results.telegram = `error: ${e.message}`; }
+      } catch { results.telegram = "delivery_failed"; }
     }
-    if (c.webhook_enabled && c.webhook_url) {
+    if ((!channel || channel === "webhook") && c.webhook_enabled && c.webhook_url) {
       try {
         const res = await fetch(c.webhook_url, {
           method: "POST", headers: { "content-type": "application/json" },
           body: JSON.stringify(event),
         });
         results.webhook = res.ok ? "ok" : `http_${res.status}`;
-      } catch (e) { results.webhook = `error: ${e.message}`; }
+      } catch { results.webhook = "delivery_failed"; }
     }
     return results;
   }
-  async handleTestAlert(request) {
-    let body = {};
-    try { body = await request.json(); } catch { /* fall through */ }
+  async handleTestAlert(request, session) {
+    const ctx = this.audit.context(request,session);
+    const reject = message => {
+      this.audit.record(ctx,"operation","alerts.test","failed",{detail:{reason:"invalid_request"}});
+      return json({error:message},400);
+    };
+    // An empty request or {} retains the original test-all behavior. Never
+    // broadcast when a caller selected an invalid or incomplete channel.
+    const body = request.body ? await request.json().catch(() => null) : {};
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        (body.channel !== undefined && !["telegram", "webhook"].includes(body.channel))) {
+      return reject("invalid_alert_channel");
+    }
     const c = this.alertConfig();
+    if ((body.channel === "telegram" && !(c.tg_enabled && c.tg_bot_token && c.tg_chat_id)) ||
+        (body.channel === "webhook" && !(c.webhook_enabled && c.webhook_url))) {
+      return reject("alert_channel_unavailable");
+    }
     if (!c.tg_enabled && !c.webhook_enabled) {
-      return json({ error: "no alert channel enabled" }, 400);
+      return reject("no alert channel enabled");
     }
     const results = await this.sendAlert({
       event: "test", server_id: null, server_name: null, metric: null,
       value: null, threshold: c.threshold, ts: Date.now(),
       message: "✅ NodePulse 测试通知：告警通道配置正常。",
-    });
+    }, body.channel);
+    for (const [channel,result] of Object.entries(results)) {
+      this.audit.record(ctx,"operation","alerts.test",result === "ok" ? "success" : "failed",{detail:{channel}});
+    }
+    if (!Object.keys(results).length) this.audit.record(ctx,"operation","alerts.test","failed",{detail:{reason:"invalid_request"}});
     return json({ ok: true, results });
   }
   // Cooldown gate per (server,type); recovery events bypass cooldown.
@@ -780,14 +860,34 @@ export class Hub {
     }
   }
   offlineDelayMs() { return Math.max(1000, num(this.env.ALERT_OFFLINE_DELAY_MS, 60_000)); }
+  async wakeBy(time) {
+    // Serialize the read/compare/write when auth, plugins and audit schedules
+    // are armed from the same request. Never postpone an earlier deadline.
+    const schedule = async () => {
+      const previous = await this.ctx.storage.getAlarm();
+      if (previous == null || previous > time) await this.ctx.storage.setAlarm(time);
+    };
+    const next = (this.wakeQueue || Promise.resolve()).then(schedule,schedule);
+    this.wakeQueue = next;
+    try { await next; }
+    finally { if (this.wakeQueue === next) this.wakeQueue = null; }
+  }
   scheduleOfflineCheck() {
     // DO alarm wakes us even while hibernating, so offline alerts fire
     // ~offlineDelay after the agent socket drops (default 60s grace so
     // brief reconnects / socket replacement do not alert).
-    this.ctx.storage.setAlarm(Date.now() + this.offlineDelayMs()).catch(() => {});
+    this.ctx.waitUntil(this.wakeBy(Date.now() + this.offlineDelayMs()));
   }
   async alarm() {
-    const online = this.onlineServerIds();
+    await this.auth.sweep();
+    this.plugins.sweep();
+    const shareWake = this.reportShares.sweep();
+    if (shareWake != null) await this.wakeBy(shareWake);
+    const auditWake = this.audit.sweep();
+    if (auditWake != null) await this.wakeBy(auditWake);
+    const next = this.plugins.nextWake();
+    if (next != null) await this.wakeBy(next);
+    const online = this.onlineAgents();
     const now = Date.now();
     const rows = this.sql.exec("SELECT * FROM servers").toArray();
     let pending = false;
@@ -812,6 +912,9 @@ export class Hub {
       }
     }
     if (pending) this.scheduleOfflineCheck();
+    await this.archive.sweep();
+    const archiveWake = this.archive.nextWake();
+    if (archiveWake != null) await this.wakeBy(archiveWake);
   }
   onServerBackOnline(serverId) {
     const state = this.sql.exec(
@@ -845,64 +948,35 @@ export class Hub {
     }
   }
 
-  // -- TOTP two-factor ----------------------------------------------------------
-
-  handleTotpSetup() {
-    const totp = this.getSetting("totp", {});
-    if (totp.enabled) return json({ error: "totp already enabled; disable it first" }, 400);
-    const secret = base32Encode(crypto.getRandomValues(new Uint8Array(20)));
-    this.setSetting("totp", { enabled: false, pending_secret: secret, last_counter: 0 });
-    return json({
-      secret,
-      otpauth_url: `otpauth://totp/NodePulse:admin?secret=${secret}&issuer=NodePulse&digits=6&period=30`,
-    });
-  }
-  async handleTotpEnable(request) {
+  async handleCreateServer(request, url, session) {
+    const ctx = this.audit.context(request,session);
+    const reject = message => {
+      this.audit.record(ctx,"operation","server.create","failed",{detail:{reason:"invalid_request"}});
+      return json({error:message},400);
+    };
     let body = {};
     try { body = await request.json(); } catch { /* fall through */ }
-    const totp = this.getSetting("totp", {});
-    if (totp.enabled) return json({ error: "totp already enabled" }, 400);
-    if (!totp.pending_secret) return json({ error: "call setup first" }, 400);
-    const counter = await verifyTotp(totp.pending_secret, body.code);
-    if (counter < 0) return json({ error: "invalid totp code" }, 401);
-    this.setSetting("totp", {
-      enabled: true, secret: totp.pending_secret, last_counter: counter,
-    });
-    return json({ ok: true, enabled: true });
-  }
-  async handleTotpDisable(request) {
-    let body = {};
-    try { body = await request.json(); } catch { /* fall through */ }
-    const totp = this.getSetting("totp", {});
-    if (!totp.enabled) return json({ ok: true, enabled: false });
-    const [givenHash, realHash] = await Promise.all([
-      sha256Hex(String(body.password || "")), sha256Hex(this.env.ADMIN_PASSWORD || "")]);
-    if (!safeEqual(givenHash, realHash)) return json({ error: "invalid password" }, 401);
-    const counter = await verifyTotp(totp.secret, body.code);
-    // Password already verified; allow the current window's code even if it
-    // was just used to log in (login itself stays strictly anti-replay).
-    if (counter < 0 || counter < (totp.last_counter || 0)) {
-      return json({ error: "invalid totp code" }, 401);
-    }
-    this.setSetting("totp", { enabled: false, last_counter: 0 });
-    return json({ ok: true, enabled: false });
-  }
-
-  async handleCreateServer(request, url) {
-    let body = {};
-    try { body = await request.json(); } catch { /* fall through */ }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return reject("invalid body");
+    const report_interval = body.report_interval ?? null;
+    if (!validReportInterval(report_interval)) return reject("invalid_report_interval");
     const name = typeof body.name === "string" ? body.name.trim().slice(0, 64) : "";
-    if (!name) return json({ error: "name is required" }, 400);
+    if (!name) return reject("name is required");
     const group = typeof body.group === "string" ? body.group.trim().slice(0, 64) : "";
     const id = "srv_" + randomToken(9).replace(/[^A-Za-z0-9]/g, "").slice(0, 12).toLowerCase();
     const token = "np_" + randomToken(32);
     const tokenHash = await sha256Hex(token);
+    const report = reportStatus({ report_interval }, null, this.reportingSeconds());
     const now = Date.now();
     this.sql.exec(
-      "INSERT INTO servers (id, name, group_name, token_hash, terminal_enabled, created_at) VALUES (?, ?, ?, ?, 0, ?)",
-      id, name, group, tokenHash, now,
+      "INSERT INTO servers (id, name, group_name, token_hash, terminal_enabled, created_at, report_interval) VALUES (?, ?, ?, ?, 0, ?, ?)",
+      id, name, group, tokenHash, now, report_interval,
     );
     const origin = url.origin;
+    // Approval is local to the Agent. Changing the database cannot grant it.
+    const allowInstall = url.protocol === "https:" && body.allow_plugin_install === true;
+    this.audit.record(ctx,"operation","server.create","success",{
+      server_id:id,server_name:name,detail:{group,seconds:report.report_effective},
+    });
     // The plaintext token is returned exactly once, here; only its hash is stored.
     return json({
       id,
@@ -910,40 +984,69 @@ export class Hub {
       group,
       token,
       terminal_enabled: false,
+      ...report,
       created_at: now,
-      install_command:
-        `curl -fsSL ${origin}/install.sh | sudo bash -s -- --server ${origin} --id ${id} --token ${token}`,
+      install_command: installCommand(origin,id,token,report.report_effective,allowInstall),
       manual_command:
-        `NODEPULSE_SERVER=${origin} NODEPULSE_SERVER_ID=${id} NODEPULSE_TOKEN=${token} ./nodepulse-agent`,
+        `NODEPULSE_SERVER=${origin} NODEPULSE_SERVER_ID=${id} NODEPULSE_TOKEN=${token} NODEPULSE_INTERVAL=${report.report_effective} ${allowInstall ? "NODEPULSE_PLUGIN_INSTALL=1 " : ""}./nodepulse-agent`,
     }, 201);
   }
 
-  async handlePatchServer(id, request) {
-    const row = this.serverRow(id);
+  async handlePatchServer(id, request, session) {
+    let body;
+    try { body = await request.json(); } catch { /* reject below */ }
+    let row = this.serverRow(id);
     if (!row) return json({ error: "server not found" }, 404);
-    let body = {};
-    try { body = await request.json(); } catch { /* fall through */ }
+    const ctx = this.audit.context(request,session);
+    const target = {server_id:id,server_name:row.name};
+    const change = (action,from,to,ref) => {
+      if (from !== to) this.audit.record(ctx,"operation",action,"success",{...target,ref,detail:{from,to}});
+    };
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "invalid body" }, 400);
+    if (body.report_interval !== undefined && !validReportInterval(body.report_interval)) {
+      this.audit.record(ctx,"operation","reporting.node","failed",{...target,detail:{reason:"invalid_report_interval"}});
+      return json({ error: "invalid_report_interval" }, 400);
+    }
+    if (body.terminal_enabled === true) {
+      const error = await this.auth.authorize(session, id, "enable", body, request);
+      if (error) {
+        this.audit.record(ctx,"operation","terminal.enable","denied",{...target,detail:{reason:"verification_failed"}});
+        return error;
+      }
+      row = this.serverRow(id);
+      if (!row) return json({ error: "server not found" }, 404);
+      target.server_name = row.name;
+    }
     if (typeof body.name === "string" && body.name.trim()) {
       this.sql.exec("UPDATE servers SET name = ? WHERE id = ?", body.name.trim().slice(0, 64), id);
+      change("server.rename",row.name,body.name.trim().slice(0,64));
     }
     if (typeof body.group === "string") {
       this.sql.exec("UPDATE servers SET group_name = ? WHERE id = ?",
         body.group.trim().slice(0, 64), id);
+      change("server.group",row.group_name,body.group.trim().slice(0,64));
     }
     if (typeof body.terminal_enabled === "boolean") {
       this.sql.exec("UPDATE servers SET terminal_enabled = ? WHERE id = ?",
         body.terminal_enabled ? 1 : 0, id);
-      if (!body.terminal_enabled) this.forceCloseTerminals(id, "closed");
+      change(body.terminal_enabled ? "terminal.enable" : "terminal.disable",!!row.terminal_enabled,body.terminal_enabled);
+      if (!body.terminal_enabled) this.forceCloseTerminals(id, "permission_revoked",ctx);
     }
-    const updated = this.publicServer(this.serverRow(id), this.onlineServerIds());
-    this.broadcastToBrowsers({ type: "server_updated", server: updated });
-    return json({ server: updated });
+    let ref;
+    if (body.report_interval !== undefined) {
+      this.sql.exec("UPDATE servers SET report_interval = ? WHERE id = ?", body.report_interval, id);
+      ref = crypto.randomUUID();
+      change("reporting.node",row.report_interval,body.report_interval,ref);
+    }
+    return json({ server: this.syncReportInterval(this.serverRow(id), this.reportingSeconds(),ref),
+      grant_expires_at:body.terminal_enabled === true ? this.auth.grant(session.id,id)?.expires : undefined });
   }
 
-  handleDeleteServer(id) {
+  handleDeleteServer(id, request, session) {
     const row = this.serverRow(id);
     if (!row) return json({ error: "server not found" }, 404);
-    this.forceCloseTerminals(id, "closed");
+    const ctx = this.audit.context(request,session);
+    this.forceCloseTerminals(id, "server_deleted",ctx);
     const agent = this.agentSocket(id);
     if (agent) { try { agent.close(4001, "server deleted"); } catch { /* ignore */ } }
     this.sql.exec("DELETE FROM metrics WHERE server_id = ?", id);
@@ -953,7 +1056,10 @@ export class Hub {
       "duration_ms = MAX(0, ? - started_at) WHERE server_id = ? AND status = 'active'",
       Date.now(), Date.now(), id);
     this.broadcastToBrowsers({ type: "alerts_changed", active_alert_count: this.activeAlertCount() });
+    this.plugins.removeServer(id);
+    this.reportShares.removeServer(id);
     this.sql.exec("DELETE FROM servers WHERE id = ?", id);
+    this.audit.record(ctx,"operation","server.delete","success",{ server_id:id,server_name:row.name });
     this.latest.delete(id);
     this.lastStoredAt.delete(id);
     this.broadcastToBrowsers({ type: "server_deleted", server_id: id });
@@ -988,6 +1094,7 @@ export class Hub {
     }
     // One live agent connection per server: replace any previous socket.
     const previous = this.agentSocket(serverId);
+    if (previous) this.plugins.disconnect(previous.deserializeAttachment());
     if (previous) { try { previous.close(4000, "replaced by new connection"); } catch { /* ignore */ } }
 
     // Network identity injected by the Worker from request.cf (trusted
@@ -1008,31 +1115,33 @@ export class Hub {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, ["agent", `agent:${serverId}`]);
-    server.serializeAttachment({ role: "agent", server_id: serverId, connected_at: Date.now() });
+    server.serializeAttachment({ role: "agent", server_id: serverId, connection: crypto.randomUUID(), connected_at: Date.now() });
     if (net) {
       this.sql.exec("UPDATE servers SET last_seen = ?, net_json = ? WHERE id = ?",
         Date.now(), JSON.stringify(net), serverId);
     } else {
       this.sql.exec("UPDATE servers SET last_seen = ? WHERE id = ?", Date.now(), serverId);
     }
-    this.broadcastToBrowsers({ type: "server_online", server_id: serverId, ...(net ? { net } : {}) });
+    this.broadcastToBrowsers({ type: "server_online", server_id: serverId, plugins_pending: true, ...(net ? { net } : {}) });
     this.onServerBackOnline(serverId);
     return new Response(null, { status: 101, webSocket: client });
   }
 
   // -- Browser WebSocket ---------------------------------------------------------
 
-  handleBrowserConnect(request) {
+  handleBrowserConnect(request, session) {
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
       return json({ error: "expected websocket upgrade" }, 426);
     }
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, ["browser"]);
-    server.serializeAttachment({ role: "browser", term_sessions: [], pending_replays: {} });
+    server.serializeAttachment({ role: "browser", session: session.id, expires: session.expires, term_sessions: [], pending_replays: {},
+      audit: this.audit.context(request,session) });
     this.cleanupStaleTermSessions();
+    const seconds = this.reportingSeconds();
     server.send(JSON.stringify({
-      type: "snapshot", servers: this.listServers(), term_sessions: this.listTermSessions(),
+      type: "snapshot", servers: this.listServers(seconds), agent_release: agentRelease, reporting: { seconds }, term_sessions: this.listTermSessions(),
       alerts: this.listAlertEvents("all", 200), active_alert_count: this.activeAlertCount(),
     }));
     return new Response(null, { status: 101, webSocket: client });
@@ -1048,25 +1157,77 @@ export class Hub {
       if (isBinary) return this.onAgentTermOutput(att.server_id, message);
       let msg;
       try { msg = JSON.parse(message); } catch { return; }
+      if (!msg) return;
       if (msg.type === "ping") {
         // Agent RTT probe (every ~30s): echo its timestamp back as pong.
         try { ws.send(JSON.stringify({ type: "pong", ts: num(msg.ts) })); } catch { /* ignore */ }
       }
-      else if (msg.type === "hello") this.onAgentHello(att.server_id, msg, att.connected_at || 0);
+      else if (msg.type === "hello" || msg.type === "plugins_updated" || msg.type === "plugin_managed") {
+        if (this.agentSocket(att.server_id) !== ws) return;
+        if (message.length > 73728 || !strictTokens(message)) return;
+        const managed = msg.type === "plugin_managed";
+        const info = managed ? this.plugins.managed(att, msg) : inventory(msg);
+        if (!info) return;
+        const row = this.serverRow(att.server_id);
+        if (!row) return;
+        const previous = currentPlugins(att, row);
+        if (previous) this.plugins.invalidate(att.server_id, previous, info.plugins);
+        // Only this socket's hello selects a Linux artifact. Never trust
+        // a browser-supplied architecture or a previous connection's hello.
+        if (msg.type === "hello") {
+          att.arch = ["x86_64","aarch64"].includes(msg.arch) ? msg.arch : null;
+          att.agent_version = typeof msg.agent_version === "string" && msg.agent_version.length <= 29 ?
+            msg.agent_version : "";
+          att.generic = info.capabilities.includes("plugin_generic_v1");
+          const seconds = msg.report_interval_secs;
+          att.report_supported = Array.isArray(msg.capabilities) && msg.capabilities.includes("report_interval_v1") &&
+            Number.isSafeInteger(seconds) && seconds > 0;
+          att.report_local = att.report_actual = att.report_supported ? seconds : null;
+          delete att.report_target;
+          delete att.report_ref;
+          if (att.report_supported) info.report_interval_secs = seconds;
+        }
+        // A later inventory must not negotiate support on behalf of a legacy hello.
+        if (!att.generic) info.capabilities = info.capabilities.filter(c => c !== "plugin_generic_v1");
+        // Plugin inventory only knows plugin flags. Preserve the interval
+        // capability from this connection's hello across inventory refreshes.
+        if (att.report_supported) info.capabilities.push("report_interval_v1");
+        // Keep the full inventory in SQLite, independent of attachment limits.
+        delete att.plugins;
+        ws.serializeAttachment({ ...att, capabilities:info.capabilities, plugins_reported_at:info.plugins_reported_at });
+        if (msg.type === "hello") this.onAgentHello(att.server_id, msg, info, att.connected_at || 0);
+        else {
+          if (!row.hello_json) return;
+          const hello = { ...JSON.parse(row.hello_json), ...info };
+          this.sql.exec("UPDATE servers SET hello_json = ? WHERE id = ?", JSON.stringify(hello), att.server_id);
+          this.broadcastToBrowsers({ type: "plugins_updated", server_id: att.server_id, hello,
+            ...(managed ? { request_id: msg.request_id, action: msg.action } : {}) });
+        }
+      }
+      else if (msg.type === "report_interval") this.acknowledgeReportInterval(ws, att, msg.seconds);
+      else if (["plugin_started","plugin_error","plugin_result"].includes(msg.type)) {
+        if (this.agentSocket(att.server_id) === ws) this.plugins.message(att, msg, message);
+      }
       else if (msg.type === "metrics") this.onAgentMetrics(att.server_id, msg);
       else if (msg.type === "term_closed" && validSessionId(msg.session_id)) {
+        if (this.agentSocket(att.server_id) !== ws) return;
         const reason = msg.reason === "idle_timeout" ? "idle_timeout" : "exit";
         this.removeTermSession(msg.session_id, att.server_id, reason);
       } else if (msg.type === "term_error" && validSessionId(msg.session_id)) {
-        this.removeTermSession(msg.session_id, att.server_id, "exit");
+        if (this.agentSocket(att.server_id) !== ws ||
+            this.termSessionRow(msg.session_id)?.server_id !== att.server_id) return;
+        this.removeTermSession(msg.session_id, att.server_id, "exit", "agent_error");
         this.broadcastToBrowsers({
           type: "error", message: String(msg.message || "terminal error"),
           session_id: msg.session_id, server_id: att.server_id,
         });
       } else if (msg.type === "term_attached" && validSessionId(msg.session_id)) {
         // Replay frame already routed by attach_id; confirm to that browser.
+        if (this.agentSocket(att.server_id) !== ws) return;
         const target = this.browserWithPendingReplay(msg.attach_id);
-        if (target) {
+        const row = this.termSessionRow(msg.session_id);
+        if (target && target.session_id === msg.session_id && row?.server_id === att.server_id) {
+          this.termAudit(target.ws,"attach","success",row);
           const pending = { ...(target.att.pending_replays || {}) };
           delete pending[msg.attach_id];
           target.ws.serializeAttachment({ ...target.att, pending_replays: pending });
@@ -1082,10 +1243,12 @@ export class Hub {
     }
 
     if (att.role === "browser") {
+      if (!att.session || !(att.expires > Date.now())) return ws.close(4001, "session expired");
+      const subscribed = sid => validSessionId(sid) && att.term_sessions?.includes(sid);
       if (isBinary) {
         // Terminal input, routed by the session_id in the frame header.
         const frame = parseTermFrame(message);
-        if (!frame) return;
+        if (!frame || !subscribed(frame.session_id)) return;
         const row = this.termSessionRow(frame.session_id);
         if (!row) return;
         const agent = this.agentSocket(row.server_id);
@@ -1095,10 +1258,11 @@ export class Hub {
       }
       let msg;
       try { msg = JSON.parse(message); } catch { return; }
+      if (!msg) return;
       if (msg.type === "term_open") this.onBrowserTermOpen(ws, msg);
       else if (msg.type === "term_attach") this.onBrowserTermAttach(ws, msg);
       else if (msg.type === "term_resize") {
-        const row = validSessionId(msg.session_id) ? this.termSessionRow(msg.session_id) : null;
+        const row = subscribed(msg.session_id) ? this.termSessionRow(msg.session_id) : null;
         if (row) {
           const agent = this.agentSocket(row.server_id);
           if (agent) {
@@ -1112,7 +1276,7 @@ export class Hub {
         }
       } else if (msg.type === "term_close") {
         // Manual close is the only browser action that ends a session.
-        if (validSessionId(msg.session_id)) {
+        if (subscribed(msg.session_id)) {
           const row = this.termSessionRow(msg.session_id);
           if (row) {
             const agent = this.agentSocket(row.server_id);
@@ -1121,7 +1285,7 @@ export class Hub {
                 agent.send(JSON.stringify({ type: "term_close", session_id: msg.session_id }));
               } catch { /* ignore */ }
             }
-            this.removeTermSession(msg.session_id, row.server_id, "closed");
+            this.removeTermSession(msg.session_id, row.server_id, "closed", "manual", att.audit);
           }
         }
       } else if (msg.type === "ping") {
@@ -1156,7 +1320,7 @@ export class Hub {
       "SELECT session_id, server_id FROM term_sessions WHERE last_active < ?",
       Date.now() - TERM_SESSION_TTL_MS,
     ).toArray();
-    for (const row of stale) this.removeTermSession(row.session_id, row.server_id, "idle_timeout");
+    for (const row of stale) this.removeTermSession(row.session_id, row.server_id, "idle_timeout", "stale");
   }
 
   subscribeBrowser(ws, sessionId) {
@@ -1182,36 +1346,45 @@ export class Hub {
     if (!attachId) return null;
     for (const b of this.ctx.getWebSockets("browser")) {
       const att = b.deserializeAttachment() || {};
-      if (att.pending_replays && att.pending_replays[attachId]) {
+      if (att.expires > Date.now() && att.term_sessions?.includes(att.pending_replays?.[attachId])) {
         return { ws: b, att, session_id: att.pending_replays[attachId] };
       }
     }
     return null;
   }
 
-  // Delete registry row, drop subscriptions, tell every browser.
-  removeTermSession(sessionId, serverId, reason) {
+  // The PTY routing ID must never become a searchable audit identifier.
+  termAudit(ws, action, status, row, detail = {}) {
+    const source = ws ? ws.deserializeAttachment()?.audit || {actor:"admin"} : null;
+    this.audit.record(source,"terminal","terminal." + action,status,{
+      server_id:row.server_id, ref:row.audit_ref, detail,
+    });
+  }
+
+  removeTermSession(sessionId, serverId, reason, cause = reason, source = null) {
     const row = this.termSessionRow(sessionId);
+    // Ignore duplicate receipts and events from another server.
+    if (!row || row.server_id !== serverId) return;
     this.sql.exec("DELETE FROM term_sessions WHERE session_id = ?", sessionId);
     this.termTouchedAt.delete(sessionId);
     this.unsubscribeAllBrowsers(sessionId);
-    if (row) {
-      this.broadcastToBrowsers({
-        type: "term_closed", session_id: sessionId,
-        server_id: serverId || row.server_id, reason,
-      });
-    }
+    this.audit.record(source,"terminal","terminal.close",["agent_error","offline"].includes(cause) ? "failed" : "closed",{
+      server_id:serverId, ref:row.audit_ref,
+      detail:{reason:cause,duration_ms:Math.max(0,Date.now()-row.created_at)},
+    });
+    this.broadcastToBrowsers({type:"term_closed",session_id:sessionId,server_id:serverId,reason});
   }
 
   // Close every session of one server (permission off / server deleted).
-  forceCloseTerminals(serverId, reason) {
+  forceCloseTerminals(serverId, cause, source) {
+    this.auth.revokeServer(serverId);
     const rows = this.sql.exec(
       "SELECT session_id FROM term_sessions WHERE server_id = ?", serverId,
     ).toArray();
     if (!rows.length) return;
     const agent = this.agentSocket(serverId);
     if (agent) { try { agent.send(JSON.stringify({ type: "term_close_all" })); } catch { /* ignore */ } }
-    for (const row of rows) this.removeTermSession(row.session_id, serverId, reason);
+    for (const row of rows) this.removeTermSession(row.session_id, serverId, "closed", cause,source);
   }
 
   onAgentTermOutput(serverId, message) {
@@ -1238,13 +1411,23 @@ export class Hub {
       return;
     }
     for (const b of this.ctx.getWebSockets("browser")) {
-      if ((b.deserializeAttachment()?.term_sessions || []).includes(frame.session_id)) {
+      const att = b.deserializeAttachment();
+      if (att?.expires > Date.now() && att.term_sessions?.includes(frame.session_id)) {
         try { b.send(message); } catch { /* ignore */ }
       }
     }
   }
 
-  termError(ws, message, sessionId, serverId) {
+  termError(ws, message, sessionId, serverId, action = "open") {
+    const reason = message === "terminal_auth_required" ? message
+      : message === "terminal is not enabled for this server" ? "terminal_disabled"
+      : message === "server is offline" ? "offline"
+      : message.includes("上限") ? "limit"
+      : message === "terminal session already exists" ? "duplicate" : "invalid_request";
+    const server = this.serverRow(serverId);
+    const row = validSessionId(sessionId) && this.termSessionRow(sessionId);
+    this.termAudit(ws,action,reason.startsWith("terminal_") ? "denied" : "failed",
+      {server_id:server?.id,audit_ref:row?.server_id === serverId ? row.audit_ref : ""},{reason});
     try {
       ws.send(JSON.stringify({ type: "error", message, session_id: sessionId, server_id: serverId }));
     } catch { /* ignore */ }
@@ -1258,6 +1441,10 @@ export class Hub {
     if (!row) return this.termError(ws, "server not found", sessionId, serverId);
     if (!row.terminal_enabled) {
       return this.termError(ws, "terminal is not enabled for this server", sessionId, serverId);
+    }
+    const grant = this.auth.grant(ws.deserializeAttachment().session, serverId);
+    if (!grant) {
+      return this.termError(ws, "terminal_auth_required", sessionId, serverId);
     }
     const agent = this.agentSocket(serverId);
     if (!agent) return this.termError(ws, "server is offline", sessionId, serverId);
@@ -1275,11 +1462,13 @@ export class Hub {
     if (total >= MAX_TERM_TOTAL) {
       return this.termError(ws, `终端总数已达上限（${MAX_TERM_TOTAL} 个）`, sessionId, serverId);
     }
-    const now = Date.now();
+    const now = Date.now(), ref = crypto.randomUUID();
     this.sql.exec(
-      "INSERT INTO term_sessions (session_id, server_id, created_at, last_active) VALUES (?, ?, ?, ?)",
-      sessionId, serverId, now, now,
+      "INSERT INTO term_sessions (session_id, server_id, created_at, last_active, audit_ref) VALUES (?, ?, ?, ?, ?)",
+      sessionId, serverId, now, now, ref,
     );
+    // Agent 0.4.x has no PTY-ready ACK. Record acceptance by the Hub only.
+    this.termAudit(ws,"open","pending",{server_id:serverId,audit_ref:ref},{verification:grant.verification});
     this.termTouchedAt.set(sessionId, now);
     this.subscribeBrowser(ws, sessionId);
     try {
@@ -1287,16 +1476,20 @@ export class Hub {
         type: "term_open", session_id: sessionId,
         cols: num(msg.cols, 80), rows: num(msg.rows, 24),
       }));
-    } catch { /* agent socket going away; hello reconciliation will clean up */ }
+    } catch {
+      this.removeTermSession(sessionId,serverId,"exit","offline");
+      return;
+    }
     this.broadcastToBrowsers({ type: "term_opened", session_id: sessionId, server_id: serverId });
   }
 
   onBrowserTermAttach(ws, msg) {
     const serverId = String(msg.server_id || "");
     const sessionId = msg.session_id;
-    if (!validSessionId(sessionId)) return this.termError(ws, "invalid session_id", sessionId, serverId);
+    if (!validSessionId(sessionId)) return this.termError(ws, "invalid session_id", sessionId, serverId,"attach");
     const row = this.termSessionRow(sessionId);
     if (!row || row.server_id !== serverId) {
+      this.termAudit(ws,"attach","failed",{server_id:this.serverRow(serverId)?.id},{reason:"lost"});
       // Session is gone (closed / expired / agent restarted): tell the
       // panel so it can mark the tab closed.
       try {
@@ -1305,6 +1498,11 @@ export class Hub {
         }));
       } catch { /* ignore */ }
       return;
+    }
+    const browser = ws.deserializeAttachment();
+    if (!this.serverRow(serverId)?.terminal_enabled ||
+        (!browser.term_sessions?.includes(sessionId) && !this.auth.granted(browser.session, serverId))) {
+      return this.termError(ws, "terminal_auth_required", sessionId, serverId,"attach");
     }
     // Subscribe before the agent check: if the agent is mid-reconnect the
     // registry row and this subscription both survive, live output resumes
@@ -1337,19 +1535,22 @@ export class Hub {
         attach.rows = num(msg.rows, 24);
       }
       agent.send(JSON.stringify(attach));
-    } catch { /* ignore */ }
+    } catch { this.termAudit(ws,"attach","failed",row,{reason:"offline"}); }
   }
 
-  onAgentHello(serverId, msg, connectedAt = 0) {
+  onAgentHello(serverId, msg, info, connectedAt = 0) {
     const hello = {
       hostname: String(msg.hostname || ""), os: String(msg.os || ""),
       kernel: String(msg.kernel || ""), cpu_model: String(msg.cpu_model || ""),
       cpu_cores: num(msg.cpu_cores), arch: String(msg.arch || ""),
       agent_version: String(msg.agent_version || ""),
+      ...info,
     };
     this.sql.exec("UPDATE servers SET hello_json = ?, last_seen = ? WHERE id = ?",
       JSON.stringify(hello), Date.now(), serverId);
     this.broadcastToBrowsers({ type: "server_online", server_id: serverId, hello });
+    const row = this.serverRow(serverId);
+    if (row) this.syncReportInterval(row);
     this.reconcileTermSessions(serverId, msg.term_sessions, connectedAt);
   }
 
@@ -1358,34 +1559,46 @@ export class Hub {
   // the registry lost (e.g. DO state reset) are re-registered.
   reconcileTermSessions(serverId, reported, connectedAt = 0) {
     if (!Array.isArray(reported)) return;
+    if (!this.serverRow(serverId)?.terminal_enabled) {
+      if (reported.length) {
+        try { this.agentSocket(serverId)?.send(JSON.stringify({ type: "term_close_all" })); }
+        catch { /* retry on next hello */ }
+      }
+      return;
+    }
     const live = new Set(reported.filter(validSessionId));
     const rows = this.sql.exec(
-      "SELECT session_id, created_at FROM term_sessions WHERE server_id = ?", serverId,
+      "SELECT session_id, created_at, server_id, audit_ref FROM term_sessions WHERE server_id = ?", serverId,
     ).toArray();
     for (const row of rows) {
       // Only reap rows that predate this agent connection: a session opened
       // after connect (whose term_open may be processed before this hello)
       // is not in the hello list yet and must not be deleted.
       if (!live.has(row.session_id) && row.created_at < connectedAt) {
-        this.removeTermSession(row.session_id, serverId, "exit");
+        this.removeTermSession(row.session_id, serverId, "exit", "lost");
+      } else if (live.has(row.session_id) && row.created_at < connectedAt) {
+        this.termAudit(null,"restore","success",row);
       }
     }
     const known = new Set(rows.map((r) => r.session_id));
     const now = Date.now();
     for (const sid of live) {
       if (!known.has(sid)) {
-        this.sql.exec(
-          "INSERT OR IGNORE INTO term_sessions (session_id, server_id, created_at, last_active) VALUES (?, ?, ?, ?)",
-          sid, serverId, now, now,
+        const ref = crypto.randomUUID();
+        const result = this.sql.exec(
+          "INSERT OR IGNORE INTO term_sessions (session_id, server_id, created_at, last_active, audit_ref) VALUES (?, ?, ?, ?, ?)",
+          sid, serverId, now, now, ref,
         );
+        if (result.rowsWritten) this.termAudit(null,"restore","success",{server_id:serverId,audit_ref:ref});
       }
     }
     this.broadcastToBrowsers({ type: "term_sessions", term_sessions: this.listTermSessions() });
   }
 
   onAgentMetrics(serverId, msg) {
+    const receivedAt = Date.now();
     const data = {
-      ts: num(msg.ts, Date.now()),
+      ts: num(msg.ts, receivedAt),
       cpu_pct: num(msg.cpu_pct), mem_used: num(msg.mem_used), mem_total: num(msg.mem_total),
       swap_used: num(msg.swap_used), swap_total: num(msg.swap_total),
       disk_used: num(msg.disk_used), disk_total: num(msg.disk_total),
@@ -1399,45 +1612,66 @@ export class Hub {
         Number(msg.latency_ms) > 0 && Number(msg.latency_ms) < 60_000
         ? Math.round(Number(msg.latency_ms) * 10) / 10 : null,
     };
-    this.latest.set(serverId, data);
+    this.latest.set(serverId, { data, receivedAt });
     this.broadcastToBrowsers({ type: "metrics", server_id: serverId, data });
     this.checkMetricAlerts(serverId, data);
-    this.sql.exec("UPDATE servers SET last_seen = ? WHERE id = ?", Date.now(), serverId);
 
-    // Downsampled persistence: at most one row per 30s per server, 7d retention.
+    // Throttle by receipt time. A skewed Agent clock must not bypass the
+    // write budget or prevent a later sample from being saved.
     let lastStored = this.lastStoredAt.get(serverId);
     if (lastStored === undefined) {
       // After hibernation the in-memory map is empty; recover from SQLite.
       const row = this.sql.exec(
-        "SELECT MAX(ts) AS max_ts FROM metrics WHERE server_id = ?", serverId,
+        "SELECT MAX(ts) AS max_ts FROM metrics WHERE server_id = ? AND ts <= ?", serverId, receivedAt,
       ).toArray()[0];
       lastStored = row?.max_ts ?? 0;
       this.lastStoredAt.set(serverId, lastStored);
     }
-    if (data.ts - lastStored >= METRICS_STORE_INTERVAL_MS || lastStored === 0) {
+    if (receivedAt - lastStored >= METRICS_STORE_INTERVAL_MS || lastStored === 0) {
+      this.sql.exec("UPDATE servers SET last_seen = ? WHERE id = ?", receivedAt, serverId);
       this.sql.exec(
         "INSERT INTO metrics (server_id, ts, cpu_pct, mem_used, mem_total, disk_used, disk_total, net_rx_bps, net_tx_bps, load1, latency_ms) " +
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        serverId, data.ts, data.cpu_pct, data.mem_used, data.mem_total,
+        serverId, receivedAt, data.cpu_pct, data.mem_used, data.mem_total,
         data.disk_used, data.disk_total, data.net_rx_bps, data.net_tx_bps, data.load1,
         data.latency_ms,
       );
-      this.lastStoredAt.set(serverId, data.ts);
-      this.sql.exec("DELETE FROM metrics WHERE ts < ?", data.ts - METRICS_RETENTION_MS);
+      this.lastStoredAt.set(serverId, receivedAt);
+      // Once per Hub per hour, including after hibernation. Constrain the
+      // leading column of idx_metrics_server_ts for offline servers too.
+      this.nextMetricsPurge ??= this.getSetting("next_metrics_purge", 0);
+      if (receivedAt >= this.nextMetricsPurge) {
+        this.sql.exec("DELETE FROM metrics WHERE server_id IN (SELECT id FROM servers) AND ts < ?",
+          receivedAt - METRICS_RETENTION_MS);
+        this.nextMetricsPurge = receivedAt + 3_600_000;
+        this.setSetting("next_metrics_purge", this.nextMetricsPurge);
+      }
     }
+  }
+
+  agentOffline(serverId) {
+    for (const row of this.sql.exec("SELECT server_id,audit_ref FROM term_sessions WHERE server_id=?",serverId).toArray()) {
+      this.termAudit(null,"disconnect","pending",row,{reason:"offline"});
+    }
+    const last = this.latest.get(serverId)?.receivedAt;
+    if (last) {
+      this.sql.exec("UPDATE servers SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)",
+        last, serverId, last);
+    }
+    this.broadcastToBrowsers({ type: "server_offline", server_id: serverId });
+    this.scheduleOfflineCheck();
   }
 
   webSocketClose(ws, code, reason) {
     const att = ws.deserializeAttachment() || {};
+    if (att.role === "browser") this.auth.touch(att.session, att.expires);
     if (att.role === "agent" && att.server_id) {
+      this.plugins.disconnect(att);
       // Only report offline if no replacement socket for this server remains.
       // Terminal sessions are NOT closed here: shells live in the agent and
       // survive its WS reconnect; hello reconciliation / idle expiry cleans
       // up the ones that really died.
-      if (!this.onlineServerIds(ws).has(att.server_id)) {
-        this.broadcastToBrowsers({ type: "server_offline", server_id: att.server_id });
-        this.scheduleOfflineCheck();
-      }
+      if (!att.offline_notified && !this.onlineAgents(ws).has(att.server_id)) this.agentOffline(att.server_id);
     }
     // Browser disconnect deliberately does nothing to terminal sessions:
     // they keep running and can be reattached on reconnect.
@@ -1446,12 +1680,14 @@ export class Hub {
 
   webSocketError(ws) {
     const att = ws.deserializeAttachment() || {};
+    if (att.role === "browser") this.auth.touch(att.session, att.expires);
+    if (att.role === "agent") this.plugins.disconnect(att);
     // Same rule as webSocketClose: an agent socket error never deletes
     // terminal registry rows; shells live in the agent and hello
     // reconciliation after reconnect decides what really died.
-    if (att.role === "agent" && att.server_id && !this.onlineServerIds(ws).has(att.server_id)) {
-      this.broadcastToBrowsers({ type: "server_offline", server_id: att.server_id });
-      this.scheduleOfflineCheck();
+    if (att.role === "agent" && att.server_id && !att.offline_notified && !this.onlineAgents(ws).has(att.server_id)) {
+      ws.serializeAttachment({...att, offline_notified:true});
+      this.agentOffline(att.server_id);
     }
     // Reap the errored socket so agentSocket() cannot hand it out again.
     try { ws.close(1011, "websocket error"); } catch { /* already closed */ }

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>检测报告 · NodePulse</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='7' fill='%235853e6'/%3E%3Cpath d='M3 12h4l2.5-6 4 12L16 12h5' stroke='white' stroke-width='2' fill='none'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/share.css">
+  <script defer src="/plugin-report.js"></script>
+  <script defer src="/share.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="10" fill="#5853e6"/>
+        <path d="M5 16h6l3-8 5 16 3-8h5" stroke="white" fill="none" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+      </svg>
+      NodePulse <span>检测报告</span>
+    </div>
+    <div id="actions" hidden>
+      <button id="print" title="打印或另存为 PDF" aria-label="打印或另存为 PDF">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1"/></svg>
+        <span>打印报告</span>
+      </button>
+      <button id="copy"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><use href="/vendor/panel-icons.svg#i-copy"/></svg>复制链接</button>
+    </div>
+  </header>
+  <main id="report" aria-busy="true">
+    <div class="empty" role="status">正在读取检测报告…</div>
+  </main>
+  <div role="status" id="feedback"></div>
+  <noscript>请在浏览器中启用 JavaScript 后重新打开分享链接。</noscript>
+</body>
+</html>

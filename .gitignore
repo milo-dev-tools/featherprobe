@@ -1,10 +1,25 @@
-agent/target/
-server/node_modules/
-server/.wrangler/
-server/.dev.vars
-*.log
+# Local configuration and credentials
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.pem
+*.key
+*.p12
+.wrangler/
+.venv/
+*.sqlite*
+.DS_Store
 
-*.tar.gz
+# Build output and dependencies
+node_modules/
+target/
 __pycache__/
-web/node_modules/
-web/dist/
+*.log
+*.tar.gz
+
+# Restore these fixtures from pinned GitHub Releases as needed.
+/agent/nodepulse-agent
+/plugins/*/dist/
+/server/public/agent/
+/server/public/plugins/**/nodepulse-*

@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "plugin": "nodepulse-media",
+  "version": "0.1.0",
+  "checked_at_ms": 1797860533694,
+  "duration_ms": 854,
+  "results": [
+    {
+      "service": "netflix", "ip_version": 4,
+      "status": "reachable", "reason": "title_metadata",
+      "region_hint": "JP", "region_source": "request_country",
+      "http_status": 200, "elapsed_ms": 830, "truncated": false
+    },
+    {
+      "service": "netflix", "ip_version": 6,
+      "status": "network_error", "reason": "no_address",
+      "region_hint": null, "region_source": null,
+      "http_status": null, "elapsed_ms": 16, "truncated": false
+    }
+  ]
+}

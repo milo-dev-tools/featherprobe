@@ -1,0 +1,494 @@
+"use strict";
+
+// Only server-registered manifests supply capabilities. Never accept an icon
+// URL, script, command or install source from an Agent's hello.
+let pluginDirectory = new Map(), catalogRequest, supportedPlugins;
+function pluginCatalog() {
+  if (catalogRequest) return catalogRequest;
+  const request = api("/api/plugins").then(({plugins,supported}) => {
+    if (!Array.isArray(plugins)) throw new Error("invalid_report");
+    const list = plugins.filter(p => p && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(p.id) &&
+      p.id.length <= 48 && p.manifest_version === 1 && p.schema_version === 1);
+    if (state.loggedIn && request === catalogRequest) {
+      supportedPlugins = new Set(Array.isArray(supported) ? supported : ["nodepulse-media"]);
+      pluginDirectory = new Map(list.map(p => [p.id,p]));
+      scheduleRender();
+    }
+    return list;
+  }).finally(() => { if (request === catalogRequest) catalogRequest = null; });
+  return catalogRequest = request;
+}
+
+function pluginName(p) {
+  if (p.standard_version === "1.1") return p.name;
+  return p.id.replace(/^nodepulse-/, "").split("-").map(s =>
+    s.length <= 2 ? s.toUpperCase() : s[0].toUpperCase() + s.slice(1)).join(" ");
+}
+const genericIcons = new Set(["activity","network","globe","cpu","hard-drive","server","gauge","puzzle"]);
+function pluginIcon(name, size = 18) {
+  return `<svg aria-hidden="true" class="np-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><use href="/vendor/panel-icons.svg#i-${esc(name)}"/></svg>`;
+}
+function pluginLogo(p, size = 40) {
+  if (p.id === "nodepulse-media") return `<img alt="" class="np-logo" src="/plugins/media/icon.svg" width="${size}" height="${size}">`;
+  const symbol = p.standard_version === "1.1" ? (genericIcons.has(p.metadata?.icon) ? p.metadata.icon : "puzzle")
+    : p.id === "nodepulse-network" ? "network"
+    : {network:"globe", system:"hard-drive", benchmark:"gauge"}[p.category] || "puzzle";
+  return `<span class="np-logo np-${symbol}" style="width:${size}px;height:${size}px">${pluginIcon(symbol,Math.round(size*.56))}</span>`;
+}
+const pluginPermissions = {
+  "network.https":"出站 HTTPS", "network.icmp":"IPv4 ICMP 探测", "network.bulk":"网络测速", "system.read":"系统只读",
+  "cpu.benchmark":"CPU 测试", "disk.temporary":"临时磁盘读写",
+};
+function pluginPermissionText(p) {
+  return p.permissions.map(k => pluginPermissions[k] || k).join("、") || "无需额外权限";
+}
+
+// Compare stable release components numerically (0.10.0 comes after 0.5.0).
+function pluginAgentAtLeast(version, minimum) {
+  const valid = /^(0|[1-9]\d{0,8})(\.(0|[1-9]\d{0,8})){2}$/;
+  if (typeof version !== "string" || typeof minimum !== "string" || !valid.test(version) || !valid.test(minimum)) return false;
+  const v = version.split(".").map(Number), m = minimum.split(".").map(Number);
+  return (v[0]-m[0] || v[1]-m[1] || v[2]-m[2]) >= 0;
+}
+const serviceSymbols = { netflix:"netflix", disneyplus:"disney", youtube_premium:"youtube",
+  prime_video:"primevideo", hbo_max:"hbo", spotify:"spotify", tiktok:"tiktok", chatgpt:"openai",
+  claude:"claude", gemini:"googlegemini" };
+function pluginServiceLogo(id, size = 18) {
+  const symbol = Object.hasOwn(serviceSymbols,id) && serviceSymbols[id];
+  if (!symbol) return pluginIcon("globe",size);
+  return `<span class="service-logo ${symbol}" aria-hidden="true" style="width:${size}px;height:${size}px">${symbol === "disney"
+    ? "<b>D+</b>" : `<svg viewBox="0 0 24 24"><use href="/vendor/panel-icons.svg#s-${symbol}"/></svg>`}</span>`;
+}
+
+function installedPlugins(server) {
+  const h = server?.hello;
+  if (!h?.plugins_reported_at || (server.online && server.plugins_pending) ||
+      !h.capabilities?.includes("plugins_v1") || !Array.isArray(h.plugins)) return [];
+  return h.plugins.map(e => pluginDirectory.get(e.id)).filter(Boolean);
+}
+
+// Render the Agent inventory, never infer installation from a copied command.
+function pluginInfo(node, manifest) {
+  const hello = node?.hello;
+  const waiting = !!(node?.online && (!hello || node.plugins_pending));
+  const supported = !!hello?.capabilities?.includes("plugins_v1");
+  const reported = !!(!waiting && supported && hello.plugins_reported_at);
+  const entry = reported ? hello.plugins?.find(p => p.id === manifest.id) : undefined;
+  const generic = manifest.standard_version === "1.1";
+  const unsupported = !supportedPlugins?.has(manifest.id) || (manifest.standard_version != null && !generic) ||
+    (generic && (!/^[a-f0-9]{64}$/.test(manifest.descriptor_sha256) || !manifest.metadata ||
+      !manifest.permissions.every(p => ["system.read","network.https","network.icmp"].includes(p))));
+  const needsUpgrade = !!(hello && !waiting && (!supported || (generic &&
+    (!hello.capabilities.includes("plugin_generic_v1") ||
+     !pluginAgentAtLeast(hello.agent_version,manifest.metadata?.min_agent_version)))));
+  const validArch = ["x86_64","aarch64"].includes(hello?.arch);
+  const badArch = generic && reported && !validArch;
+  const mismatch = !!(generic && entry && (!/^[a-f0-9]{64}$/.test(entry.descriptor_sha256) ||
+    (entry.version === manifest.version && entry.descriptor_sha256 !== manifest.descriptor_sha256)));
+  const compatible = !unsupported && !needsUpgrade && !badArch && !mismatch;
+  const current = compatible && entry?.version === manifest.version &&
+    !entry.update_available && entry.schema_version === manifest.schema_version;
+  let label;
+  if (unsupported) label = "暂未适配";
+  else if (!node) label = "暂无节点";
+  else if (waiting || !hello) label = waiting ? "等待上报" : "暂无上报";
+  else if (needsUpgrade) label = "需升级 Agent";
+  else if (!reported) label = "清单未上报";
+  else if (badArch) label = "架构不支持";
+  else if (mismatch) label = "描述不匹配";
+  else if (!entry) label = "未安装";
+  else if (entry.update_available) label = "已安装 · 可更新";
+  else if (!entry.version) label = "已安装 · 版本未知";
+  else if (!current) label = "已安装 · 版本不兼容";
+  else label = entry.enabled ? "已安装 · 已启用" : "已安装 · 已停用";
+  const ready = !!(node?.online && current && entry.enabled);
+  const previous = node && !node.online && hello?.plugins_reported_at;
+  const display = previous ? "上次上报 · " + label : label;
+  const time = node?.online && node.plugins_pending ? null : hello?.plugins_reported_at;
+  const canManage = compatible && !!(node?.online && reported && hello.capabilities.includes("plugin_manage_v1"));
+  const authorized = canManage && hello.capabilities.includes("plugin_install_v1");
+  // A legacy .media-managed grant cannot authorize a generic binary.
+  const managed = generic ? authorized : canManage;
+  let action = null;
+  const artifact = manifest.artifacts?.["linux-" + hello?.arch];
+  if (authorized && validArch && /^[0-9a-f]{128}$/.test(artifact?.signature)) {
+    if (!entry) action = "install";
+    else if (entry.update_available && entry.version !== manifest.version) action = "update";
+  }
+  return { unsupported, needsUpgrade, badArch, mismatch, current, label, display, ready, entry, time,
+    managed, authorized, action, reported, waiting:waiting || (supported && !reported && !needsUpgrade) };
+}
+
+const managedMarker = "/usr/local/libexec/nodepulse/.media-managed";
+const grantManagement = `sudo install -o root -g root -m 0644 /dev/null ${managedMarker}`;
+
+async function copyPluginCommand(text) {
+  try { await navigator.clipboard.writeText(text); toast("命令已复制"); }
+  catch { toast("请手动复制命令"); }
+}
+
+const mediaErrors = {
+  invalid_params:"请检查服务选择和检测参数", disabled:"此节点已停用插件",
+  unsupported_version:"请检查 Agent 版本和插件文件摘要", not_installed:"请在此节点安装插件",
+  offline:"节点已断开，检测未完成", policy_denied:"请检查文件权限、内核支持和执行限制",
+  busy:"请等待当前任务完成后再操作", rate_limited:"操作过于频繁，请稍后重试",
+  timeout:"检测超时", cancelled:"检测已取消", output_limit:"插件输出超限",
+  management_disabled:"请先在节点上授权管理插件", inventory_pending:"等待 Agent 上报插件清单",
+  already_enabled:"此节点的插件已启动", already_disabled:"此节点的插件已停用",
+  install_disabled:"请升级 Agent 并授予该节点安装权限", unsupported_arch:"此节点的架构暂不支持插件",
+  already_installed:"此节点已安装插件", already_current:"插件已是最新版本",
+  plugin_not_found:"此插件未上架",
+  download_failed:"下载失败，请检查 GitHub Releases 及其下载域名的 HTTPS 连接",
+  verification_failed:"签名或文件校验失败，已中止操作", install_failed:"写入失败，请检查磁盘空间和目录权限",
+  invalid_report:"节点回执或报告未通过校验", plugin_failed:"插件操作失败"
+};
+const mediaFailure = e => mediaErrors[e.message] || "插件请求失败，请重试";
+const mediaVerbs = { install:"安装", update:"更新", enable:"启动", disable:"停用", uninstall:"卸载" };
+
+// Keep each task bound to its original server, even across view changes.
+// A management request is never retried. Only poll the returned request ID.
+const pluginChanges = new Map();
+const changeKey = (server, plugin) => JSON.stringify([server, plugin]);
+const pluginChange = (server, plugin) => pluginChanges.get(changeKey(server, plugin));
+async function changePlugin(id, pluginId, action) {
+  const manifest = pluginDirectory.get(pluginId);
+  if (!manifest || !Object.hasOwn(mediaVerbs, action)) return;
+  const key = changeKey(id, pluginId);
+  const node = state.servers.get(id);
+  const info = pluginInfo(node,manifest);
+  const download = action === "install" || action === "update";
+  if (!node?.online || pluginChanges.get(key)?.pending) return;
+  if (download ? info.action !== action : !info.managed || !info.current) return;
+  const verb = mediaVerbs[action];
+  if (manifest.standard_version === "1.1" && manifest.permissions.some(p => ["network.https","network.icmp"].includes(p)) &&
+      (action === "enable" || (action === "update" && info.entry.enabled)) &&
+      !window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n${manifest.metadata.description}\n\n权限　${pluginPermissionText(manifest)}\n运行时会从此节点向外部服务发起请求。`)) return;
+  const path = `/api/servers/${encodeURIComponent(id)}/plugins/${encodeURIComponent(pluginId)}/manage`;
+  const notify = () => { syncPluginViews(); nodePlugins.onChange(id); };
+  const task = { action, pending:true };
+  pluginChanges.set(key, task);
+  notify();
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const timeout = setTimeout(() => controller.abort(), download ? 65000 : 15000);
+  try {
+    const body = action === "uninstall" ? {action, confirm:true} : {action};
+    let job = await api(path, {method:"POST",body:JSON.stringify(body),signal});
+    const request = job.request_id;
+    if (!request || job.action !== action) throw new Error("invalid_report");
+    let delay = 500;
+    while (job.status === "pending") {
+      await new Promise(resolve => setTimeout(resolve, delay));
+      if (!state.loggedIn || pluginChanges.get(key) !== task) return;
+      try {
+        job = await api(path + "/" + encodeURIComponent(request), {signal});
+      } catch (e) {
+        if (!signal.aborted && e instanceof TypeError) { delay = 2500; continue; }
+        throw e;
+      }
+      if (job.request_id !== request || job.action !== action) throw new Error("invalid_report");
+      if (download) delay = Math.min(delay + 500, 2500);
+    }
+    if (job.status !== "succeeded") throw new Error(job.code || "plugin_failed");
+    if (state.loggedIn) toast(`${node.name} · ${pluginName(manifest)} 已${verb}`);
+  } catch (e) {
+    const uncertain = signal.aborted || e instanceof TypeError || ["timeout","offline"].includes(e.message);
+    task.error = uncertain ? `${verb}未确认，请核对节点状态` : `${verb}失败 · ${mediaFailure(e)}`;
+    if (state.loggedIn) toast(`${node.name} · ${task.error}`);
+  } finally {
+    clearTimeout(timeout);
+    // Reconcile even if the browser missed the inventory push.
+    if (state.loggedIn) {
+      // Allow a missed WebSocket update to settle before enabling another
+      // action, without leaving the button stuck if this GET stalls.
+      await Promise.race([refreshServers(), new Promise(resolve => setTimeout(resolve, 2000))]);
+    }
+    task.pending = false;
+    if (pluginChanges.get(key) === task && (!task.error || !download || !state.loggedIn)) pluginChanges.delete(key);
+    notify();
+  }
+}
+
+
+function pluginAvatars(server, compact = false) {
+  const list = installedPlugins(server);
+  const shown = compact ? list.slice(0, 3) : list;
+  const avatars = shown.map(p => {
+    const info = pluginInfo(server,p);
+    const mode = !server.online ? "offline" : info.entry?.update_available ? "update" : info.ready ? "enabled" : "disabled";
+    const title = esc(pluginName(p) + " · " + info.display);
+    return `<button type="button" class="np-avatar" data-mode="${mode}" data-node-plugin="${esc(p.id)}"
+      aria-label="${esc(server.name)} · ${title}" title="${title}" aria-expanded="false">${pluginLogo(p, compact ? 28 : 36)}<i></i></button>`;
+  }).join("");
+  const extra = list.length - shown.length;
+  // Small cards reserve one compact overflow control in place of the last
+  // avatar and add button. The full set is available in the detail drawer.
+  const more = compact && shown.length >= 3 ? `<button type="button" class="np-add np-more"
+      data-node-plugin="more" aria-label="查看全部插件">+${list.length-2}</button>` : "";
+  return `<div class="np-avatars" data-plugin-server="${esc(server.id)}">${avatars}${more}
+    <button class="np-add" type="button" data-node-plugin="${extra ? "more" : "add"}"
+      title="${extra ? "查看全部插件" : "从商店添加插件"}" aria-label="${esc(server.name)} · ${extra ? "查看全部插件" : "添加插件"}">
+      ${extra ? "+" + extra : pluginIcon("plus",16)}</button></div>`;
+}
+
+function renderDrawerPlugins(server) {
+  const box = $("d-plugin-panel");
+  const wait = server.online && (server.plugins_pending || !server.hello);
+  const tip = wait ? "等待 Agent 上报插件清单" : !server.online ? "服务器离线，显示上次上报的插件" :
+    installedPlugins(server).length ? "点击图标，查看报告或管理插件" : "点击加号，从商店安装插件";
+  const html = pluginAvatars(server) + `<p class="small muted">${tip}</p>`;
+  if (box.dataset.key !== html) {
+    box.innerHTML = html;
+    box.dataset.key = html;
+  }
+}
+
+function openPluginStore(serverId, pluginId, help = false) {
+  closeDetail();
+  pluginStore.select(serverId, pluginId, help);
+  setNavActive("plugins");
+  showView("plugins");
+  window.scrollTo(0,0);
+}
+
+// Keep one browser entry per visit. Switching the active node is part of
+// that visit, and neither node IDs nor plugin parameters go into the URL.
+let runnerVisit;
+let runnerSequence = Date.now(); // Avoid reusing a history marker after a reload.
+
+function openPluginRunner(serverId, pluginId, forward = false) {
+  if (!state.servers.has(serverId)) return;
+  const switching = state.view === "runner";
+  if (!switching && !forward) {
+    const list = state.view === "servers" || state.view === "overview";
+    runnerVisit = {
+      key: ++runnerSequence, generation: loginGeneration,
+      fromStore: state.view === "plugins" && !state.detailId,
+      view: list ? state.view : "servers", y: list ? window.scrollY : 0,
+      drawer: !!state.detailId || !list, drawerY: state.detailId ? $("drawer").scrollTop : 0,
+      initialServer: serverId, initialPlugin: pluginId,
+    };
+    try { history.pushState({ npRunner:runnerVisit.key }, ""); }
+    catch { runnerVisit.key = null; } // The in-panel button still works in a restricted webview.
+  }
+  runnerVisit.serverId = serverId;
+  runnerVisit.pluginId = pluginId;
+  closeDetail();
+  setNavActive("servers");
+  showView("runner");
+  state.runnerServer = serverId;
+  setWorkspaceTrail("服务器", state.servers.get(serverId).name + " · 插件", returnToServers);
+  nodePlugins.open(serverId,pluginId,switching);
+  $("pr-back").focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+
+function runnerReturnsToDrawer(visit = runnerVisit) {
+  return visit && (visit.drawer || visit.serverId !== visit.initialServer);
+}
+
+function restorePluginOrigin(visit, toServers) {
+  closeDetail();
+  if (visit.fromStore && !toServers) {
+    openPluginStore(visit.initialServer,visit.initialPlugin);
+    return;
+  }
+  const {serverId,pluginId,view} = visit;
+  const drawer = runnerReturnsToDrawer(visit) && state.servers.has(serverId);
+  setNavActive(view);
+  showView(view);
+  render();
+  if (drawer) openDetail(serverId,"plugins");
+  // The node list retains its filter, sort and search while the runner is
+  // open. Wait for the browser's history scroll restoration before focusing.
+  requestAnimationFrame(() => {
+    if (state.view !== view || !state.loggedIn) return;
+    window.scrollTo(0,visit.y);
+    if (drawer) $("drawer").scrollTop = visit.initialServer === serverId ? visit.drawerY : 0;
+    const root = drawer ? $("d-plugin-panel") : $("grid");
+    const anchor = [...root.querySelectorAll("[data-plugin-server]")].find(el => el.dataset.pluginServer === serverId);
+    const button = [...(anchor?.querySelectorAll("[data-node-plugin]") || [])].find(el => el.dataset.nodePlugin === pluginId);
+    (button || anchor?.querySelector(".np-add") || $("search")).focus({preventScroll:true});
+  });
+}
+
+function returnToServers() {
+  if (state.view !== "runner" || !runnerVisit) return;
+  if (runnerVisit.key && history.state?.npRunner === runnerVisit.key) {
+    if (runnerVisit.toServers) return;
+    runnerVisit.toServers = true;
+    history.back();
+  } else restorePluginOrigin(runnerVisit,true);
+}
+
+// Exiting via the sidebar or logout also consumes our temporary entry.
+function leaveRunnerHistory() {
+  if (runnerVisit?.key && history.state?.npRunner === runnerVisit.key) {
+    const pending = runnerVisit.toServers;
+    runnerVisit = null;
+    // Browser history would apply the old list's scroll offset to the new page.
+    window.addEventListener("popstate", () => requestAnimationFrame(() => {
+      if (state.view !== "runner") window.scrollTo(0,0);
+    }), {once:true});
+    if (!pending) history.back();
+  }
+}
+
+window.addEventListener("popstate", e => {
+  const visit = runnerVisit;
+  if (!visit?.key || !state.loggedIn || visit.generation !== loginGeneration) return;
+  if (e.state?.npRunner === visit.key) {
+    openPluginRunner(visit.serverId,visit.pluginId,true);
+  } else if (state.view === "runner") {
+    const toServers = visit.toServers;
+    visit.toServers = false;
+    restorePluginOrigin(visit,toServers);
+  }
+});
+
+let pluginMenu;
+function dismissPluginMenu(focus = false) {
+  if (!pluginMenu) return false;
+  const {button, el, id, pid} = pluginMenu;
+  pluginMenu = null;
+  el.remove();
+  button.setAttribute("aria-expanded","false");
+  // Cards are replaced on every metrics tick.
+  if (focus) {
+    const anchor = button.isConnected ? button : Array.from(document.querySelectorAll("[data-node-plugin]"))
+      .find(b => b.dataset.nodePlugin === pid && b.parentNode.dataset.pluginServer === id);
+    anchor?.focus({preventScroll:true});
+  }
+  return true;
+}
+
+function confirmPluginRemoval(node, plugin, info) {
+  const dialog = $("plugin-confirm");
+  const id = node.id, pid = plugin.id;
+  $("plugin-confirm-title").textContent = "卸载 " + pluginName(plugin) + "？";
+  $("plugin-confirm-node").textContent = node.name;
+  $("plugin-confirm-policy").textContent = info.authorized ? "此节点仍保留安装权限。" :
+    pid === "nodepulse-media" ? "同时移除此插件的管理授权。" : "";
+  dialog.returnValue = "cancel";
+  dialog.onclose = () => {
+    if (dialog.returnValue !== "uninstall" || !state.loggedIn) return;
+    const latest = pluginInfo(state.servers.get(id),plugin);
+    if (!latest.managed || !latest.current || latest.entry?.version !== info.entry.version || latest.time !== info.time) {
+      toast("节点状态已变化，请核对后重试"); return;
+    }
+    changePlugin(id,pid,"uninstall");
+  };
+  dialog.showModal();
+}
+
+function showPluginMenu(button, id, pid) {
+  const toggle = pluginMenu?.button === button;
+  dismissPluginMenu();
+  const node = state.servers.get(id), plugin = pluginDirectory.get(pid);
+  if (toggle || !node || !plugin) return;
+  const info = pluginInfo(node, plugin);
+  const current = info.current;
+  const managed = current && info.managed;
+  const busy = nodePlugins.busy(id);
+  const el = document.createElement("div");
+  el.className = "np-menu";
+  el.setAttribute("role","group");
+  el.setAttribute("aria-label","管理 " + pluginName(plugin));
+  el.innerHTML = `<div class="np-menu-top"><b>${esc(pluginName(plugin))}</b>${info.entry?.version ? "v"+esc(info.entry.version) : ""}
+      <span class="${info.ready?"ready":""}">${esc(info.display.replace("已安装 · ",""))}</span></div>
+      <p>${esc(node.name)}${info.time ? " · " + fmtDateTime(info.time) + " 上报" : ""}</p><hr>`;
+  const add = (icon, text, callback, manages = false, danger = false) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    if (manages) b.dataset.manage = "";
+    if (danger) b.className = "np-danger";
+    b.innerHTML = pluginIcon(icon,16) + esc(text);
+    b.onclick = () => { dismissPluginMenu(true); callback(); };
+    el.append(b);
+  };
+  const note = text => {
+    const p = document.createElement("p");
+    p.textContent = text;
+    el.append(p);
+  };
+  if (current && !info.unsupported && !button.closest("#plugin-runner-panel")) add("chart-no-axes-combined",busy ? "查看检测进度" : "检测与报告",() => openPluginRunner(id,pid));
+  if (info.unsupported) note("当前版本暂未适配此插件。");
+  else if (!node.online) note("节点离线，恢复连接后可管理。");
+  else if (info.waiting) note("正在等待 Agent 上报清单。");
+  else if (!current) {
+    add("store",info.entry || info.needsUpgrade || info.badArch ? "前往商店查看详情" : "前往商店安装",() => openPluginStore(id,pid));
+  } else if (managed) {
+    if (plugin.standard_version === "1.1") note("权限　" + pluginPermissionText(plugin));
+    const enabled = info.entry.enabled;
+    add(enabled?"pause":"power",enabled?"停用":"启动",() => changePlugin(id,pid,enabled?"disable":"enable"),true);
+    add("trash-2","卸载",() => confirmPluginRemoval(node,plugin,info),true,true);
+    el.insertAdjacentHTML("beforeend",'<p class="np-wait" hidden>任务结束后可管理插件。</p>');
+  } else {
+    note("节点未授权面板管理插件。");
+    if (pid === "nodepulse-media") {
+      const enabled = info.entry.enabled;
+      const cmd = `sudo chmod ${enabled ? "0644" : "0755"} /usr/local/libexec/nodepulse/nodepulse-media`;
+      const details = document.createElement("details");
+      details.innerHTML = `<summary>在节点本地操作</summary><p>Agent 0.2.1 及以上，以 root 运行时可授权管理。</p>
+        <code>${esc(grantManagement)}</code><p>手动${enabled?"停用":"启动"} Media</p><code>${esc(cmd)}</code>`;
+      el.append(details);
+      add("copy","复制管理授权命令",() => copyPluginCommand(grantManagement));
+      add("copy",enabled?"复制停用命令":"复制启动命令",() => copyPluginCommand(cmd));
+    } else add("store","查看授权说明",() => openPluginStore(id,pid,true));
+  }
+  if (!el.querySelector("button")) add("x","关闭",() => {});
+  syncMenuActions(el,id,pid);
+  document.body.append(el);
+  const pos = button.getBoundingClientRect();
+  el.style.left = Math.max(10,Math.min(innerWidth-el.offsetWidth-16,pos.right-el.offsetWidth+12))+"px";
+  el.style.top = Math.max(8,Math.min(innerHeight-el.offsetHeight-8,
+    pos.bottom + el.offsetHeight + 16 > innerHeight ? pos.top-el.offsetHeight-8 : pos.bottom+8))+"px";
+  button.setAttribute("aria-expanded","true");
+  pluginMenu = {id,pid,button,el,signature:JSON.stringify(info)};
+  el.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
+}
+
+function syncMenuActions(el,id,pid) {
+  const wait = el.querySelector(".np-wait");
+  if (!wait) return;
+  const locked = nodePlugins.busy(id) || !!pluginChange(id,pid)?.pending;
+  wait.hidden = !locked;
+  for (const b of el.querySelectorAll("[data-manage]")) b.disabled = locked;
+}
+
+function syncPluginViews() {
+  if (state.view === "plugins") pluginStore.sync();
+  if (state.view === "runner") {
+    if (!state.servers.has(state.runnerServer)) showView("servers");
+    else nodePlugins.sync();
+  }
+  if (state.detailId && state.detailTab === "plugins") {
+    const server = state.servers.get(state.detailId);
+    if (server) renderDrawerPlugins(server);
+  }
+  if (pluginMenu) {
+    const p = pluginDirectory.get(pluginMenu.pid);
+    if (!p || pluginMenu.signature !== JSON.stringify(pluginInfo(state.servers.get(pluginMenu.id),p)))
+      dismissPluginMenu();
+    else syncMenuActions(pluginMenu.el,pluginMenu.id,pluginMenu.pid);
+  }
+}
+
+function handleAvatarClick(e) {
+  const b = e.target.closest("[data-node-plugin]");
+  if (!b) return;
+  const id = b.parentNode.dataset.pluginServer, pid = b.dataset.nodePlugin;
+  if (pid === "add") openPluginStore(id);
+  else if (pid === "more") openDetail(id,"plugins");
+  else showPluginMenu(b,id,pid);
+}
+document.addEventListener("pointerdown", e => {
+  if (pluginMenu && !pluginMenu.el.contains(e.target) && !pluginMenu.button.contains(e.target)) dismissPluginMenu();
+});
+document.addEventListener("focusin", e => {
+  if (pluginMenu && !pluginMenu.el.contains(e.target) && e.target !== pluginMenu.button) dismissPluginMenu();
+});
+window.addEventListener("resize",() => dismissPluginMenu());
+window.addEventListener("scroll",() => dismissPluginMenu(), {passive:true});
+document.getElementById("drawer").addEventListener("scroll",() => dismissPluginMenu(), {passive:true});
+document.getElementById("d-plugin-panel").addEventListener("click",handleAvatarClick);

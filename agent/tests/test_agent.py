@@ -3,7 +3,7 @@
 
 Spawns the agent with env-only config (NODEPULSE_SERVER as http:// origin and
 the NODEPULSE_SERVER_ID alias, exercising both compatibility paths), then
-verifies: handshake headers, hello, metrics sanity, ping/pong, multi-session
+verifies: handshake headers, hello, metrics sanity and cadence, ping/pong, multi-session
 PTY terminals (frame routing isolation, per-agent limit, replay on attach,
 shell-exit term_closed, sessions surviving reconnect), and RSS.
 Prints agent VmRSS while running. Exit code 0 = all pass.
@@ -385,6 +385,9 @@ def main():
 
         _, _, hello = wait_for(ws, lambda o, p, j: j and j.get("type") == "hello")
         print(f"hello: {json.dumps(hello)}")
+        check("hello advertises local interval", hello.get("report_interval_secs") == 1)
+        check("hello advertises interval and plugin support",
+              {"report_interval_v1", "plugins_v1", "plugin_generic_v1"}.issubset(hello.get("capabilities", [])))
         for field in ["hostname", "os", "kernel", "cpu_model", "cpu_cores", "arch", "agent_version"]:
             check(f"hello.{field} present", field in hello and hello[field] not in ("", None),
                   repr(hello.get(field)))
@@ -432,6 +435,25 @@ def main():
         ws.send_text({"type": "ping"})
         wait_for(ws, lambda o, p, j: j and j.get("type") == "pong", timeout=10)
         check("ping -> pong", True)
+
+        # Change the cadence on the live connection, then restore the local
+        # 1s value. Protocol pings must continue throughout the 5s interval.
+        wait_for(ws, lambda o, p, j: j and j.get("type") == "metrics")
+        last_sample = time.monotonic()
+        for seconds, expected in [(5, 5), (2, 2), (None, 1)]:
+            pings = ws.ping_count
+            ws.send_text({"type": "set_report_interval", "seconds": seconds})
+            _, _, ack = wait_for(ws, lambda o, p, j: j and j.get("type") == "report_interval",
+                                 timeout=1)
+            check(f"interval {seconds} acknowledged", ack.get("seconds") == expected, repr(ack))
+            wait_for(ws, lambda o, p, j: j and j.get("type") == "metrics", timeout=expected + 2)
+            now = time.monotonic()
+            elapsed = now - last_sample
+            check(f"metrics interval {expected}s", expected - 0.2 <= elapsed < expected + 1,
+                  f"{elapsed:.2f}s")
+            if expected == 5:
+                check("keepalive independent of metrics interval", ws.ping_count - pings >= 3)
+            last_sample = now
 
         # ---- multi-session terminals: two shells, routed by session_id ----
         s1, s2 = "term-test-0001", "term-test-0002"
@@ -546,12 +568,16 @@ def main():
 
         # reconnect: drop connection; agent returns, hello lists surviving
         # session s1, and attach replays its output
+        ws.send_text({"type": "set_report_interval", "seconds": 5})
+        wait_for(ws, lambda o, p, j: j and j.get("type") == "report_interval"
+                 and j.get("seconds") == 5, timeout=2)
         conn.close()
         conn2, _ = srv.accept()
         ws2 = WSConn(conn2)
         ws2.handshake()
         _, _, hello2 = wait_for(ws2, lambda o, p, j: j and j.get("type") == "hello", timeout=15)
         check("reconnect + hello again", hello2.get("hostname") == hello.get("hostname"))
+        check("reconnect restores local interval", hello2.get("report_interval_secs") == 1)
         check("hello lists surviving terminal session",
               s1 in (hello2.get("term_sessions") or []), repr(hello2.get("term_sessions")))
         ws2.send_text({"type": "term_attach", "session_id": s1,

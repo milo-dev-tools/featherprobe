@@ -22,3 +22,16 @@ new_sqlite_classes = ["Hub"]
 #   npx wrangler secret put ADMIN_PASSWORD
 #   npx wrangler secret put SESSION_SECRET
 # For local dev, copy .dev.vars.example to .dev.vars and fill in local values.
+
+# Only the test deployment uses this private bucket. The normal deployment and
+# local dev work without it. Bind a separate bucket for each environment.
+[env.test]
+name = "nodepulse-test"
+
+[[env.test.durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[env.test.r2_buckets]]
+binding = "AUDIT_ARCHIVE"
+bucket_name = "nodepulse-test-audit"

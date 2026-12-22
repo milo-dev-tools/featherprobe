@@ -3,3 +3,8 @@
 # In production use: npx wrangler secret put ADMIN_PASSWORD / SESSION_SECRET
 ADMIN_PASSWORD=change-me-local-admin-password
 SESSION_SECRET=change-me-local-session-secret-at-least-32-chars
+
+# Optional project console. Leave all unset to make no requests.
+# PROJECT_URL=http://127.0.0.1:8790
+# PROJECT_DOMAIN=panel.example.org
+# PROJECT_INSTALL_KEY=

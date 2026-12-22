@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="720" height="224" viewBox="0 0 720 224" fill="none">
+  <defs>
+    <radialGradient id="glass" cx=".36" cy=".24" r=".8">
+      <stop stop-color="#716eff" stop-opacity=".92"/>
+      <stop offset=".43" stop-color="#433de7" stop-opacity=".8"/>
+      <stop offset=".9" stop-color="#151747" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#64dfff" stop-opacity=".65"/>
+    </radialGradient>
+    <linearGradient id="axis" x2="0" y2="1">
+      <stop stop-color="#9efaff"/><stop offset=".42" stop-color="#cde3ff" stop-opacity=".4"/>
+      <stop offset=".9" stop-color="#8a82ff" stop-opacity=".15"/>
+    </linearGradient>
+    <linearGradient id="ribbon" y1="1" y2="0">
+      <stop stop-color="#a385ff" stop-opacity="0"/><stop offset=".52" stop-color="#847bff"/>
+      <stop offset=".83" stop-color="#81ffff"/><stop offset="1" stop-color="#8999ff" stop-opacity=".25"/>
+    </linearGradient>
+    <linearGradient id="land" x2=".3" y2=".8">
+      <stop stop-color="#fff"/><stop offset=".6" stop-color="#b2dcff"/><stop offset="1" stop-color="#9697ff"/>
+    </linearGradient>
+    <pattern id="dots" width="4" height="4" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.25" fill="white"/>
+    </pattern>
+    <mask id="screen"><path fill="url(#dots)" d="M-200-200h400v400h-400z"/></mask>
+    <pattern id="grid" width="27" height="27" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r=".85" fill="#afe4ff" opacity=".3"/>
+    </pattern>
+    <radialGradient id="glow">
+      <stop stop-color="white"/><stop offset=".2" stop-color="#80ffff" stop-opacity=".84"/>
+      <stop offset=".55" stop-color="#4dd5ff" stop-opacity=".26"/><stop offset="1" stop-color="#45bfff" stop-opacity="0"/>
+    </radialGradient>
+    <g id="node">
+      <circle r="18" fill="url(#glow)"/><circle r="9" stroke="#acebff" opacity=".55"/>
+      <circle r="3.3" fill="white"/>
+    </g>
+    <g id="mesh">
+      <ellipse rx="169" ry="40"/><ellipse rx="169" ry="88"/><ellipse rx="169" ry="130"/>
+      <ellipse rx="169" ry="158"/><path d="M-169 0h338"/>
+    </g>
+    <g id="flow">
+      <path d="M0 195C229 200 255 19 432 126S640 60 770 78"/>
+      <path d="M0 202C217 200 264 23 430 127S646 63 770 72"/>
+      <path d="M0 209C210 199 273 27 428 128S652 66 770 66"/>
+      <path d="M0 216C200 199 282 31 426 129S658 69 770 60"/>
+    </g>
+  </defs>
+  <path d="M24 0h696v224H24z" fill="url(#grid)"/>
+  <g stroke="url(#ribbon)" opacity=".46" stroke-width=".8">
+    <use xlink:href="#flow"/><use xlink:href="#flow" transform="translate(0 11)"/>
+    <use xlink:href="#flow" transform="translate(0 22)"/><use xlink:href="#flow" transform="translate(0 33)"/>
+    <use xlink:href="#flow" transform="translate(0 44)"/><use xlink:href="#flow" transform="translate(0 55)"/>
+  </g>
+  <g transform="translate(479 201) rotate(-15)">
+    <circle r="186" stroke="#d0ddff" opacity=".24" stroke-dasharray="2 5"/>
+    <circle r="174" stroke="#819aff" opacity=".5"/>
+    <circle r="169" fill="url(#glass)" stroke="url(#axis)" stroke-width="2"/>
+    <g stroke="url(#axis)" stroke-width=".85" opacity=".64">
+      <use xlink:href="#mesh"/><use xlink:href="#mesh" transform="rotate(90)"/>
+    </g>
+    <path mask="url(#screen)" fill="url(#land)" d="M-145-74l16-27 23-20 30-19 20-9 15 2-9 11 10 4 19-9 50 1 39 5 22 11 21 19-15 1-6 6 14 6-10 7 27 1-12 9-23-2-12 9-6 18-10 6-6-23-15-7-4 18 11 16-1 17-22 10-9 23-13 4-17-21-7-1-3 7-10-5-5-15-13-9-21 6-4-18-19-2-2-16-15-5-11 8-13-3-15 10-7-3 7-9 18-6-5-8-9 4-5-3-4 4-18 8zM-142-57l23 1 20-7 13 5 4 11 16-1 13 9 16 2-6 19 21 20-3 9-18 8-4 32-19 18-13 36-12-7-3-19-10-30 8-18-13-16 2-11-14-6-14-2-10-21zM-51-28l13-5 21 13-11 15-15-3zM85-50l8 6-8 22-9 1 5-15zM50 5l8-5 12 14 1 15-10 2-9-10zM28 35l18 7 14 15-11 2-19-13zM98 65l21 30-25 20-15-4-18-11 3-15 15-4z"/>
+  </g>
+  <g stroke="url(#ribbon)" stroke-width="1.4">
+    <path d="M50 204Q260 209 359 116Q467 -6 563 137Q638 59 732 64"/>
+    <path d="M149 222Q333 206 445 84Q547-20 591 72Q645 102 687 232" stroke-dasharray="4 5"/>
+    <path d="M359 116Q413 99 487 178Q555 40 690 41"/>
+    <path d="M215 215Q284 26 445 84Q526 140 563 137T740 164"/>
+  </g>
+  <use xlink:href="#node" x="359" y="116"/><use xlink:href="#node" x="445" y="84"/>
+  <use xlink:href="#node" x="563" y="137"/><use xlink:href="#node" x="487" y="178"/>
+  <g fill="#ddfaff"><circle cx="591" cy="72" r="3"/><circle cx="690" cy="41" r="3"/><circle cx="268" cy="102" r="2"/><circle cx="627" cy="141" r="2.5"/></g>
+</svg>

@@ -1,5 +1,5 @@
 // NodePulse 全链路端到端测试：两个真实 Rust Agent + wrangler dev 本地服务端
-// 前置：先在 server/ 下 `npm run dev`（127.0.0.1:8787），再 `node tests/e2e-full.mjs`
+// 在 Linux 上运行 node tests/e2e-full.mjs，默认创建隔离的临时 Worker。
 // 覆盖多开终端：同台 2 个 + 另一台 1 个、后台会话继续运行、浏览器断开
 // 重连后接回并回放、手动关闭才结束、每台 4 个上限、3 终端 RSS。
 import { spawn } from "node:child_process";
@@ -7,15 +7,16 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { authenticator, testTarget } from "../server/tests/auth-fixture.mjs";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(root, "server", "package.json"));
 const WebSocket = require("ws");
 
-const BASE = process.env.NODEPULSE_TEST_BASE || "http://127.0.0.1:8787";
-const devVars = readFileSync(path.join(root, "server", ".dev.vars"), "utf8");
-const password = devVars.match(/^ADMIN_PASSWORD=(.*)$/m)?.[1]?.trim();
-if (!password) throw new Error("server/.dev.vars 缺少 ADMIN_PASSWORD");
+if (process.env.NODEPULSE_TEST_BASE) process.env.BASE_URL = process.env.NODEPULSE_TEST_BASE;
+const net = { ip:"203.0.113.7", country:"JP", city:"Tokyo", asn:64500, asOrganization:"Example ISP" };
+const {base:BASE, password, close} = await testTarget({vars:{NP_SIMULATE_NET:JSON.stringify(net)}});
+let nextCode, enrolled = false;
 const RUN = Math.random().toString(36).slice(2, 8);
 const sid = (n) => `term-${RUN}-${String(n).padStart(4, "0")}`;
 
@@ -45,7 +46,7 @@ function parseTermFrame(buf) {
 let cookie = "";
 async function api(method, p, body) {
   const res = await fetch(BASE + p, {
-    method,
+    method, redirect:"error",
     headers: { "content-type": "application/json", cookie },
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -124,13 +125,16 @@ const rssKb = (pid) =>
   Number(readFileSync(`/proc/${pid}/status`, "utf8").match(/^VmRSS:\s+(\d+) kB/m)?.[1]);
 
 try {
-  // 1. 登录 + 清理旧 e2e 服务器 + 建两台
+  // 1. 在空白环境登录，绑定测试验证器。
   let r = await api("POST", "/api/login", { password });
   ok(r.status === 200 && cookie, "管理员登录并拿到会话 cookie");
   r = await api("GET", "/api/servers");
-  for (const srv of r.json.servers || []) {
-    if (/^e2e-/.test(srv.name)) await api("DELETE", `/api/servers/${srv.id}`);
-  }
+  ok(r.json.servers.length === 0, "测试环境没有现存服务器");
+  const setup = await api("POST", "/api/settings/totp/setup", { password });
+  ok(setup.status === 200, "生成临时验证器密钥");
+  nextCode = authenticator(setup.json.secret);
+  enrolled = (await api("POST", "/api/settings/totp/enable", { code: await nextCode() })).status === 200;
+  ok(enrolled, "绑定临时验证器");
   const mk = async (name) => {
     const res = await api("POST", "/api/servers", { name });
     serverIds.push(res.json.id);
@@ -161,9 +165,10 @@ try {
   ok(rssKb(agentA.pid) < 8192, "Agent RSS < 8MB", `VmRSS=${rssKb(agentA.pid)} kB`);
 
   // 3. 开终端权限，浏览器开 3 个会话：A 台两个、B 台一个
-  await api("PATCH", `/api/servers/${srvA.id}`, { terminal_enabled: true });
-  await api("PATCH", `/api/servers/${srvB.id}`, { terminal_enabled: true });
-  ok(true, "逐台开启终端权限");
+  for (const srv of [srvA, srvB]) {
+    r = await api("PATCH", `/api/servers/${srv.id}`, { terminal_enabled:true, totp:await nextCode() });
+    ok(r.status === 200 && r.json.server.terminal_enabled, "逐台验证并开启终端权限");
+  }
 
   let browser = await Browser.connect();
   await browser.until(() => browser.hasMsg("snapshot"), "snapshot");
@@ -270,4 +275,10 @@ try {
 } finally {
   for (const proc of agents) proc.kill("SIGTERM");
   for (const id of serverIds) { try { await api("DELETE", `/api/servers/${id}`); } catch {} }
+  try {
+    if (enrolled && process.env.BASE_URL) {
+      const result = await api("POST","/api/settings/totp/disable",{password,code:await nextCode()});
+      ok(result.status === 200, "清除临时验证器");
+    }
+  } finally { await close(); }
 }

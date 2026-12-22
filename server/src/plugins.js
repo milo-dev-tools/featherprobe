@@ -1,0 +1,609 @@
+import media from "../../plugins/media/manifest.json" with { type: "json" };
+import approved from "./generic-catalog.json" with { type: "json" };
+import { genericManifest, isDigest, strictTokens, validGenericRows } from "./plugin-contract.js";
+
+const day = 86400000;
+const active = "status IN ('pending','running')";
+const managementTimeout = 12000;
+const installTimeout = 60000;
+const errors = new Set(["not_installed","disabled","unsupported_version","invalid_params","policy_denied",
+  "install_disabled","already_installed","already_current","unsupported_arch","download_failed","verification_failed","install_failed",
+  "busy","rate_limited","timeout","cancelled","output_limit","invalid_report","plugin_failed"]);
+const integer = (n, min = 0, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(n) && n >= min && n <= max;
+const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const only = (v, keys) => object(v) && Object.keys(v).every(k => keys.includes(k));
+const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
+const fail = (error, status = 400) => json({ error }, status);
+
+function auditStatus(code) {
+  if (!code) return "success";
+  if (code === "timeout") return "expired";
+  if (code === "cancelled" || code === "server_deleted") return "cancelled";
+  if (code === "rate_limited") return "limited";
+  if (["confirmation_required","management_disabled","install_disabled","policy_denied"].includes(code)) return "denied";
+  return "failed";
+}
+
+// Only stable x.y.z versions can be compared. No string sorting of numbers
+// or implicit coercion of invalid versions to an earlier release.
+function releaseVersion(value) {
+  if (typeof value !== "string" || value.length > 29) return null;
+  const parts = value.split(".");
+  if (parts.length !== 3 || !parts.every(n => /^(0|[1-9]\d{0,8})$/.test(n))) return null;
+  return parts;
+}
+
+function canUpdate(installed, version) {
+  const from = releaseVersion(installed), to = releaseVersion(version);
+  if (!from || !to) return false;
+  for (let i = 0; i < 3; i++) {
+    if (from[i].length !== to[i].length) return from[i].length < to[i].length;
+    if (from[i] !== to[i]) return from[i] < to[i];
+  }
+  return false;
+}
+
+function releaseFor(manifest, arch) {
+  const artifact = manifest.artifacts["linux-" + arch];
+  if (!artifact || !integer(artifact.bytes, 1, 4 * 1024 * 1024) ||
+      typeof artifact.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(artifact.sha256) ||
+      typeof artifact.signature !== "string" || !/^[0-9a-f]{128}$/.test(artifact.signature)) return null;
+  const { sha256, bytes, signature } = artifact;
+  return { sha256, bytes, signature };
+}
+
+// Only build-time, reviewed manifests can enter the catalog. A manifest alone
+// never authorizes a download or run. Those require an explicit adapter below.
+export function createRegistry(manifests) {
+  const entries = new Map();
+  for (const manifest of manifests) {
+    const { id, version, parameters } = manifest;
+    if (typeof id !== "string" || id.length > 48 || !/^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id)
+        || entries.has(id) || !releaseVersion(version) || manifest.manifest_version !== 1
+        || manifest.schema_version !== 1 || !object(parameters) || Object.keys(parameters).length > 16
+        || !normalize({}, manifest)) throw new Error("Invalid or duplicate plugin manifest: " + id);
+    entries.set(id, manifest);
+  }
+  return entries;
+}
+
+const generic = approved.map(genericManifest);
+const registry = createRegistry([media, ...generic]);
+export const catalog = (entries = registry) => json({
+  plugins:[...entries.values()],
+  supported:[...entries.values()].filter(m => adapters.has(m)).map(m => m.id),
+});
+
+export function inventory(msg, entries = registry) {
+  const supported = Array.isArray(msg.capabilities) && msg.capabilities.includes("plugins_v1");
+  const capabilities = supported ? ["plugins_v1"] : [];
+  if (supported && msg.capabilities.includes("plugin_manage_v1")) {
+    capabilities.push("plugin_manage_v1");
+    if (msg.capabilities.includes("plugin_install_v1")) capabilities.push("plugin_install_v1");
+  }
+  if (supported && msg.capabilities.includes("plugin_generic_v1")) capabilities.push("plugin_generic_v1");
+  const pending = { capabilities, plugins_reported_at:null, plugins:[] };
+  if (!supported || !Array.isArray(msg.plugins)) return pending;
+  const items = new Map();
+  for (const item of msg.plugins) {
+    if (!entries.has(item?.id)) continue;
+    // A contradictory list is not an authoritative state for management.
+    if (items.has(item.id) || typeof item.enabled !== "boolean" ||
+        (entries.get(item.id).descriptor_sha256 && !isDigest(item.descriptor_sha256))) return pending;
+    items.set(item.id, item);
+  }
+  const plugins = [];
+  for (const { id, version, schema_version, descriptor_sha256 } of entries.values()) {
+    const item = items.get(id);
+    if (!item) continue;
+    plugins.push({ id, version: releaseVersion(item.version) ? item.version : "",
+      ...(item.version !== version ? { update_available: canUpdate(item.version, version) } : {}),
+      ...(descriptor_sha256 ? { descriptor_sha256:item.descriptor_sha256 } : {}),
+      schema_version: item.schema_version === schema_version ? schema_version : 0, enabled:item.enabled });
+  }
+  return { capabilities, plugins_reported_at:Date.now(), plugins };
+}
+
+// Socket attachments stay constant size as the catalog grows. The full list
+// already lives in servers.hello_json. Never reuse a previous connection's
+// inventory while the replacement is waiting to send its own hello.
+export function currentPlugins(att, row) {
+  if (!att?.plugins_reported_at) return null;
+  if (Array.isArray(att.plugins)) return att.plugins; // pre-v1.1 attachment
+  const hello = JSON.parse(row?.hello_json || "null");
+  return hello?.plugins_reported_at === att.plugins_reported_at ? hello.plugins : null;
+}
+
+function genericError(att, manifest) {
+  if (!manifest.descriptor_sha256) return null;
+  if (!att?.capabilities?.includes("plugin_generic_v1") || !att.capabilities.includes("plugins_v1") ||
+      !releaseVersion(att.agent_version) || canUpdate(att.agent_version, manifest.metadata.min_agent_version))
+    return "unsupported_version";
+  if (!["x86_64","aarch64"].includes(att.arch)) return "unsupported_arch";
+  return null;
+}
+
+export async function readPluginBody(request) {
+  if (!/^application\/json\b/i.test(request.headers.get("content-type") || "") ||
+      Number(request.headers.get("content-length")) > 4096 || !request.body) return null;
+  try {
+    const reader = request.body.getReader(), bytes = new Uint8Array(4096);
+    let size = 0;
+    for (;;) {
+      const {done,value} = await reader.read();
+      if (done) break;
+      if (size + value.length > bytes.length) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, size);
+      size += value.length;
+    }
+    const raw = new TextDecoder("utf-8", {fatal:true, ignoreBOM:true}).decode(bytes.subarray(0, size));
+    const data = JSON.parse(raw);
+    return strictTokens(raw) ? data : null;
+  } catch { return null; }
+}
+
+export function normalize(params = {}, { parameters } = media) {
+  if (!only(params, Object.keys(parameters))) return null;
+  const result = {};
+  for (const [key, spec] of Object.entries(parameters)) {
+    if (!["enum", "enum_list", "integer"].includes(spec.type)) return null;
+    const v = Object.hasOwn(params, key) ? params[key] : spec.default;
+    if (spec.type === "enum" && !spec.choices.includes(v)) return null;
+    if (spec.type === "integer" && !integer(v, spec.minimum, spec.maximum)) return null;
+    if (spec.type === "enum_list" && (!Array.isArray(v) || !v.length || v.length > spec.choices.length
+      || new Set(v).size !== v.length || v.some(s => !spec.choices.includes(s)))) return null;
+    result[key] = v;
+  }
+  return new TextEncoder().encode(JSON.stringify(result)).length <= 4096 ? result : null;
+}
+
+export function validReport(r, params, manifest = media) {
+  const { id, version, schema_version } = manifest;
+  if (!only(r, ["schema_version","plugin","version","checked_at_ms","duration_ms","results"]) ||
+      r.plugin !== id || r.version !== version || r.schema_version !== schema_version ||
+      !integer(r.checked_at_ms) || !integer(r.duration_ms) || !Array.isArray(r.results) || r.results.length > 512) return false;
+  const trusted = registry.get(id);
+  return !!trusted && trusted.version === version && trusted.descriptor_sha256 === manifest.descriptor_sha256 &&
+    adapters.get(trusted).validateRows(r.results, params);
+}
+
+// A generic compound key enforces uniqueness, but not that every selected
+// route starts at TTL 1, stays within its budget and stops on a terminal row.
+function validReturnPaths(rows, {targets, max_hops} = {}) {
+  let i = 0;
+  if (!Array.isArray(targets) || !integer(max_hops,1,30)) return false;
+  for (const target of targets) {
+    let hop = 0;
+    while (rows[i]?.target === target) {
+      const r = rows[i++];
+      if (r.hop !== ++hop || hop > max_hops) return false;
+      const silent = r.address === null;
+      if (silent !== (r.rtt_ms === null) || (r.country !== null && !/^[A-Z]{2}$/.test(r.country)) ||
+          (silent && (r.asn !== null || r.country !== null)) ||
+          (r.asn === null && r.country !== null) ||
+          (r.status !== "hop" && r.line !== "unknown")) return false;
+      if (r.status !== "unreachable") {
+        const needsAddress = r.status === "hop" || r.status === "reached";
+        if (needsAddress !== !silent) return false;
+      }
+      if (!silent) {
+        const parts = r.address.split(".");
+        if (parts.length !== 4 || parts.some(s => !integer(Number(s),0,255) || String(Number(s)) !== s)) return false;
+      }
+      if (["reached","unavailable","unreachable"].includes(r.status)) break;
+    }
+    if (!hop) return false;
+  }
+  return i === rows.length;
+}
+
+function validMediaRows(rows, params) {
+  const ips = params.ip === "both" ? [4,6] : [Number(params.ip)];
+  const required = new Set(params.services.flatMap(s => ips.map(ip => s + "/" + ip)));
+  if (required.size !== rows.length) return false;
+  return rows.every(row =>
+    only(row, ["service","ip_version","status","reason","region_hint","region_source","http_status","elapsed_ms","truncated"]) &&
+    typeof row.service === "string" && ips.includes(row.ip_version) && required.delete(row.service + "/" + row.ip_version) &&
+    ["reachable","restricted","unknown","network_error"].includes(row.status) &&
+    typeof row.reason === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(row.reason) &&
+    ((row.region_hint === null && row.region_source === null) ||
+     (typeof row.region_hint === "string" && /^[A-Z]{2}$/.test(row.region_hint) &&
+      ["request_country","page_locale","app_context","page_gl","url_locale"].includes(row.region_source))) &&
+    (row.http_status === null || integer(row.http_status, 100, 599)) &&
+    integer(row.elapsed_ms) && typeof row.truncated === "boolean");
+}
+
+// Only these exact build-time entries can dispatch. A manifest with the
+// same ID supplied to createRegistry cannot masquerade as a reviewed one.
+const adapters = new Map([
+  [media, {
+    validateRows: validMediaRows,
+    timeout: p => Math.ceil(p.services.length * (p.ip === "both" ? 2 : 1) / p.jobs) * p.timeout + 15,
+    ttl: (r, max) => r.results.some(row => ["network_error","unknown"].includes(row.status)) ? Math.min(300, max) : max,
+  }],
+]);
+for (const item of generic) {
+  if (!releaseVersion(item.metadata.min_agent_version) ||
+      !releaseFor(item, "x86_64") || !releaseFor(item, "aarch64"))
+    throw new Error("Invalid generic release: " + item.id);
+  adapters.set(item, {
+    validateRows: (rows, params) => validGenericRows(item.report, rows, params) &&
+      (item.id !== "nodepulse-backtrace" || validReturnPaths(rows, params)),
+    timeout: () => item.limits.timeout_sec,
+    ttl: (_, max) => max,
+  });
+}
+
+// SQLite + socket attachments are the only state. Hibernation does not lose
+// the owner of a run. Only validated reports ever reach persistent storage.
+export class PluginStore {
+  constructor(hub, entries = registry) {
+    this.hub = hub;
+    this.registry = entries;
+    this.sql = hub.sql;
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS plugin_runs (
+      run_id TEXT PRIMARY KEY, server_id TEXT NOT NULL, connection TEXT NOT NULL,
+      plugin TEXT NOT NULL, version TEXT NOT NULL, schema_version INTEGER NOT NULL,
+      params TEXT NOT NULL, status TEXT NOT NULL, actor TEXT NOT NULL, trigger TEXT NOT NULL,
+      created_at INTEGER NOT NULL, deadline INTEGER NOT NULL, finished_at INTEGER,
+      code TEXT, report TEXT, expires_at INTEGER, audit_id INTEGER, descriptor_sha256 TEXT
+    );
+    CREATE INDEX IF NOT EXISTS plugin_node_time ON plugin_runs(server_id,created_at DESC);
+    CREATE INDEX IF NOT EXISTS plugin_deadline ON plugin_runs(deadline) WHERE ${active};
+    CREATE INDEX IF NOT EXISTS plugin_history ON plugin_runs(created_at);`);
+    // Existing jobs predate audit correlation. Leave their owner unknown.
+    try { this.sql.exec("SELECT audit_id FROM plugin_runs LIMIT 0"); }
+    catch { this.sql.exec("ALTER TABLE plugin_runs ADD COLUMN audit_id INTEGER"); }
+    try { this.sql.exec("SELECT descriptor_sha256 FROM plugin_runs LIMIT 0"); }
+    catch { this.sql.exec("ALTER TABLE plugin_runs ADD COLUMN descriptor_sha256 TEXT"); }
+  }
+
+  one(where, ...args) {
+    return this.sql.exec(`SELECT * FROM plugin_runs WHERE ${where} ORDER BY created_at DESC LIMIT 1`, ...args).toArray()[0];
+  }
+
+  // The same job history, alarm and connection ownership cover both kinds of
+  // job. Management must never displace a report or accept a run response.
+  run(where, ...args) {
+    return this.one(`trigger <> 'manage' AND ${where}`, ...args);
+  }
+
+  invalidate(server, previous, next) {
+    const after = new Map(next.map(p => [p.id,p]));
+    for (const item of previous) {
+      const updated = after.get(item.id);
+      if (updated && updated.enabled === item.enabled && updated.version === item.version &&
+          updated.schema_version === item.schema_version && updated.descriptor_sha256 === item.descriptor_sha256) continue;
+      this.sql.exec("UPDATE plugin_runs SET expires_at=NULL WHERE server_id=? AND plugin=? AND expires_at>?",
+        server, item.id, Date.now());
+    }
+  }
+
+  // Only trusted catalog fields and bounded result codes enter the audit
+  // trail. Never reuse the Agent's request/run ID as a public audit ref.
+  operation(request, session, node, action, manifest) {
+    const audit = this.hub.audit;
+    const record = (status, detail, ref) => audit?.record(audit.context(request, session),
+      "operation", "plugin." + action, status, {
+        server_id: node.id, server_name: node.name, ref: ref || crypto.randomUUID(),
+        detail: { ...(manifest && { plugin:manifest.id, version:manifest.version }), ...detail },
+      }) ?? null;
+    const reject = (reason, status) => {
+      record(auditStatus(reason), { reason });
+      return fail(reason, status);
+    };
+    return { record, reject };
+  }
+
+  // Only rows that actually transitioned from pending/running can finish
+  // an audit event. This also covers alarm expiry after a cold start.
+  auditResults(rows, code, now) {
+    for (const { audit_id, created_at } of rows.toArray()) {
+      if (audit_id) this.hub.audit.follow(audit_id, auditStatus(code), {
+        duration_ms: Math.max(0, now - created_at), ...(code && { reason:code }),
+      });
+    }
+  }
+
+  finish(run, status, code = null, report = null) {
+    const now = Date.now();
+    const manifest = this.registry.get(run.plugin);
+    const ttl = report ? adapters.get(manifest).ttl(report, manifest.cache_ttl_sec) : 0;
+    const rows = this.sql.exec(`UPDATE plugin_runs SET status=?,code=?,finished_at=?,report=?,expires_at=?
+      WHERE run_id=? AND ${active} RETURNING audit_id,created_at`,
+      status, code, now, report ? JSON.stringify(report) : null, report ? now + ttl*1000 : null, run.run_id);
+    this.auditResults(rows, code, now);
+  }
+
+  removeServer(server) {
+    const rows = this.sql.exec(`SELECT audit_id,created_at FROM plugin_runs WHERE server_id=? AND ${active}`, server);
+    this.auditResults(rows, "server_deleted", Date.now());
+    this.sql.exec("DELETE FROM plugin_runs WHERE server_id=?", server);
+  }
+
+  disconnect(att) {
+    if (!att?.connection) return;
+    const run = this.one(`server_id=? AND connection=? AND ${active}`, att.server_id, att.connection);
+    if (run) this.finish(run, "failed", "offline");
+  }
+
+  sweep() {
+    const now = Date.now();
+    const rows = this.sql.exec(`UPDATE plugin_runs SET status=CASE WHEN trigger='manage' THEN 'failed' ELSE 'timed_out' END,
+      code='timeout',finished_at=? WHERE ${active} AND deadline<=? RETURNING audit_id,created_at`, now, now);
+    this.auditResults(rows, "timeout", now);
+    this.sql.exec("DELETE FROM plugin_runs WHERE created_at<=?", now - 7*day);
+  }
+
+  nextWake() {
+    const deadline = this.sql.exec(`SELECT MIN(deadline) AS t FROM plugin_runs WHERE ${active}`).one().t;
+    const oldest = this.sql.exec("SELECT MIN(created_at) AS t FROM plugin_runs").one().t;
+    if (oldest === null) return null;
+    return Math.min(deadline ?? Infinity, oldest + 7*day);
+  }
+
+  message(att, msg, raw) {
+    if (msg.protocol_version !== 1 || typeof msg.run_id !== "string" || !att.connection) return;
+    const run = this.run(`server_id=? AND connection=? AND run_id=? AND ${active}`, att.server_id, att.connection, msg.run_id);
+    if (!run) return;
+    if (run.deadline <= Date.now()) return this.finish(run, "timed_out", "timeout");
+    const manifest = this.registry.get(run.plugin);
+    if (!adapters.has(manifest)) return this.finish(run, "failed", "unsupported_version");
+    const { id, version, schema_version, limits } = manifest;
+    if (run.version !== version || run.schema_version !== schema_version) return this.finish(run, "failed", "unsupported_version");
+    if (run.descriptor_sha256 !== (manifest.descriptor_sha256 ?? null))
+      return this.finish(run, "failed", "verification_failed");
+    if (raw.length > 73728 || new TextEncoder().encode(raw).length > 73728) return this.finish(run, "failed", "output_limit");
+    if (manifest.descriptor_sha256 && !strictTokens(raw, manifest.report.fields))
+      return this.finish(run, "failed", "invalid_report");
+    if (msg.type === "plugin_started") {
+      if (msg.plugin !== id || msg.version !== version || run.status !== "pending") return;
+      this.sql.exec("UPDATE plugin_runs SET status='running' WHERE run_id=?", run.run_id);
+    } else if (msg.type === "plugin_error") {
+      const code = errors.has(msg.code) ? msg.code : "plugin_failed";
+      this.finish(run, code === "timeout" ? "timed_out" : code === "cancelled" ? "cancelled" : "failed", code);
+    } else if (msg.type === "plugin_result") {
+      if (manifest.descriptor_sha256) {
+        const item = currentPlugins(att, this.hub.serverRow(att.server_id))?.find(p => p.id === id);
+        if (genericError(att, manifest) || !item?.enabled || item.version !== version ||
+            item.schema_version !== schema_version || item.descriptor_sha256 !== manifest.descriptor_sha256)
+          return this.finish(run, "failed", "verification_failed");
+      }
+      if (!validReport(msg.report, JSON.parse(run.params), manifest) ||
+          new TextEncoder().encode(JSON.stringify(msg.report)).length > limits.stdout_bytes)
+        return this.finish(run, "failed", "invalid_report");
+      this.finish(run, "succeeded", null, msg.report);
+    }
+  }
+
+  // Check deadlines on access as well as from the shared Durable Object
+  // alarm. Never replay a timed-out command on the next agent connection.
+  pending(server) {
+    const job = this.one(`server_id=? AND ${active}`, server);
+    if (job && job.deadline <= Date.now()) {
+      this.finish(job, job.trigger === "manage" ? "failed" : "timed_out", "timeout");
+      return null;
+    }
+    return job;
+  }
+
+  async manage(request, server, id, requestId, session) {
+    const manifest = this.registry.get(id);
+    if (!manifest) return fail("plugin_not_found", 404);
+    if (!adapters.has(manifest)) return fail("unsupported_version", 409);
+    const { version, schema_version, descriptor_sha256 } = manifest;
+    if (requestId) {
+      if (request.method !== "GET") return fail("method_not_allowed", 405);
+      this.pending(server);
+      const job = this.one("server_id=? AND plugin=? AND run_id=? AND trigger='manage'", server, id, requestId);
+      if (!job) return fail("request_not_found", 404);
+      return json({ request_id: job.run_id, action: JSON.parse(job.params).action,
+        status: job.status, ...(job.code ? { code: job.code } : {}) });
+    }
+    if (request.method !== "POST") return fail("method_not_allowed", 405);
+    if (request.headers.get("origin") !== new URL(request.url).origin) return fail("forbidden", 403);
+    const body = await readPluginBody(request);
+    if (!["enable","disable","uninstall","install","update"].includes(body?.action)) return fail("invalid_params");
+    const node = this.hub.serverRow(server);
+    if (!node) return fail("server_not_found", 404);
+    const { action } = body;
+    const { record, reject } = this.operation(request, session, node, action, manifest);
+    const installs = action === "install" || action === "update";
+    if (!only(body, ["action","confirm"]) || (installs && body.confirm !== undefined)) return reject("invalid_params");
+    if (action === "uninstall" && body.confirm !== true) return reject("confirmation_required");
+    if (body.confirm !== undefined && body.confirm !== true) return reject("invalid_params");
+    const ws = this.hub.agentSocket(server);
+    if (!ws) return reject("offline", 409);
+    const att = ws.deserializeAttachment();
+    const incompatible = genericError(att, manifest);
+    if (incompatible) return reject(incompatible, 409);
+    // A legacy .media-managed marker grants no authority over generic files.
+    if ((installs || descriptor_sha256) && !att?.capabilities?.includes("plugin_install_v1"))
+      return reject("install_disabled", 409);
+    if (!att?.connection || !att.capabilities?.includes("plugin_manage_v1")) return reject("management_disabled", 409);
+    const plugins = currentPlugins(att, node);
+    if (!plugins) return reject("inventory_pending", 409);
+    if (this.pending(server)) return reject("busy", 409);
+    const item = plugins.find(plugin => plugin.id === id);
+    if (descriptor_sha256 && item?.version === version && item.descriptor_sha256 !== descriptor_sha256)
+      return reject("verification_failed", 409);
+    if (action === "install" && item) return reject("already_installed", 409);
+    if (action !== "install" && !item) return reject("not_installed", 409);
+    const params = { action };
+    let release;
+    if (installs) {
+      if (action === "update") {
+        if (item.version === version) return reject("already_current", 409);
+        if (!canUpdate(item.version, version)) return reject("unsupported_version", 409);
+        // The inventory may change while the download is in flight.
+        params.from_version = item.version;
+        params.enabled = item.enabled;
+      }
+      if (!["x86_64","aarch64"].includes(att.arch)) return reject("unsupported_arch", 409);
+      release = releaseFor(manifest, att.arch);
+      if (!release) return reject("verification_failed", 503);
+      params.arch = att.arch;
+      params.sha256 = release.sha256;
+    } else {
+      if (item.version !== version || item.schema_version !== schema_version) return reject("unsupported_version", 409);
+      if (action === "enable" && item.enabled) return reject("already_enabled", 409);
+      if (action === "disable" && !item.enabled) return reject("already_disabled", 409);
+    }
+
+    const token = crypto.randomUUID();
+    const now = Date.now(), deadline = now + (installs ? installTimeout : managementTimeout);
+    const auditId = record("pending", params.from_version ? { from_version:params.from_version } : {});
+    this.sql.exec(`INSERT INTO plugin_runs
+      (run_id,server_id,connection,plugin,version,schema_version,params,status,actor,trigger,created_at,deadline,audit_id,descriptor_sha256)
+      VALUES(?,?,?,?,?,?,?,'pending','admin','manage',?,?,?,?)`,
+      token, server, att.connection, id, version, schema_version, JSON.stringify(params), now, deadline, auditId, descriptor_sha256 ?? null);
+    this.hub.ctx.waitUntil(this.hub.wakeBy(deadline));
+    try {
+      ws.send(JSON.stringify({ type:"plugin_manage", protocol_version:1, request_id:token, plugin:id, version, action,
+        descriptor_sha256, ...(release ? { release } : {}) }));
+    } catch {
+      this.finish({run_id:token}, "failed", "offline");
+      return fail("offline", 409);
+    }
+    return json({ request_id:token, action, status:"pending" }, 202);
+  }
+
+  // Only a matching reply may update the socket inventory. A success must
+  // also include evidence of the requested state in the Agent's new list.
+  managed(att, msg) {
+    if (msg.protocol_version !== 1 || typeof msg.request_id !== "string" || !att.connection) return;
+    const job = this.one("server_id=? AND connection=? AND run_id=? AND trigger='manage' AND status='pending'",
+      att.server_id, att.connection, msg.request_id);
+    if (!job || msg.plugin !== job.plugin) return;
+    const manifest = this.registry.get(job.plugin);
+    if (!adapters.has(manifest)) return this.finish(job, "failed", "unsupported_version");
+    const { id, version, schema_version, descriptor_sha256 } = manifest;
+    const params = JSON.parse(job.params);
+    if (msg.action !== params.action) return;
+    if (job.deadline <= Date.now()) return this.finish(job, "failed", "timeout");
+    if (job.version !== version || job.schema_version !== schema_version)
+      return this.finish(job, "failed", "unsupported_version");
+    if (job.descriptor_sha256 !== (descriptor_sha256 ?? null))
+      return this.finish(job, "failed", "verification_failed");
+    const info = inventory(msg, this.registry);
+    if ((descriptor_sha256 && (msg.version !== version || !info.capabilities.includes("plugin_generic_v1"))) ||
+        typeof msg.ok !== "boolean" || !info.plugins_reported_at ||
+        !msg.plugins.every(p => object(p) && typeof p.id === "string" && typeof p.enabled === "boolean"))
+      return this.finish(job, "failed", "invalid_report");
+    const item = info.plugins.find(p => p.id === id);
+    if (msg.ok && item && item.descriptor_sha256 !== descriptor_sha256)
+      return this.finish(job, "failed", "verification_failed");
+    const enabled = msg.action === "update" ? params.enabled : msg.action === "enable";
+    const expected = msg.action === "uninstall" ? !item :
+      item?.version === version && item.schema_version === schema_version && item.enabled === enabled;
+    if (msg.ok && !expected) return this.finish(job, "failed", "invalid_report");
+    if (msg.ok) this.finish(job, "succeeded");
+    else this.finish(job, "failed", errors.has(msg.code) ? msg.code : "plugin_failed");
+    return info;
+  }
+
+  async route(request, server, runId, cancel, session) {
+    const filter = new URL(request.url).searchParams.get("plugin");
+    if (filter !== null && !this.registry.has(filter)) return fail("plugin_not_found", 404);
+    let body;
+    if (request.method === "POST") {
+      if (request.headers.get("origin") !== new URL(request.url).origin) return fail("forbidden", 403);
+      if (!cancel) {
+        body = await readPluginBody(request);
+        if (!body) return fail("invalid_params");
+      }
+    } else if (request.method !== "GET" || cancel) return fail("method_not_allowed", 405);
+    const node = this.hub.serverRow(server);
+    if (!node) return fail("server_not_found", 404);
+    const ws = this.hub.agentSocket(server);
+    const att = ws?.deserializeAttachment();
+    const now = Date.now();
+    const expose = row => {
+      if (!row) return null;
+      const { connection, params, report, audit_id, descriptor_sha256, ...rest } = row;
+      const manifest = this.registry.get(row.plugin);
+      return { ...rest, ...(descriptor_sha256 ? {descriptor_sha256} : {}), params: JSON.parse(params), report: JSON.parse(report),
+        fresh: connection === att?.connection && row.expires_at > now &&
+          descriptor_sha256 === (manifest?.descriptor_sha256 ?? null) &&
+          row.version === manifest?.version && row.schema_version === manifest?.schema_version };
+    };
+    const pending = this.pending(server);
+    const get = token => this.run("server_id=? AND run_id=?", server, token);
+    if (runId) {
+      const run = get(runId);
+      if (!run || (filter !== null && run.plugin !== filter)) {
+        if (cancel) return this.operation(request, session, node, "cancel").reject("run_not_found", 404);
+        return fail("run_not_found", 404);
+      }
+      if (cancel && !run.finished_at) {
+        // The cancelling browser can be a different session from the initiator.
+        const ref = run.audit_id ? this.hub.audit.reference(run.audit_id) : null;
+        this.operation(request, session, node, "cancel", this.registry.get(run.plugin)).record("success", {}, ref);
+        this.finish(run, "cancelled", "cancelled");
+        if (att?.connection === run.connection) {
+          try { ws.send(JSON.stringify({ type:"plugin_cancel", protocol_version:1, run_id:runId })); } catch {}
+        }
+      } else if (!cancel && request.method !== "GET") return fail("method_not_allowed", 405);
+      return json(expose(get(runId)));
+    }
+    const id = request.method === "GET" ? filter ?? media.id : body?.plugin;
+    const manifest = this.registry.get(id);
+    if (!manifest || (filter !== null && id !== filter)) return fail("invalid_params");
+    const current = this.run("server_id=? AND plugin=?", server, id);
+    if (request.method === "GET") {
+      return json({ latest: expose(current), previous: current && current.status !== "succeeded"
+        ? expose(this.run("server_id=? AND plugin=? AND status='succeeded'", server, id)) : null });
+    }
+    const { record, reject } = this.operation(request, session, node, "run", manifest);
+    const adapter = adapters.get(manifest);
+    if (!adapter) return reject("unsupported_version", 409);
+    const { version, schema_version, limits, descriptor_sha256 } = manifest;
+    if (!only(body, ["plugin","params","refresh"]) ||
+        (body.refresh !== undefined && typeof body.refresh !== "boolean")) return reject("invalid_params");
+    const p = normalize(body.params, manifest);
+    if (!p) return reject("invalid_params");
+    if (!ws) return reject("offline", 409);
+    if (pending && (pending.trigger === "manage" || pending.plugin !== id)) return reject("busy", 409);
+    if (!att?.capabilities?.includes("plugins_v1")) return reject("unsupported_version", 409);
+    const incompatible = genericError(att, manifest);
+    if (incompatible) return reject(incompatible, 409);
+    const plugins = currentPlugins(att, node);
+    if (!plugins) return reject("inventory_pending", 409);
+    const item = plugins.find(plugin => plugin.id === id);
+    if (!item) return reject("not_installed", 409);
+    if (!item.enabled) return reject("disabled", 409);
+    if (item.version !== version || item.schema_version !== schema_version) return reject("unsupported_version", 409);
+    if (item.descriptor_sha256 !== descriptor_sha256) return reject("verification_failed", 409);
+    const key = JSON.stringify(p);
+    if (pending) return pending.params === key && pending.connection === att.connection &&
+      pending.version === version && pending.schema_version === schema_version &&
+      pending.descriptor_sha256 === (descriptor_sha256 ?? null)
+      ? json(expose(pending), 202) : reject("busy", 409);
+    if (!body.refresh) {
+      const hit = this.run("server_id=? AND connection=? AND plugin=? AND version=? AND schema_version=? AND params=? AND descriptor_sha256 IS ? AND expires_at>?",
+        server, att.connection, id, version, schema_version, key, descriptor_sha256 ?? null, now);
+      if (hit) return json({ ...expose(hit), cached:true });
+    }
+    if (current && now - current.created_at < limits.min_interval_sec*1000) return reject("rate_limited", 429);
+    const token = crypto.randomUUID();
+    const timeout = adapter.timeout(p);
+    if (!integer(timeout, 1, limits.timeout_sec)) return reject("policy_denied", 409);
+    const deadline = now + (timeout + 5)*1000;
+    const auditId = record("pending");
+    this.sql.exec(`INSERT INTO plugin_runs
+      (run_id,server_id,connection,plugin,version,schema_version,params,status,actor,trigger,created_at,deadline,audit_id,descriptor_sha256)
+      VALUES(?,?,?,?,?,?,?,'pending','admin',?,?,?,?,?)`,
+      token, server, att.connection, id, version, schema_version, key, body.refresh ? "refresh" : "manual", now, deadline, auditId, descriptor_sha256 ?? null);
+    this.hub.ctx.waitUntil(this.hub.wakeBy(deadline));
+    try {
+      ws.send(JSON.stringify({ type:"plugin_run",protocol_version:1,run_id:token,plugin:id,version,params:p,timeout_sec:timeout,descriptor_sha256 }));
+    } catch {
+      this.finish(get(token), "failed", "offline");
+      return fail("offline", 409);
+    }
+    return json(expose(get(token)), 202);
+  }
+}

@@ -3,6 +3,8 @@
 //! short socket timeout), a PTY reader thread forwards terminal output
 //! over an mpsc channel. Metrics are collected on the main loop.
 
+mod plugins;
+
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::CString;
@@ -81,6 +83,7 @@ fn print_help() {
          \x20   --id <id>         Server id (env: NODEPULSE_ID or NODEPULSE_SERVER_ID)\n\
          \x20   --token <token>   Bearer token (env: NODEPULSE_TOKEN)\n\
          \x20   --interval <secs> Metrics interval in seconds, default 5 (env: NODEPULSE_INTERVAL)\n\
+         \x20   NODEPULSE_PLUGIN_INSTALL=1    Allow signed plugin installation (root, WSS)\n\
          \x20   --help            Show this help\n\
          \n\
          Proxy: HTTPS_PROXY/https_proxy (wss) or HTTP_PROXY/http_proxy (ws),\n\
@@ -167,6 +170,7 @@ struct Hello {
     cpu_cores: u64,
     arch: &'static str,
     agent_version: &'static str,
+    report_interval_secs: u64,
     term_sessions: Vec<String>,
 }
 
@@ -362,7 +366,28 @@ impl Sampler {
     }
 }
 
-fn hello(term_sessions: Vec<String>) -> Hello {
+fn cpu_model(cpuinfo: &str) -> String {
+    let field = |key: &str| {
+        cpuinfo
+            .lines()
+            .filter_map(|line| line.split_once(':'))
+            .find_map(|(name, value)| {
+                (name.trim() == key && !value.trim().is_empty()).then(|| value.trim())
+            })
+    };
+    if let Some(model) = field("model name") {
+        return model.to_string();
+    }
+    // ARM64 Linux typically reports the CPU IDs instead of a model name.
+    match (field("CPU implementer"), field("CPU part")) {
+        (Some(vendor), Some(part)) => {
+            format!("{} (implementer {vendor}, part {part})", std::env::consts::ARCH)
+        }
+        _ => String::new(),
+    }
+}
+
+fn hello(term_sessions: Vec<String>, report_interval_secs: u64) -> Hello {
     let mut hostname = [0u8; 256];
     unsafe {
         libc::gethostname(hostname.as_mut_ptr() as *mut libc::c_char, hostname.len());
@@ -389,12 +414,7 @@ fn hello(term_sessions: Vec<String>) -> Hello {
     };
 
     let cpuinfo = read_file("/proc/cpuinfo");
-    let cpu_model = cpuinfo
-        .lines()
-        .find_map(|l| l.strip_prefix("model name"))
-        .and_then(|l| l.split_once(':'))
-        .map(|(_, v)| v.trim().to_string())
-        .unwrap_or_default();
+    let cpu_model = cpu_model(&cpuinfo);
     let cpu_cores = std::thread::available_parallelism()
         .map(|n| n.get() as u64)
         .unwrap_or_else(|_| cpuinfo.matches("processor").count().max(1) as u64);
@@ -408,6 +428,7 @@ fn hello(term_sessions: Vec<String>) -> Hello {
         cpu_cores,
         arch: std::env::consts::ARCH,
         agent_version: AGENT_VERSION,
+        report_interval_secs,
         term_sessions,
     }
 }
@@ -1282,7 +1303,14 @@ fn connect_via_proxy(proxy: &Proxy, host: &str, port: u16) -> Result<TcpStream, 
     Ok(stream)
 }
 
-fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState) -> Result<(), String> {
+fn requested_report_interval(message: &serde_json::Value, local: u64) -> Option<u64> {
+    match message.get("seconds")? {
+        serde_json::Value::Null => Some(local),
+        seconds => seconds.as_u64().filter(|n| matches!(*n, 2 | 5)),
+    }
+}
+
+fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin_guard: &mut plugins::Guard) -> Result<(), String> {
     let url = agent_ws_url(&cfg.server);
     let host = url
         .split("://")
@@ -1323,12 +1351,17 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState) -> Res
     log(&format!("connected to {}", cfg.server));
     set_read_timeout(&mut ws, Duration::from_millis(100));
 
-    let hello_json = serde_json::to_string(&hello(term.session_ids())).unwrap();
+    let mut runner = plugins::Runner::new(&url);
+    let mut greeting = serde_json::to_value(hello(term.session_ids(), cfg.interval)).unwrap();
+    runner.advertise(&mut greeting);
+    let hello_json = greeting.to_string();
     ws.send(Message::Text(hello_json.into()))
         .map_err(|e| format!("send hello failed: {e}"))?;
 
-    // first metrics immediately, then every interval
-    let mut next_metrics = Instant::now();
+    // The panel override lives for this connection only. Changing it keeps the
+    // last sample as the reference, so a repeated command never delays a sample.
+    let mut report_interval = cfg.interval;
+    let mut last_metrics: Option<Instant> = None;
     // RTT probe: ping every 30s (first one shortly after connect so the
     // panel shows latency within one metrics interval), pong reply gives
     // latency_ms reported in metrics. 2 tiny frames / 30s keeps DO
@@ -1372,6 +1405,11 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState) -> Res
         }
         expire_idle_sessions(term, Some(&mut ws));
 
+        if let Some(reply) = runner.poll() {
+            ws.send(Message::Text(reply.to_string().into()))
+                .map_err(|_| "send plugin update failed")?;
+        }
+
         // RTT probe (see above); a pong overdue by >15s means the last
         // measurement is stale, so stop reporting it. The payload is the
         // exact string the server registered with
@@ -1390,13 +1428,13 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState) -> Res
         }
 
         // metrics
-        if Instant::now() >= next_metrics {
+        if last_metrics.is_none_or(|sent| sent.elapsed() >= Duration::from_secs(report_interval)) {
             let m = sampler.collect(latency_ms);
             let json = serde_json::to_string(&m).unwrap();
             if ws.send(Message::Text(json.into())).is_err() {
                 break Err("send metrics failed".into());
             }
-            next_metrics = Instant::now() + Duration::from_secs(cfg.interval);
+            last_metrics = Some(Instant::now());
         }
 
         // inbound (blocks up to the 100ms socket timeout)
@@ -1416,6 +1454,15 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState) -> Res
                 let has_size = v.get("cols").and_then(|c| c.as_u64()).map(|c| c > 0).unwrap_or(false)
                     && v.get("rows").and_then(|r| r.as_u64()).map(|r| r > 0).unwrap_or(false);
                 match v.get("type").and_then(|t| t.as_str()) {
+                    Some("set_report_interval") => {
+                        if let Some(seconds) = requested_report_interval(&v, cfg.interval) {
+                            report_interval = seconds;
+                            let ack = serde_json::json!({"type":"report_interval","seconds":seconds});
+                            if ws.send(Message::Text(ack.to_string().into())).is_err() {
+                                break Err("send report interval failed".into());
+                            }
+                        }
+                    }
                     Some("ping") => {
                         if ws.send(Message::Text(r#"{"type":"pong"}"#.into())).is_err() {
                             break Err("send pong failed".into());
@@ -1425,6 +1472,12 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState) -> Res
                         if let Some(sent) = ping_sent_at.take() {
                             let ms = sent.elapsed().as_secs_f64() * 1000.0;
                             latency_ms = Some((ms * 10.0).round() / 10.0);
+                        }
+                    }
+                    Some("plugin_run" | "plugin_cancel" | "plugin_manage") => {
+                        if let Some(reply) = runner.handle_wire(text.as_bytes(), plugin_guard) {
+                            ws.send(Message::Text(reply.to_string().into()))
+                                .map_err(|_| "send plugin reply failed")?;
                         }
                     }
                     Some("term_open") => {
@@ -1567,10 +1620,11 @@ fn main() {
 
     let mut sampler = Sampler::new();
     let mut term = TermState::new();
+    let mut plugin_guard = plugins::Guard::default();
     let mut backoff = Duration::from_secs(1);
     loop {
         let started = Instant::now();
-        match run_session(&cfg, &mut sampler, &mut term) {
+        match run_session(&cfg, &mut sampler, &mut term, &mut plugin_guard) {
             Ok(()) => log("session ended"),
             Err(e) => log(&format!("session error: {e}")),
         }
@@ -1598,6 +1652,30 @@ fn _unused(_: &dyn Read) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cpu_model_prefers_name_and_falls_back_to_arm_ids() {
+        let arm = "CPU implementer\t: 0x61\nCPU part\t: 0x000\n";
+        assert_eq!(
+            cpu_model(arm),
+            format!("{} (implementer 0x61, part 0x000)", std::env::consts::ARCH)
+        );
+        assert_eq!(cpu_model(&format!("{arm}model name : Example CPU")), "Example CPU");
+    }
+
+    #[test]
+    fn report_interval_only_accepts_presets_or_explicit_reset() {
+        use serde_json::json;
+
+        let requested = |message| requested_report_interval(&message, 17);
+        assert_eq!(requested(json!({"seconds":2})), Some(2));
+        assert_eq!(requested(json!({"seconds":5})), Some(5));
+        assert_eq!(requested(json!({"seconds":null})), Some(17));
+        assert_eq!(requested(json!({})), None);
+        for seconds in [json!(0), json!(-1), json!(3), json!(2.0), json!("5"), json!(true)] {
+            assert_eq!(requested(json!({"seconds":seconds})), None);
+        }
+    }
 
     #[test]
     fn parse_proxy_variants() {

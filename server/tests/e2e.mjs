@@ -1,24 +1,17 @@
-// NodePulse server end-to-end test against a locally running `wrangler dev`.
-//
-// Usage:
-//   cp .dev.vars.example .dev.vars   # set ADMIN_PASSWORD to the value below
-//   npm run dev                      # terminal 1 (wrangler dev, port 8787)
-//   npm run test:e2e                 # terminal 2
-//
-// Env overrides: BASE_URL (default http://127.0.0.1:8787),
-//                ADMIN_PASSWORD (default matches the local test .dev.vars).
-// Simulates a VPS agent with the `ws` package (needs custom headers, which
-// the browser-style global WebSocket cannot set).
-
+// npm run test:e2e starts an isolated local Wrangler instance by default.
+// To target an existing empty throwaway Hub explicitly, set BASE_URL to its
+// loopback HTTP origin, NP_TEST_ISOLATED=1 and ADMIN_PASSWORD.
 import WebSocket from "ws";
+import { authenticator, testTarget } from "./auth-fixture.mjs";
 
-const BASE = process.env.BASE_URL || "http://127.0.0.1:8787";
-const PASSWORD = process.env.ADMIN_PASSWORD || "test-password-change-me";
-const WS_BASE = BASE.replace(/^http/, "ws");
-const RUN = Math.random().toString(36).slice(2, 8); // unique session ids per run
-// Set EXPECT_NET=1 when wrangler dev runs with NP_SIMULATE_NET in .dev.vars
-// (stands in for Cloudflare request.cf, absent in local dev).
 const EXPECT_NET = process.env.EXPECT_NET === "1";
+const net = { country: "JP", city: "Tokyo", ip: "203.0.113.7", asn: 64500, asOrganization: "Example ISP", colo: "NRT" };
+const { base: BASE, password: PASSWORD, close } = await testTarget({
+  vars: EXPECT_NET ? { NP_SIMULATE_NET: JSON.stringify(net) } : {},
+});
+const fetch = (url, init) => globalThis.fetch(url, { ...init, redirect: "error" });
+const WS_BASE = BASE.replace(/^http/, "ws");
+const RUN = Math.random().toString(36).slice(2, 8);
 const sid = (n) => `term-${RUN}-${String(n).padStart(4, "0")}`;
 
 let passed = 0;
@@ -32,6 +25,12 @@ function ok(cond, label) {
 class WsClient {
   constructor(ws) {
     this.ws = ws;
+    // Some scenarios span several real TOTP windows. Keep local dev sockets
+    // alive without sending extra application-level messages to the Hub.
+    const ping = setInterval(() => {
+      if (ws.readyState === WebSocket.OPEN) ws.ping();
+    }, 10_000);
+    ws.once("close", (code) => { clearInterval(ping); this.closeCode = code; });
     this.queue = [];
     this.waiters = [];
     ws.on("message", (data, isBinary) => {
@@ -58,7 +57,10 @@ class WsClient {
       this.waiters.push({ pred, resolve: (m) => { clearTimeout(timer); resolve(m); } });
     });
   }
-  sendJson(obj) { this.ws.send(JSON.stringify(obj)); }
+  sendJson(obj) {
+    if (this.ws.readyState !== WebSocket.OPEN) throw Error("WebSocket closed before " + obj.type + ", code " + this.closeCode);
+    this.ws.send(JSON.stringify(obj));
+  }
   sendBinary(buf) { this.ws.send(buf); }
   close() { try { this.ws.close(); } catch { /* ignore */ } }
 }
@@ -88,15 +90,9 @@ async function main() {
 
   // Panel + assets are served same-origin.
   const home = await fetch(`${BASE}/`);
-  const homeHtml = await home.text();
-  ok(home.status === 200 && homeHtml.includes("NodePulse"), "GET / serves panel HTML");
-  const assetPaths = [...homeHtml.matchAll(/(?:src|href)="(\/assets\/[^"]+)"/g)].map((m) => m[1]);
-  ok(assetPaths.length >= 2 && !/https?:\/\//.test(homeHtml.replace(/<!--[^]*?-->/g, "")),
-    "panel assets are same-origin hashed bundles (no CDN)");
-  for (const assetPath of assetPaths) {
-    const asset = await fetch(`${BASE}${assetPath}`);
-    ok(asset.status === 200, `GET ${assetPath} served locally`);
-  }
+  ok(home.status === 200 && (await home.text()).includes("NodePulse"), "GET / serves panel HTML");
+  const xterm = await fetch(`${BASE}/vendor/xterm.js`);
+  ok(xterm.status === 200, "GET /vendor/xterm.js served locally (no CDN)");
 
   // Auth: unauthenticated API rejected, wrong password rejected, login sets cookie.
   ok((await fetch(`${BASE}/api/servers`)).status === 401, "GET /api/servers without session -> 401");
@@ -116,14 +112,8 @@ async function main() {
   const auth = { cookie, "content-type": "application/json" };
   const me = await (await fetch(`${BASE}/api/me`, { headers: auth })).json();
   ok(me.logged_in === true, "GET /api/me reports logged_in");
-  // Clean leftovers from earlier (possibly failed) runs so terminal
-  // session limits start from zero.
   const existing = await (await fetch(`${BASE}/api/servers`, { headers: auth })).json();
-  for (const srv of existing.servers || []) {
-    if (/^(e2e-|dbg-)/.test(srv.name)) {
-      await fetch(`${BASE}/api/servers/${srv.id}`, { method: "DELETE", headers: auth });
-    }
-  }
+  ok(!me.telegram_enabled && existing.servers?.length === 0, "isolated Hub has no prior servers or Telegram login");
 
   // Create a server: plaintext token returned once, install command included.
   const createdRes = await fetch(`${BASE}/api/servers`, {
@@ -219,20 +209,32 @@ async function main() {
   ok(pushedBadLat.json.data.latency_ms === null, "invalid latency_ms rejected -> null");
 
   // ---- multi-session terminals -------------------------------------------
-  const patch = await fetch(`${BASE}/api/servers/${serverId}`, {
-    method: "PATCH", headers: auth, body: JSON.stringify({ terminal_enabled: true }),
+  const postTotp = (action, body) => fetch(`${BASE}/api/settings/totp/${action}`, {
+    method: "POST", headers: auth, body: JSON.stringify(body),
   });
+  const enableTerminal = (id, totp) => fetch(`${BASE}/api/servers/${id}`, {
+    method: "PATCH", headers: auth, body: JSON.stringify({ terminal_enabled: true, totp }),
+  });
+  ok((await enableTerminal(serverId)).status === 403, "terminal enable denied without any configured factor");
+  const setup = await (await postTotp("setup", { password: PASSWORD })).json();
+  const nextCode = authenticator(setup.secret);
+  const activation = await nextCode();
+  ok((await postTotp("enable", { code: activation })).ok, "enrolled authenticator for terminal grants");
+  ok((await enableTerminal(serverId)).status === 403, "session alone cannot enable terminal");
+  ok((await enableTerminal(serverId, activation)).status === 403, "TOTP enrollment code cannot be reused for a grant");
+  const patch = await enableTerminal(serverId, await nextCode());
   ok(patch.status === 200 && (await patch.json()).server.terminal_enabled === true,
-    "PATCH terminal_enabled=true");
+    "PATCH terminal_enabled=true with fresh TOTP");
 
   const createdServers = [{ id: serverId, token: created.token }];
   const agents = [agent];
   async function openSession(browserClient, agentClient, srvId, sid) {
     browserClient.sendJson({ type: "term_open", session_id: sid, server_id: srvId, cols: 100, rows: 30 });
+    const response = await browserClient.waitFor(
+      (m) => ["term_opened","error"].includes(m.json?.type) && m.json.session_id === sid, `term_opened ${sid}`);
+    if (response.json.type === "error") throw Error("term_open failed: " + response.json.message);
     const open = await agentClient.waitFor(
       (m) => m.json?.type === "term_open" && m.json.session_id === sid, `agent term_open ${sid}`);
-    await browserClient.waitFor(
-      (m) => m.json?.type === "term_opened" && m.json.session_id === sid, `term_opened ${sid}`);
     return open;
   }
 
@@ -242,6 +244,15 @@ async function main() {
   ok(open1.json.cols === 100 && open1.json.rows === 30, "agent receives term_open with session_id + cols/rows");
   await openSession(browser, agent, serverId, s2);
   ok(true, "second terminal on same server opens (multi-session)");
+  const termAudit = async () => (await (await fetch(
+    BASE + "/api/audit?category=terminal&limit=100&server_id=" + serverId, {headers:auth})).json()).events;
+  const attempts = (await termAudit()).filter(e => e.action === "terminal.open");
+  ok(attempts.filter(e => e.status === "denied" && e.detail.reason === "terminal_disabled").length === 1,
+    "the earlier attempt with terminal access disabled is audited as denied");
+  const opened = attempts.filter(e => e.status === "pending");
+  ok(opened.length === 2 && opened.every(e => e.status === "pending" && e.detail.verification === "totp" &&
+    e.detail.stage === "active" && e.trace && e.ref) && opened[0].ref !== opened[1].ref,
+    "accepted sessions have unique audit refs and the actual verification method");
 
   browser.sendBinary(termFrame(s1, "ls -la\n"));
   const input1 = await agent.waitFor(isTermFrame(s1), "agent terminal input s1");
@@ -266,9 +277,7 @@ async function main() {
       method: "POST", headers: auth, body: JSON.stringify({ name }),
     });
     const srv = await res.json();
-    await fetch(`${BASE}/api/servers/${srv.id}`, {
-      method: "PATCH", headers: auth, body: JSON.stringify({ terminal_enabled: true }),
-    });
+    ok((await enableTerminal(srv.id, await nextCode())).ok, "distinct TOTP grant for " + name);
     const ag = await WsClient.connect(`${WS_BASE}/ws/agent`, {
       authorization: `Bearer ${srv.token}`, "x-server-id": srv.id,
     });
@@ -360,6 +369,9 @@ async function main() {
   ok(true, "live output flows after reattach");
 
   // Manual close ends only that session; the sibling keeps working.
+  // A new socket must explicitly subscribe to s2 before it can close it.
+  browser2.sendJson({ type: "term_attach", session_id: s2, server_id: serverId });
+  await agent.waitFor((m) => m.json?.type === "term_attach" && m.json.session_id === s2, "reattach s2");
   browser2.sendJson({ type: "term_close", session_id: s2, server_id: serverId });
   const closeMsg = await agent.waitFor(
     (m) => m.json?.type === "term_close" && m.json.session_id === s2, "agent term_close s2");
@@ -474,13 +486,27 @@ async function main() {
   const after = await (await fetch(`${BASE}/api/servers`, { headers: auth })).json();
   ok(!after.servers.some((srv) => createdServers.some((c) => c.id === srv.id)),
     "deleted servers no longer listed");
+  const trail = await termAudit();
+  const scope = trail.filter(e => e.ref === opened[1].ref);
+  ok(["open","attach","disconnect","restore","close"].every(action => scope.some(e => e.action === "terminal." + action)),
+    "reconnection and eventual closure share the original audit reference");
+  const ended = scope.filter(e => e.action === "terminal.close");
+  ok(ended.length === 1 && ended[0].detail.reason === "permission_revoked" && ended[0].detail.duration_ms >= 0 &&
+    ended[0].server_name && scope.every(e => !e.detail.stage),
+    "revocation logs one close and keeps node snapshot after deletion");
+  ok(trail.some(e => e.action === "terminal.close" && e.detail.reason === "manual" && e.trace === opened[0].trace),
+    "manual closure attributed to admin session");
+  ok([s1,s2,created.token,setup.secret,"ls -la","output-two","after-reconnect"].every(secret =>
+    !JSON.stringify(trail).includes(secret)), "terminal audit never returns identifiers, keystrokes, replay bytes or credentials");
+  const disabled = await postTotp("disable", { password: PASSWORD, code: await nextCode() });
+  ok(disabled.ok && (await disabled.json()).enabled === false, "removed test authenticator with a fresh code");
   const logout = await fetch(`${BASE}/api/logout`, { method: "POST", headers: auth, body: "{}" });
   ok(logout.status === 200, "POST /api/logout -> 200");
 
   console.log(`\nPASS: all ${passed} assertions succeeded`);
 }
 
-main().catch((e) => {
+main().finally(close).catch((e) => {
   console.error(`\nFAIL: ${e.message}`);
   process.exit(1);
 });

@@ -1,0 +1,90 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import vm from "node:vm";
+import { catalog } from "../src/plugins.js";
+import { shareSnapshot } from "../src/report-shares.js";
+import media from "../../docs/plugin-v1/media.report.example.json" with { type:"json" };
+import load from "../../plugins/load/report.example.json" with { type:"json" };
+import trace from "../../plugins/trace/report.example.json" with { type:"json" };
+import backtrace from "../../plugins/backtrace/report.example.json" with { type:"json" };
+
+const ui = vm.createContext({});
+for (const file of ["plugin-report.js","share.js"]) {
+  vm.runInContext(await readFile(new URL("../public/"+file,import.meta.url),"utf8"),ui,{filename:file});
+}
+const plugins = (await catalog().json()).plugins;
+const find = id => plugins.find(p=>p.id===id);
+function render(report,include=false,plugin=find(report.plugin)) {
+  const reviewed = plugin.report && Object.keys(plugin.report.fields);
+  const snapshot = shareSnapshot(plugin,report,include,reviewed);
+  return ui.renderSnapshot({...snapshot,finished_at:Date.now(),expires_at:Date.now()+3600000});
+}
+
+test("media, trace, load and return paths render independent of the admin UI",()=>{
+  for (const [report,text] of [[media,"IPv4"],[load,"0.42"],[trace,"13.42"],[backtrace,"AS4134"]]) {
+    const html = render(report);
+    assert.ok(html.includes(text));
+    assert.ok(html.includes(find(report.plugin).name));
+    assert.doesNotMatch(html,/NaN|undefined|<script|plugin-runs|api\/servers/);
+  }
+  const routes=render(backtrace);
+  assert.equal((routes.match(/<details /g) || []).length,13);
+  assert.ok(routes.includes("成都教育网"));
+  assert.ok(routes.includes("已隐藏响应地址"));
+  for (const report of [trace,backtrace]) {
+    assert.doesNotMatch(render(report),/192\.0\.2\.1/);
+    assert.match(render(report,true),/192\.0\.2\.1/);
+  }
+  assert.equal((render(trace).match(/<path vector-effect="non-scaling-stroke" d="M[^"]+M/g)||[]).length,1);
+});
+
+const future = {
+  id:"nodepulse-mixed",name:'未来插件 <i>标题</i>',version:"1.2.3",schema_version:1,
+  report:{row_key:["item"],fields:{
+    item:{type:"string",label:'对象"><img src=x>',max_length:70},
+    delta:{type:"number",label:"偏差",unit:"ms",minimum:-50,maximum:50,nullable:true},
+    valid:{type:"boolean",label:"有效"},
+    state:{type:"enum",label:"状态",choices:["ok","failed"]},
+  }},
+  views:[
+    {type:"metric",field:"delta"},
+    {type:"status",field:"state",positive:["ok"],negative:["failed"]},
+    {type:"table",columns:["item","valid","delta","state"]},
+    {type:"chart",style:"line",x:"item",y:"delta"},
+    {type:"chart",style:"bar",x:"item",y:"delta"},
+  ],
+};
+const synthetic = {duration_ms:12, results:[
+  {item:"<img src=x onerror=alert(1)>",delta:-4,valid:true,state:"ok"},
+  {item:"private.example",delta:null,valid:false,state:"failed"},
+  {item:"&secret",delta:8,valid:true,state:"ok"},
+]};
+
+test("a new plugin needs no template and hidden row keys never merge distinct results",()=>{
+  const html = render(synthetic,false,future);
+  assert.doesNotMatch(html,/private\.example|onerror|secret|<img|<i>标题|undefined|NaN/);
+  assert.match(html,/&lt;img/);
+  assert.match(html,/badge red/);
+  assert.match(html,/-4/);
+  assert.match(html,/#3/);
+  assert.match(html,/否/);
+  assert.equal((html.match(/<figure>/g)||[]).length,2);
+  assert.equal((html.match(/class="column"/g)||[]).length,2);
+  assert.equal((html.match(/class="point"/g)||[]).length,2);
+  assert.equal((html.match(/<tr>/g)||[]).length,4);
+  const expanded = render(synthetic,true,future);
+  assert.doesNotMatch(expanded,/<img|<i>标题/);
+  assert.match(expanded,/&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(expanded,/&amp;secret/);
+});
+
+test("empty reports, zero, nulls and maximum row counts stay readable",()=>{
+  assert.match(render({duration_ms:0,results:[]},false,future),/没有符合条件的记录/);
+  const results = Array.from({length:512},(_,i)=>({item:"row"+i,delta:i%2 ? 0 : null,valid:true,state:"ok"}));
+  const many = render({duration_ms:2,results},false,future);
+  assert.equal((many.match(/<tr>/g)||[]).length,513);
+  assert.doesNotMatch(many,/NaN|Infinity|undefined/);
+  const empty = render({duration_ms:2,results:results.slice(0,1)},true,future);
+  assert.match(empty,/暂无数据/);
+});

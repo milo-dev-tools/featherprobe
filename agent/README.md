@@ -4,6 +4,28 @@
 并提供服务端下发的 PTY 命令终端。Rust 单二进制，无 async 运行时，
 实测 RSS 约 3.1 MB（目标 < 8 MB；经 HTTP 代理连接时约 3.9 MB）。
 
+## 安装和升级
+
+[Agent 0.8.0](https://github.com/milo-dev-tools/nodepulse/releases/tag/nodepulse-agent-v0.8.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
+
+## 插件
+
+Agent 0.8.0 起，插件直接从 [GitHub Releases](https://github.com/milo-dev-tools/nodepulse/releases) 的 `<完整插件 ID>-v<版本>` 标签下载。下载请求不带面板地址、节点 ID 或令牌。请确保 VPS 能通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载失败不会改用其他镜像或覆盖原插件。旧版 Agent 仍通过面板的兼容路径下载。
+
+Agent 0.7.0 为[回程线路检测 0.2.0](../plugins/backtrace/README.md)增加受限节点的 ICMP 代测。请先升级 Agent，再通过插件商店更新回程插件。已有 0.1.0 不会自动得到代测能力。
+
+正常情况下，插件使用非特权 IPv4 ping。若 [Linux 的 `ping_group_range`](https://docs.kernel.org/networking/ip-sysctl.html) 未覆盖 GID 65534，例如值为 `1 0`，Agent 会核对本机插件管理授权、插件签名、启用状态和内置的发布摘要。仅全部匹配时，Agent 按面板选中的固定目标 ID 发送 ICMP Echo，在沙箱外采集跳点和耗时。代测时沙箱内禁止创建所有网络套接字，插件从单向管道读取数据并离线匹配 AS。其他插件不获得这项能力。
+
+代测使用 Agent 自身已有的 [Linux 原始套接字权限](https://man7.org/linux/man-pages/man7/raw.7.html)，不会给插件添加 `CAP_NET_RAW`、修改系统配置或运行外部命令。若容器也禁止 Agent 发送 ICMP，报告会显示「ICMP 受限」。设置 `NODEPULSE_ICMP_BROKER=0` 后重启 Agent 可关闭本机代测。该设置不影响正常的非特权 ping。
+
+Agent 0.5.0 新增 [v1.1 通用执行器](../docs/plugin-standard.md)，支持本机只读和经审核的 HTTPS 检测。负载快照与 Media 均独立下载。通用插件执行要求 Linux 支持 seccomp，地址空间受清单和 40 MiB 本机上限约束。
+
+Agent 自 0.3.0 起支持从[插件商店](../docs/plugin-store.md)安装和更新签名的 Media。监控和终端可独立使用。0.4.0 静态构建文件大小约为 ARM64 1.82 MB、x86_64 2.15 MB。上方数据来自旧版测试。另在 ARM64 Linux 6.12 虚拟机中通过 WSS 连接 Cloudflare 测试站，每秒读取一次 /proc 中的 VmRSS。此次采样中，Agent 连接后约 1.9 MiB，安装时最高约 2.5 MiB。测试未启用终端，未启动 Media 检测子进程。
+
+- **节点授权**　Agent 以 root 运行，通过 WSS 连接面板，并设置 `NODEPULSE_PLUGIN_INSTALL=1`。安装目录 `/usr/local/libexec/nodepulse` 及其上级路径须由 root 拥有，组和其他用户不可写，且不经过符号链接。安装脚本接受 `--allow-plugin-install` 和 `--disable-plugin-install`，Agent 本身通过环境变量读取授权。
+- **安装和更新**　Agent 先用编译时内置的 Ed25519 公钥校验签名，再从固定的发布地址下载。校验大小和 SHA-256 后，在同一目录原子提交。新装默认停用，更新保留启停状态。构建时请保留仓库中的 `plugins/media/release-key.hex` 与 `plugins/generic-release-key.hex` 及其相对路径。构建 Agent 还需保留[回程目标表](../plugins/backtrace/src/targets.rs)。通用插件另检查描述签名和本机已安装记录，旧 Media 授权不会扩展到其他插件。Agent 仍可通过内置摘要识别旧版 Media 0.1.0。
+- **撤销授权**　将 `NODEPULSE_PLUGIN_INSTALL` 设为 `0`。旧版授权标记 `/usr/local/libexec/nodepulse/.media-managed` 只允许启动、停用和卸载 Media。完全撤销管理权限还需删除旧标记。结束终端会话和检测任务后重启 Agent。已启用的兼容插件仍可按需运行，如需禁止检测请先停用插件。
+
 ## 构建
 
 需要 Rust stable（edition 2021）。内存紧张的机器请限制并行度：
@@ -14,13 +36,27 @@ cp target/release/nodepulse-agent ./nodepulse-agent
 ```
 
 release profile 已配置 `opt-level="s"`、`lto=true`、`codegen-units=1`、
-`panic="abort"`、`strip=true`。发布版为静态 musl 二进制（x86_64 约 1.7 MB、
-aarch64 约 1.5 MB，`file` 显示 statically linked），不依赖系统 glibc 版本，
+`panic="abort"`、`strip=true`。发布版为 x86_64 和 aarch64 静态 musl 二进制，不依赖系统 glibc 版本，
 老系统（CentOS 7 / Debian 11 等）可直接运行。交叉构建：
 `cargo zigbuild --release --target x86_64-unknown-linux-musl`（aarch64 同理换 target）。
 
 依赖：tungstenite（rustls + webpki-roots，ring 加密后端）、rustls、
-serde / serde_json、libc。
+serde / serde_json、libc、nix、ring、ureq。
+
+## 回程检测回归测试
+
+先从仓库根目录[恢复测试文件](../docs/github-releases.md#恢复测试文件)，以便编译时读取已签名的 Load 测试程序。然后在 Linux 的 `agent/` 目录运行 `cargo test --locked` 可检查代测的签名摘要、版本、固定目标和参数预算，以及沙箱的套接字限制。以上测试无需向外部地址发包。
+
+端到端测试 `signed_backtrace_in_offline_vm` 默认跳过。只在没有外网接口和默认路由的隔离虚拟机内运行。准备好已启用的签名插件及对应的 `.v11` 安装记录，将固定目标 `bj_ct` 映射到虚拟机内部的测试端点。以 root 运行，设置 `NODEPULSE_PLUGIN_INSTALL=1`，然后用 `NP_OFFLINE_ICMP_TEST=broker cargo test --locked signed_backtrace_in_offline_vm -- --ignored --nocapture` 验证。其他场景由下表指定，均需独立进程。
+
+| 测试模式 | 隔离环境 | 预期 |
+|---|---|---|
+| `broker` | 组范围为 `1 0`，目标在回环接口 | 代测到达，取消后停止 |
+| `two_hops` | 组范围为 `1 0`，目标与 Agent 间有一台虚拟路由器 | 首跳为路由器，第二跳到达 |
+| `direct` | 组范围包含 65534 | 插件直接探测，Agent 不代测 |
+| `denied` | 组范围为 `1 0`，另设 `NODEPULSE_PLUGIN_INSTALL=0` | ICMP 受限 |
+| `optout` | 组范围为 `1 0`，另设 `NODEPULSE_ICMP_BROKER=0` | ICMP 受限 |
+| `no_raw` | 组范围为 `1 0`，测试在自身线程模拟套接字限制 | ICMP 受限 |
 
 ## 运行
 
@@ -33,9 +69,23 @@ serde / serde_json、libc。
 | `--server` | `NODEPULSE_SERVER` | 面板 origin，不带路径；接受 `ws://`、`wss://`、`http://`（→ws）、`https://`（→wss），末尾斜杠自动去掉，Agent 自行拼 `/ws/agent` |
 | `--id` | `NODEPULSE_ID` 或别名 `NODEPULSE_SERVER_ID` | 服务器 ID，作为 `X-Server-Id` 请求头 |
 | `--token` | `NODEPULSE_TOKEN` | 作为 `Authorization: Bearer <token>` 请求头；不会打印到日志 |
-| `--interval` | `NODEPULSE_INTERVAL` | 指标上报间隔秒数，默认 5 |
+| `--interval` | `NODEPULSE_INTERVAL` | 本地指标上报间隔，正整数秒，默认 5 |
+| 仅环境变量 | `NODEPULSE_PLUGIN_INSTALL` | 设为 `1` 允许面板安装、更新、启动、停用和卸载签名插件，默认关闭 |
 
 命令行参数优先于环境变量。`--help` 输出用法。日志打到 stderr，带 UTC 时间戳。
+
+### 在线切换上报间隔
+
+从 Agent 0.4.0 起，面板可以把指标上报间隔切换为 **2 秒** 或 **5 秒**，也可以恢复本地值。切换不重启 Agent，不中断终端，也不改变 WebSocket 保活和延迟探测的频率。下一帧按上次发送时间和新间隔计算。
+
+每次连上面板，Agent 都先按本地值运行，在 `hello` 中通过 `report_interval_secs` 告知本地秒数，并在 `capabilities` 中声明 `report_interval_v1`。面板若有覆盖设置，需在每次重连时重新下发。旧面板不下发指令时，Agent 继续按本地值运行。
+
+| 面板指令 | Agent 行为 |
+| --- | --- |
+| `{"type":"set_report_interval","seconds":2}` | 切换为 2 秒并立即回复 `{"type":"report_interval","seconds":2}` |
+| `{"type":"set_report_interval","seconds":5}` | 切换为 5 秒并立即回复 `{"type":"report_interval","seconds":5}` |
+| `{"type":"set_report_interval","seconds":null}` | 恢复本地值，回复中携带实际生效的秒数 |
+| 缺少 `seconds` 或取值无效 | 忽略该指令，保持当前间隔 |
 
 ## 代理
 
@@ -54,8 +104,9 @@ TLS+WebSocket（ws 明文目标同样走隧道）：
 
 ## 行为
 
-- 连接成功后先发 `hello`（hostname / OS / 内核 / CPU 型号与核数 / arch / 版本），
-  随后立即发第一帧 `metrics`，之后每 interval 秒一帧。
+- 连接成功后先发 `hello`（hostname / OS / 内核 / CPU 型号与核数 / arch / 版本 / 能力 / 插件清单），
+  随后立即发第一帧 `metrics`，之后按当前生效的间隔上报。ARM64 节点的 `/proc/cpuinfo`
+  缺少 `model name` 时，优先展示架构与内核提供的 `CPU implementer` 和 `CPU part` 标识。
 - 指标真实采集：CPU 使用率（`/proc/stat` 差分）、内存与 swap（`/proc/meminfo`，
   used = total − available）、磁盘（`statvfs("/")`）、网络（`/proc/net/dev`
   非 lo 接口汇总，`net_rx_bps`/`net_tx_bps` 为 bytes/s）、负载（`/proc/loadavg`）、
@@ -100,9 +151,9 @@ python3 tests/test_agent.py            # 默认测 ./nodepulse-agent
 python3 tests/test_agent.py <binary>   # 或指定二进制路径
 ```
 
-纯 Python 标准库手写 WS 服务端，验证握手头、hello、metrics 数值、
+纯 Python 标准库手写 WS 服务端，验证握手头、hello、metrics 数值、在线切换 5 秒和 2 秒、恢复本地值、
 协议 Ping 帧与文本 ping/pong、latency_ms、半开死连接看门狗自动重连、
 多终端路由隔离与限额、回放 attach、resize、term_close、
 shell 退出通知、断线重连后会话存活与回放、带认证的 HTTP CONNECT 代理
 穿越（校验 CONNECT 目标与 Proxy-Authorization、日志无代理凭据），并打印
-3 终端时 VmRSS。最近一次输出见 `TEST-OUTPUT.txt`。
+3 个终端同时运行时的 VmRSS。

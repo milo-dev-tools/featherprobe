@@ -1,14 +1,11 @@
-// Feature e2e: groups, alert event cards, alert notifications (mock TG + webhook), TOTP.
-// Needs wrangler dev with .dev.vars containing:
-//   ADMIN_PASSWORD=test-password-change-me
-//   ALERT_TG_API_BASE=http://127.0.0.1:9911
-//   ALERT_OFFLINE_DELAY_MS=3000
+// npm run test:features starts a fresh Wrangler Hub with a mock alert server.
+// Explicit, isolated BASE_URL overrides need ALERT_TG_API_BASE=http://127.0.0.1:9911
+// and ALERT_OFFLINE_DELAY_MS=3000 in the throwaway local Worker's .dev.vars.
 import http from "node:http";
-import crypto from "node:crypto";
 import WebSocket from "ws";
+import { authenticator, testTarget } from "./auth-fixture.mjs";
 
-const BASE = process.env.BASE_URL || "http://127.0.0.1:8787";
-const PASSWORD = process.env.ADMIN_PASSWORD || "test-password-change-me";
+const fetch = (url, init) => globalThis.fetch(url, { ...init, redirect: "error" });
 let passed = 0;
 const ok = (c, label) => { if (!c) throw new Error(`ASSERT FAILED: ${label}`); console.log(`  ok ${++passed} - ${label}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -26,21 +23,11 @@ const mock = http.createServer((req, res) => {
 });
 await new Promise((r) => mock.listen(9911, "127.0.0.1", r));
 
-// --- TOTP helper (known-secret code generation, RFC 6238) ---
-function totp(secretB32, offsetSteps = 0) {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = 0, value = 0; const bytes = [];
-  for (const c of secretB32.replace(/[^A-Z2-7]/gi, "").toUpperCase()) {
-    value = (value << 5) | alphabet.indexOf(c); bits += 5;
-    if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; }
-  }
-  const counter = Math.floor(Date.now() / 30000) + offsetSteps;
-  const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(counter));
-  const sig = crypto.createHmac("sha1", Buffer.from(bytes)).update(msg).digest();
-  const off = sig[sig.length - 1] & 15;
-  const code = (((sig[off] & 127) << 24) | (sig[off + 1] << 16) | (sig[off + 2] << 8) | sig[off + 3]) % 1e6;
-  return String(code).padStart(6, "0");
-}
+const mockOrigin = "http://127.0.0.1:9911";
+const { base: BASE, password: PASSWORD, close } = await testTarget({
+  vars: { ALERT_TG_API_BASE: mockOrigin, ALERT_OFFLINE_DELAY_MS: 3000 },
+  allowedOrigins: [mockOrigin],
+});
 
 async function login(extra = {}) {
   const res = await fetch(`${BASE}/api/login`, {
@@ -62,10 +49,10 @@ async function main() {
     });
     return { status: res.status, data: await res.json().catch(() => ({})) };
   };
-  // cleanup leftovers
-  for (const srv of (await api("/api/servers")).data.servers || []) {
-    if (srv.name.startsWith("feat-")) await api(`/api/servers/${srv.id}`, "DELETE");
-  }
+  const alerts = (await api("/api/settings/alerts")).data;
+  ok((await api("/api/servers")).data.servers?.length === 0 &&
+     !(await api("/api/me")).data.telegram_enabled && !alerts.tg_bot_token_set && !alerts.webhook_url_set,
+     "isolated Hub has no prior servers, bot or alert configuration");
 
   // ---- groups ----
   const a = await api("/api/servers", "POST", { name: "feat-a", group: "生产" });
@@ -180,32 +167,46 @@ async function main() {
 
   // ---- TOTP full flow ----
   ok((await api("/api/settings/totp")).data.enabled === false, "TOTP initially disabled");
-  const setup = await api("/api/settings/totp/setup", "POST", {});
+  ok((await api("/api/settings/totp/setup", "POST", {})).status === 403,
+    "creating a new authenticator requires admin password");
+  const setup = await api("/api/settings/totp/setup", "POST", { password: PASSWORD });
   ok(/^[A-Z2-7]{32}$/.test(setup.data.secret) && setup.data.otpauth_url.startsWith("otpauth://totp/"),
     "setup returns secret + otpauth URI");
-  const badEnable = await api("/api/settings/totp/enable", "POST", { code: "000000" });
+  const badEnable = await api("/api/settings/totp/enable", "POST", { code: "invalid" });
   ok(badEnable.status === 401, "enable with wrong code rejected");
-  const enable = await api("/api/settings/totp/enable", "POST", { code: totp(setup.data.secret) });
+  const otherLogin = await login();
+  const otherCookie = otherLogin.headers.get("set-cookie")?.split(";")[0];
+  const nextCode = authenticator(setup.data.secret);
+  const activation = await nextCode();
+  const crossSession = await fetch(`${BASE}/api/settings/totp/enable`, {
+    method: "POST", headers: { ...auth, cookie: otherCookie }, body: JSON.stringify({ code: activation }),
+  });
+  ok(crossSession.status === 400, "pending authenticator cannot be activated from a different login");
+  const enable = await api("/api/settings/totp/enable", "POST", { code: activation });
   ok(enable.data.enabled === true, "enable with correct code");
   const noCode = await login();
   const noCodeBody = await noCode.json();
   ok(noCode.status === 401 && noCodeBody.totp_required === true, "login without code -> totp_required");
-  const replay = await login({ totp: totp(setup.data.secret) });
+  const replay = await login({ totp: activation });
   ok(replay.status === 401, "replayed code rejected (anti-replay)");
-  const good = await login({ totp: totp(setup.data.secret, 1) });
+  const loginCode = await nextCode();
+  const good = await login({ totp: loginCode });
   ok(good.status === 200, "login with next-step code (window tolerance)");
+  const reused = await api("/api/settings/totp/disable", "POST", { password: PASSWORD, code: loginCode });
+  ok(reused.status === 401, "login code cannot be reused to disable TOTP");
+  const fresh = await nextCode();
   const badDisable = await api("/api/settings/totp/disable", "POST",
-    { password: "wrong", code: totp(setup.data.secret, 1) });
+    { password: "wrong", code: fresh });
   ok(badDisable.status === 401, "disable with wrong password rejected");
   const disable = await api("/api/settings/totp/disable", "POST",
-    { password: PASSWORD, code: totp(setup.data.secret, 1) });
+    { password: PASSWORD, code: fresh });
   ok(disable.data.enabled === false, "disable with password + code");
   ok((await login()).status === 200, "login works again after disable");
 
   // cleanup
   await api(`/api/servers/${a.data.id}`, "DELETE");
   await api(`/api/servers/${b.data.id}`, "DELETE");
-  mock.close();
+  await api("/api/settings/alerts", "PUT", { tg_bot_token_clear: true, tg_chat_id: "", webhook_url_clear: true });
   console.log(`\nALL ${passed} FEATURE ASSERTIONS PASSED`);
 }
-main().catch((e) => { console.error(e); process.exit(1); });
+main().finally(() => { mock.close(); return close(); }).catch((e) => { console.error(e); process.exit(1); });
