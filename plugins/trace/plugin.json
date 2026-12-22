@@ -1,0 +1,136 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-trace",
+    "name": "路由跟踪工具",
+    "version": "0.1.0",
+    "schema_version": 1,
+    "category": "network",
+    "permissions": [
+      "network.https"
+    ],
+    "parameters": {
+      "target": {
+        "type": "enum",
+        "choices": [
+          "cloudflare",
+          "google",
+          "alidns"
+        ],
+        "default": "cloudflare"
+      },
+      "ip": {
+        "type": "enum",
+        "choices": [
+          "4",
+          "6"
+        ],
+        "default": "4"
+      },
+      "max_hops": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 32,
+        "default": 24
+      },
+      "timeout_ms": {
+        "type": "integer",
+        "minimum": 100,
+        "maximum": 1000,
+        "default": 800
+      }
+    },
+    "limits": {
+      "timeout_sec": 36,
+      "stdout_bytes": 8192,
+      "stderr_bytes": 1024,
+      "memory_mib": 16,
+      "min_interval_sec": 60
+    },
+    "cache_ttl_sec": 60,
+    "artifacts": {
+      "linux-aarch64": {
+        "bytes": 378856,
+        "sha256": "095209aba354bd96b3025002046a643cb81476c2f00797f54afbe82e9199df65",
+        "signature": "e5e470a6a586807c734b79ed69f00569679dca56fded1a7d2c12a4ce12f341bf2c96d5f713d168cff59dba8abd4acfcc2921bae2ca2cd56bed135d78be1ecb0b"
+      },
+      "linux-x86_64": {
+        "bytes": 424264,
+        "sha256": "061f1c177bacc4f8eb4e45af11e2aa1e861fb604e79e336a19b16bd751d9e95d",
+        "signature": "8e6ca2df90d5deeb35010f20ec9b18e41d402b1323e12de6eeacd74071dfbf36e94735b2b17f6b948bf7c1d1d81c032bdbe958fd903de509b3561c0de047990c"
+      }
+    }
+  },
+  "metadata": {
+    "author": "NodePulse",
+    "description": "查看每一跳的 IP 和往返延迟。仅向所选的公共 DNS 服务（Cloudflare、Google 或阿里云）的 HTTPS 端口（TCP 443）发起握手。目标可见出口 IP，插件不发送应用数据。路由 IP（可能含内网地址）和延迟仅回传面板。建议使用 Linux 5.11 及以上。",
+    "icon": "network",
+    "min_agent_version": "0.5.0"
+  },
+  "report": {
+    "row_key": [
+      "hop"
+    ],
+    "min_rows": 1,
+    "max_rows": 32,
+    "fields": {
+      "hop": {
+        "type": "integer",
+        "label": "跳数",
+        "minimum": 1,
+        "maximum": 32
+      },
+      "address": {
+        "type": "string",
+        "label": "响应地址",
+        "max_length": 45,
+        "nullable": true
+      },
+      "rtt_ms": {
+        "type": "number",
+        "label": "往返延迟",
+        "minimum": 0,
+        "maximum": 36000,
+        "unit": "ms",
+        "nullable": true
+      },
+      "status": {
+        "type": "enum",
+        "label": "状态",
+        "choices": [
+          "hop",
+          "reached",
+          "timeout",
+          "unreachable",
+          "refused",
+          "unavailable",
+          "unknown"
+        ]
+      },
+      "destination": {
+        "type": "string",
+        "label": "目标地址",
+        "max_length": 45
+      }
+    }
+  },
+  "views": [
+    {
+      "type": "table",
+      "columns": [
+        "hop",
+        "address",
+        "rtt_ms",
+        "status",
+        "destination"
+      ]
+    },
+    {
+      "type": "chart",
+      "style": "line",
+      "x": "hop",
+      "y": "rtt_ms"
+    }
+  ]
+}

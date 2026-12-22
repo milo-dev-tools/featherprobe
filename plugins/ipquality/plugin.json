@@ -1,0 +1,126 @@
+{
+  "manifest": {
+    "cache_ttl_sec": 300,
+    "category": "network",
+    "id": "nodepulse-ipquality",
+    "limits": {
+      "memory_mib": 32,
+      "min_interval_sec": 300,
+      "stderr_bytes": 1024,
+      "stdout_bytes": 16384,
+      "timeout_sec": 60
+    },
+    "manifest_version": 1,
+    "name": "IP 质量",
+    "parameters": {},
+    "permissions": [
+      "network.https"
+    ],
+    "schema_version": 1,
+    "version": "0.1.0",
+    "artifacts": {
+      "linux-aarch64": {
+        "bytes": 1552056,
+        "sha256": "f6ef05a9e627c45d4bff8d8f318c3a8bf73bd445f1085dd7174c61964fd25cb3",
+        "signature": "ecb2609a10be7c0b0c2bd90c8a9d4c8d923029611c1a8d29762321bdb1c3f167878e06f5937218d06c84cc103cc46786633a87ae365106742c66cdae066bf807"
+      },
+      "linux-x86_64": {
+        "bytes": 1835384,
+        "sha256": "fd9450764208f099c638fc0b534d9ac17d2aaedb7bcbff4b683659b5053f5296",
+        "signature": "80a8a75ec6161a2593fce646c7b012edbd8c93d3eb38611ffa0a7c67b54b9ef1d80a7db731de8f8f617d5ff5a33357d22e49343c840652580a5dcf3b47991b0a"
+      }
+    }
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "探测本机 IPv4/IPv6 出口 IP 质量，多源对照：ScoreIP（www.scoreip.net）第一，其后 ip99.com、api.ffraud.com、ipto.to，ScoreIP 失败时用 ipify.org 取本机 IP。本机公网 IP 会发送给上述服务查询分数与 ASN 分类，不发送其他数据。分享报告会暴露本机 IP。",
+    "icon": "globe",
+    "min_agent_version": "0.5.0"
+  },
+  "report": {
+    "fields": {
+      "detail": {
+        "label": "说明",
+        "max_length": 128,
+        "nullable": true,
+        "type": "string"
+      },
+      "kind": {
+        "choices": [
+          "summary",
+          "ip_v4",
+          "scoreip_v4",
+          "ip99_v4",
+          "ffraud_v4",
+          "ipto_v4",
+          "ip_v6",
+          "scoreip_v6",
+          "ip99_v6",
+          "ffraud_v6",
+          "ipto_v6"
+        ],
+        "label": "检测项",
+        "type": "enum"
+      },
+      "label": {
+        "label": "标签",
+        "max_length": 64,
+        "nullable": true,
+        "type": "string"
+      },
+      "rank": {
+        "label": "排名",
+        "maximum": 0,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "status": {
+        "choices": [
+          "ok",
+          "notice",
+          "risk",
+          "unavailable"
+        ],
+        "label": "状态",
+        "type": "enum"
+      },
+      "value": {
+        "label": "分数",
+        "maximum": 100,
+        "minimum": 0,
+        "nullable": true,
+        "type": "number"
+      }
+    },
+    "max_rows": 11,
+    "min_rows": 11,
+    "row_key": [
+      "kind",
+      "rank"
+    ]
+  },
+  "standard_version": "1.1",
+  "views": [
+    {
+      "columns": [
+        "kind",
+        "label",
+        "value",
+        "status",
+        "detail"
+      ],
+      "type": "table"
+    },
+    {
+      "field": "status",
+      "negative": [
+        "notice",
+        "risk"
+      ],
+      "positive": [
+        "ok"
+      ],
+      "type": "status"
+    }
+  ]
+}
