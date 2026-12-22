@@ -180,10 +180,14 @@ export function currentPlugins(att, row) {
   return hello?.plugins_reported_at === att.plugins_reported_at ? hello.plugins : null;
 }
 
+export function agentAtLeast(version, minimum) {
+  return !!releaseVersion(version) && !!releaseVersion(minimum) && !canUpdate(version,minimum);
+}
+
 export function genericError(att, manifest) {
   if (!manifest.descriptor_sha256) return null;
   if (!att?.capabilities?.includes("plugin_generic_v1") || !att.capabilities.includes("plugins_v1") ||
-      !releaseVersion(att.agent_version) || canUpdate(att.agent_version, manifest.metadata.min_agent_version))
+      !agentAtLeast(att.agent_version,manifest.metadata.min_agent_version))
     return "unsupported_version";
   if (!["x86_64","aarch64"].includes(att.arch)) return "unsupported_arch";
   if (manifest.id === benchmark.id && (!att.benchmark_generation || !att.capabilities.includes(benchmark.capability)))
@@ -841,7 +845,8 @@ export class PluginStore {
     const {id,version,limits}=manifest;
     const profile=permissionProfile(manifest);
     if (id===benchmark.id || profile.tier!=="normal" || profile.high_cost ||
-        (id===sshSummary.id && manifest.parameters.processes && p.processes!=="summary")) return "policy_denied";
+        (id===sshSummary.id && manifest.parameters.processes && p.processes!=="summary") ||
+        (id==="nodepulse-security" && manifest.parameters.detail && p.detail!=="summary")) return "policy_denied";
     const ws=this.hub.agentSocket(node.id);
     const att=ws?.deserializeAttachment();
     const problem=this.readyToRun(node,manifest,att);

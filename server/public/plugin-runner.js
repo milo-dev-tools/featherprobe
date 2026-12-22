@@ -746,7 +746,7 @@ const nodePlugins = (() => {
         store.hidden = !collector.action || !!active;
         store.disabled = !!busy || !!active;
         store.className = collector.ready ? "pr-ssh-manage" : "";
-        store.textContent = collector.action === "ssh_summary_install" ? "前往商店安装采集器" : "在商店管理采集器";
+        store.textContent = collector.action === "ssh_summary_install" ? "前往商店安装采集器" : "在商店管理共享采集器";
         start.disabled = !collector.ready || !!busy || !!active || !!cooldown;
         start.hidden = !collector.ready || !!active?.id;
         stop.hidden = !active?.id;

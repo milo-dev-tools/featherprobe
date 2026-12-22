@@ -4,9 +4,9 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 ## 安装和升级
 
-[Agent 0.10.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.10.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
+[Agent 0.11.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.11.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
 
-0.10.0 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
+0.11.0 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
 
 ## 插件
 
@@ -14,7 +14,7 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 测评子进程以 UID/GID 65534 单线程执行，禁止联网。仅选 CPU 或内存不会创建磁盘测试文件。选择磁盘时，Agent 在 `/var/lib/featherprobe-benchmark` 下独占创建本次专用目录 `run`，要求文件系统可用空间至少为请求量的两倍。Agent 在启动子进程之前删除文件名和空目录，仅将已打开的文件交给子进程作为文件描述符 0，文件长度硬上限为确认的 16–256 MiB。启动和每次磁盘测评前检查残留，只清理已知位置的私有普通文件及空目录。遇到 `scratch_cleanup_failed` 请检查该路径的权限、链接或意外文件。清理失败时拒绝运行，不递归删除其他内容。
 
-0.11.0 源码版支持通过插件商店按节点安装和卸载 [SSH 登录失败统计采集器](../collectors/ssh-summary/README.md)。Agent 沿用 WSS 和节点插件安装授权，只接受系统性能诊断 0.2.0 对应的固定操作。用户通过 Telegram 或动态码确认后，Agent 按架构从固定 GitHub Release 下载，校验内置长度和 SHA-256，原子安装并上报新清单，无需重启。安装不会启用主插件或访问日志，每次统计需独立验证。沿用 0.9.0 起的本机配置时，本机摘要优先。
+0.11.0 起支持通过插件商店按节点安装和卸载 [SSH 登录失败统计采集器](../collectors/ssh-summary/README.md)。Agent 沿用 WSS 和节点插件安装授权，只接受系统性能诊断 0.2.0 和安全巡检 0.2.0 对应的固定操作。用户通过 Telegram 或动态码确认后，Agent 按架构从固定 GitHub Release 下载，校验内置长度和 SHA-256，原子安装并上报新清单，无需重启。安装不会启用主插件或访问日志，每次统计需独立验证。沿用 0.9.0 起的本机配置时，本机摘要优先。
 
 从 0.8.0 起，Agent 直接从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 的 `<完整插件 ID>-v<版本>` 标签下载插件。下载请求不带面板地址、节点 ID 或令牌。请确保 VPS 能通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载失败不会改用其他镜像或覆盖原插件。旧版 Agent 仍通过面板的兼容路径下载。
 

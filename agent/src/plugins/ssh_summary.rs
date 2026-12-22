@@ -1,5 +1,5 @@
 //! A separate, explicitly authorized action. A signed plugin, including the
-//! associated diagnostic, can neither request a log nor inherit its fd.
+//! associated package, can neither request a log nor inherit its fd.
 use super::install::collector;
 use super::{descriptor, file_hash, generic, install, management, Guard, Job, JobKind, Result};
 use serde_json::Value;
@@ -12,8 +12,20 @@ const ACTION: &str = "ssh_summary";
 pub(super) const INSTALL: &str = "ssh_summary_install";
 pub(super) const REMOVE: &str = "ssh_summary_remove";
 const MANUAL: &CStr = c"featherprobe-ssh-summary";
-const VERSION: &str = "0.2.0";
-const DIAGNOSTIC: &str = "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa";
+// The same fixed collector serves both reviewed releases. Match the plugin
+// ID, version and signed descriptor digest together for every action.
+const RELEASES: [(&str, &str, &str); 2] = [
+    (
+        "nodepulse-load",
+        "0.2.0",
+        "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa",
+    ),
+    (
+        "nodepulse-security",
+        "0.2.0",
+        "82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e",
+    ),
+];
 const MAX: u64 = 1 << 20;
 
 // O_PATH first so even a device node cannot trigger an open before fstat.
@@ -161,9 +173,9 @@ fn validate(id: &str, v: &Value, timeout: u64) -> Result<()> {
     // other six fields, with no path, argv, time window or destination.
     if !management::valid_uuid(id)
         || !v.as_object().is_some_and(|m| m.len() == 9)
-        || v["plugin"] != "nodepulse-load"
-        || v["version"] != VERSION
-        || v["descriptor_sha256"] != DIAGNOSTIC
+        || !RELEASES.iter().any(|(id, version, digest)| {
+            v["plugin"] == *id && v["version"] == *version && v["descriptor_sha256"] == *digest
+        })
         || v["timeout_sec"] != timeout
         || !v["params"].as_object().is_some_and(|p| p.is_empty())
     {
@@ -191,10 +203,11 @@ pub(super) fn start(policy: &Policy, id: &str, v: &Value, guard: &mut Guard) -> 
     // Revalidate receipt, signature, version, digest, executable and enabled
     // bit without running the ordinary plugin. Only the local collector runs.
     generic::executable(v)?;
+    let version = v["version"].as_str().unwrap_or_default().to_owned();
     let job = Job::spawn(
         id,
         policy.executable()?,
-        VERSION.to_owned(),
+        version,
         vec![],
         5,
         JobKind::SshSummary,
@@ -232,8 +245,8 @@ mod tests {
     fn action() -> Value {
         json!({"type":"plugin_run","protocol_version":1,
             "run_id":"12345678-aaaa-4000-8000-0123456789ab",
-            "plugin":"nodepulse-load","version":VERSION,
-            "descriptor_sha256":DIAGNOSTIC,"action":ACTION,"params":{},"timeout_sec":5})
+            "plugin":RELEASES[0].0,"version":RELEASES[0].1,
+            "descriptor_sha256":RELEASES[0].2,"action":ACTION,"params":{},"timeout_sec":5})
     }
 
     #[test]
@@ -250,6 +263,29 @@ mod tests {
             runner.handle(&action(), &mut guard).unwrap()["code"],
             "policy_denied"
         );
+        // The security entry is accepted as a reviewed release (then denied
+        // locally for lack of a collector), but cross-paired id/digest and
+        // the previous security version are not.
+        let mut security = action();
+        security["plugin"] = json!(RELEASES[1].0);
+        security["version"] = json!(RELEASES[1].1);
+        security["descriptor_sha256"] = json!(RELEASES[1].2);
+        assert_eq!(
+            runner.handle(&security, &mut guard).unwrap()["code"],
+            "policy_denied"
+        );
+        for (key, mutation) in [
+            ("plugin", json!("nodepulse-load")),
+            ("version", json!("0.1.0")),
+        ] {
+            let mut msg = security.clone();
+            msg[key] = mutation;
+            assert_eq!(
+                runner.handle(&msg, &mut guard).unwrap()["code"],
+                "invalid_params",
+                "{msg}"
+            );
+        }
         for (key, mutation) in [
             ("plugin", json!("nodepulse-media")),
             ("plugin", json!("nodepulse-sample")),

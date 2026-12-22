@@ -364,6 +364,18 @@ test("a changed signed inventory, disable or uninstall invalidates the saved aut
   await f.request(a.path(load),undefined,404);
 });
 
+test("a security schedule can only collect the masked summary, even if a manual run requested full detail",async t=>{
+  const f=await fixture(t), a=await f.node();
+  const id="nodepulse-security";
+  await a.save(id,{...scheduled,params:{detail:"full",hours:24}},400);
+  await a.save(id,{...scheduled,params:{detail:"summary",hours:24}});
+  await f.alarm(interval);
+  assert.equal(a.frames.length,1);
+  assert.equal(a.frames[0].plugin,id);
+  assert.deepEqual(a.frames[0].params,{detail:"summary",hours:24});
+  assert.equal(a.frames[0].action,undefined);
+});
+
 test("high-cost runs remain interactive, SSH actions and process lists cannot be scheduled",async t=>{
   const f=await fixture(t), a=await f.node();
   await f.channels();

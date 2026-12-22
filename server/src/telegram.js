@@ -1,6 +1,6 @@
 // The Hub owns challenges. Only the public start code travels via Telegram.
 // Browser proofs, credentials and session identifiers must never reach chat.
-import { isSummaryAction, sshSummary } from "./plugin-contract.js";
+import { isSummaryAction, sshSummary, summaryRelease } from "./plugin-contract.js";
 
 const WEBHOOK = "/api/telegram/webhook";
 const BOT_TOKEN = /^[1-9]\d{0,18}:[A-Za-z0-9_-]{6,128}$/;
@@ -101,13 +101,13 @@ const pluginActions = {
   },
   [sshSummary.installAction]: {
     prompt:["插件商店 · 安装 SSH 统计采集器", "确认安装",
-      "Agent 将从 FeatherProbe 官方 GitHub 仓库下载采集器，校验通过后安装。本次不读取日志，每次统计都需要单独验证。"],
+      "Agent 将从 FeatherProbe 官方 GitHub 仓库下载采集器，校验通过后安装。系统性能诊断和安全巡检共用此采集器。本次不读取日志，每次统计都需要单独验证。"],
     verb:"安装", success:"采集器安装成功。请在服务器页单独验证后发起统计。",
   },
   [sshSummary.removeAction]: {
     prompt:["插件商店 · 卸载 SSH 统计采集器", "确认卸载",
-      "仅卸载此节点由商店安装的采集器，保留系统性能诊断插件和原始日志。本次不读取日志。"],
-    verb:"卸载", success:"采集器卸载成功。",
+      "卸载此节点由商店管理的共享采集器后，系统性能诊断和安全巡检都将无法再通过它统计 SSH 登录失败次数。两个插件和原始日志均保留。本次不读取日志。"],
+    verb:"卸载", success:"共享采集器卸载成功。两个插件和原始日志均保留。",
   },
 };
 
@@ -129,13 +129,19 @@ function messageId(value) {
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
-function approvalTarget({ purpose, server, server_name, audit_id, action_target }, device) {
+function approvalTarget({ purpose, server, server_name, audit_id, action_target, plugin }, device) {
   if (server) {
     const lines = [`服务器  ${line(server_name)}`, `节点 ID  ${line(server)}`];
     if (["enable","terminal"].includes(purpose) && ["12","24"].includes(action_target))
       lines.push(`连接授权  最长 ${action_target} 小时，随当前登录失效`);
-    if (purpose === "plugin") lines.push(`插件  系统性能诊断 v${sshSummary.version} · ` +
-      ([sshSummary.installAction,sshSummary.removeAction].includes(action_target) ? "SSH 统计采集器" : "仅本次只读"));
+    if (purpose === "plugin") {
+      const release = summaryRelease(plugin);
+      if (release) {
+        const name = release.id === "nodepulse-security" ? "安全巡检" : "系统性能诊断";
+        const scope = action_target === sshSummary.action ? "仅本次只读" : "共享 SSH 统计采集器";
+        lines.push(`插件  ${name} v${release.version} · ${scope}`);
+      }
+    }
     return lines;
   }
   if (purpose === "audit") return [`审计记录  #${audit_id}`];

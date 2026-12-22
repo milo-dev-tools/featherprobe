@@ -1,6 +1,8 @@
 // Run with node --test tests/legacy-downloads.mjs. No binaries or network needed.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { legacyDownload } from "../src/legacy-downloads.js";
 import { catalog } from "../src/plugins.js";
 import lock from "../src/release-lock.json" with { type:"json" };
@@ -36,6 +38,21 @@ test("exactly the reviewed Linux releases have legacy routes with pinned tags", 
       assert.equal(lock.files[key].bytes, artifacts[arch].bytes);
       assert.equal(lock.files[key].sha256, artifacts[arch].sha256);
     }
+  }
+  // Existing clients can still request the original security release by
+  // its pinned version, although the store now offers 0.2.0.
+  const base = "/plugins/security/0.1.0/";
+  const descriptor = name => readFileSync(new URL("../public"+base+name,import.meta.url));
+  for (const name of ["plugin.json","plugin.json.sig"]) {
+    expected[base+name] = "nodepulse-security-v0.1.0";
+    assert.equal(lock.files[base+name].sha256, createHash("sha256").update(descriptor(name)).digest("hex"));
+  }
+  const historical = JSON.parse(descriptor("plugin.json")).manifest;
+  for (const arch of ["linux-aarch64","linux-x86_64"]) {
+    const key = base + historical.id + "-" + arch;
+    expected[key] = historical.id + "-v" + historical.version;
+    assert.equal(lock.files[key].sha256,historical.artifacts[arch].sha256);
+    assert.equal(lock.files[key].bytes,historical.artifacts[arch].bytes);
   }
   assert.deepEqual(Object.keys(lock.files).sort(), Object.keys(expected).sort());
   const upstream = t.mock.method(globalThis, "fetch", async () => new Response(null, {status:404}));

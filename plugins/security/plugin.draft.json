@@ -32,11 +32,11 @@
       "system.read"
     ],
     "schema_version": 1,
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "metadata": {
     "author": "FeatherProbe",
-    "description": "只读安全巡检：SSH 失败登录统计、监听端口、root 进程、UID 0 与登录 shell 账户计数、安全更新与防火墙模块状态。日志不可读时降级为 unavailable，不运行外部命令，不回传用户名、命令行或原始日志。summary 模式来源仅给脱敏网段，full 模式才回传完整来源 IP。",
+    "description": "只读安全巡检：监听端口、root 进程、UID 0 与登录 shell 账户计数、安全更新与防火墙模块状态；SSH 失败登录普通模式仅在日志可读时统计，不可读时提示启用高级统计。高级 SSH 登录失败统计走节点本机采集器通道，每次 TOTP 或 Telegram 确认，结果短暂私密可见。不运行外部命令，不回传用户名、命令行或原始日志。",
     "icon": "server",
     "min_agent_version": "0.5.0"
   },

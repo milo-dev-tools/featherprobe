@@ -56,7 +56,7 @@ fn stage(mut temp: Temp) -> Result<Temp> {
 enum Operation {
     Install {
         rx: Receiver<Result<Temp>>,
-        diagnostic: Value,
+        package: Value,
     },
     Remove(File),
 }
@@ -82,7 +82,7 @@ impl Change {
                 .map_err(|_| FAILED)?;
             Operation::Install {
                 rx,
-                diagnostic: msg.clone(),
+                package: msg.clone(),
             }
         } else {
             Operation::Remove(ssh_summary::verified(&dir, NAME, pin()?.1)?)
@@ -100,26 +100,26 @@ impl Change {
         }
         match &self.op {
             Operation::Remove(expected) => Some(remove(expected).map(|_| ssh_summary::REMOVE)),
-            Operation::Install { rx, diagnostic } => match rx.try_recv() {
+            Operation::Install { rx, package } => match rx.try_recv() {
                 Err(TryRecvError::Empty) => None,
                 Err(TryRecvError::Disconnected) => Some(Err(FAILED)),
                 Ok(result) => Some(
-                    result.and_then(|temp| commit(temp, diagnostic).map(|_| ssh_summary::INSTALL)),
+                    result.and_then(|temp| commit(temp, package).map(|_| ssh_summary::INSTALL)),
                 ),
             },
         }
     }
 }
 
-fn commit(mut temp: Temp, diagnostic: &Value) -> Result<()> {
+fn commit(mut temp: Temp, package: &Value) -> Result<()> {
     let dir = plugin_dir()?;
     let here = dir.metadata().map_err(|_| DENIED)?;
     let original = temp.dir.metadata().map_err(|_| DENIED)?;
     if (here.dev(), here.ino()) != (original.dev(), original.ino()) {
         return Err(DENIED);
     }
-    // The diagnostic may have changed while the file was being downloaded.
-    generic::verify_installed(&dir, diagnostic)?;
+    // The package may have changed while the file was being downloaded.
+    generic::verify_installed(&dir, package)?;
     let (bytes, digest) = pin()?;
     if temp.file.metadata().map_err(|_| DENIED)?.len() != bytes {
         return Err(INVALID);

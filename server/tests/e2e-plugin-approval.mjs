@@ -76,6 +76,7 @@ test("Telegram separates collector management and private reads, reporting only 
     return {proof,latest:() => edits.findLast(e => e.message_id === message_id)?.text || ""};
   }
   const {action,capability,id:plugin,version,descriptor_sha256,installAction,removeAction} = policy;
+  const security = policy.releases.find(r=>r.id==="nodepulse-security");
   async function connect(name,store=false) {
     const {id,token} = await api("servers",{name},201);
     secrets.push(token);
@@ -94,11 +95,13 @@ test("Telegram separates collector management and private reads, reporting only 
       if (store) capabilities.push("plugin_manage_v1","plugin_install_v1",policy.installCapability);
       if (managed) capabilities.push(policy.managedCapability);
       if (!store || managed) capabilities.push(capability);
+      const releases = store ? policy.releases : [policy.releases[0]];
       send({type,hostname:name,agent_version:store ? "0.11.0" : "0.9.0",arch:"x86_64",capabilities,
-        plugins:[{id:plugin,version,schema_version:1,enabled,descriptor_sha256}]});
+        plugins:releases.map(r=>({...r,schema_version:1,enabled}))});
       await until(async () => {
         const hello = (await api("servers")).servers.find(n=>n.id === id)?.hello;
-        return hello?.plugins[0]?.enabled === enabled && capabilities.every(c=>hello.capabilities.includes(c)) &&
+        return hello?.plugins.length===releases.length && hello.plugins.every(p=>p.enabled===enabled) &&
+          capabilities.every(c=>hello.capabilities.includes(c)) &&
           hello.capabilities.includes(policy.managedCapability) === managed &&
           hello.capabilities.includes(capability) === (!store || managed);
       },"Expected Agent capability and inventory");
@@ -147,33 +150,40 @@ test("Telegram separates collector management and private reads, reporting only 
   }
   assert.equal(messages.length,4,"Receipts must edit the original confirmation");
   const node = await connect("London",true);
-  const challenge = op => ({purpose:"plugin",server_id:node.id,action:op});
+  const challenge = op => ({purpose:"plugin",server_id:node.id,action:op,plugin:security.id});
   for (const op of [action,removeAction])
     assert.equal((await api("telegram/start",challenge(op),409)).error,"policy_denied");
   for (const [op,verb] of [[installAction,"安装"],[action,"统计"],[removeAction,"卸载"]]) {
-    // Removal must still work when the diagnostic itself is disabled.
+    // Removal must still work when both plugins are disabled.
     if (op === removeAction) await node.advertise(false,"plugins_updated",true);
     const {proof,latest} = await approve(await api("telegram/start",challenge(op)));
     const prompt = messages.at(-1).text;
     assert(prompt.includes(node.id) && prompt.includes(verb));
+    assert.match(prompt,/插件  安全巡检 v0\.2\.0/);
     if (op === action) {
-      assert.equal((await api(node.path,{proof,action:removeAction},403)).error,"invalid_proof");
-    } else assert.match(prompt,/本次不读取日志/);
-    const {run_id} = await api(node.path,{action:op,proof},202);
+      assert.equal((await api(node.path,{proof,action:removeAction,plugin:security.id},403)).error,"invalid_proof");
+    } else {
+      assert.match(prompt,/本次不读取日志/);
+      // Omitting plugin selects the diagnostic. It cannot redeem Security's
+      // proof even when the same binary is shared by both plugins.
+      assert.equal((await api(node.path,{proof,action:op},403)).error,"invalid_proof");
+    }
+    const {run_id} = await api(node.path,{action:op,plugin:security.id,proof},202);
     secrets.push(run_id);
     await until(()=>node.jobs.length && latest().includes("正在"+verb),"Expected running "+op);
-    assert.deepEqual(node.jobs.splice(0),[{type:"plugin_run",protocol_version:1,run_id,plugin,version,descriptor_sha256,
-      action:op,params:{},timeout_sec:op===action ? 5 : 45}]);
-    node.send({type:"plugin_started",run_id,plugin,version});
+    assert.deepEqual(node.jobs.splice(0),[{type:"plugin_run",protocol_version:1,run_id,plugin:security.id,
+      version:security.version,descriptor_sha256:security.descriptor_sha256,action:op,params:{},timeout_sec:op===action ? 5 : 45}]);
+    node.send({type:"plugin_started",run_id,plugin:security.id,version:security.version});
     const report = op === action
       ? {action,failed_password:1,failed_publickey:2,bytes:300,truncated:false} : {action:op};
     node.send({type:"plugin_result",run_id,report});
     if (op !== action) await node.advertise(op===installAction,"plugins_updated",op===installAction);
     await until(()=>latest().includes(verb+"成功"),"Expected confirmed "+op);
+    assert.match(latest(),/插件  安全巡检 v0\.2\.0/);
     const result = await api(node.path+"/"+run_id);
     assert.deepEqual(result,{run_id,status:"succeeded",action:op,...(op===action && {report})});
     if (op === installAction)
-      assert.equal((await api(node.path,{action,proof},403)).error,"invalid_proof");
+      assert.equal((await api(node.path,{action,plugin:security.id,proof},403)).error,"invalid_proof");
   }
   assert.equal(messages.length,7,"Management receipts must edit their own original approvals");
   assert.equal((await api("telegram/start",challenge(action),409)).error,"policy_denied");
@@ -181,9 +191,9 @@ test("Telegram separates collector management and private reads, reporting only 
   for (const op of [installAction,action,removeAction]) {
     const success = events.find(e=>e.action==="plugin."+op && e.status==="success");
     assert(success?.ref && events.some(e=>e.action==="plugin.authorize" && e.ref===success.ref &&
-      e.detail.scope===op && e.detail.verification==="telegram"));
+      e.detail.plugin===security.id && e.detail.scope===op && e.detail.verification==="telegram"));
   }
-  secrets.push("sensitive raw log",descriptor_sha256,"failed_password","failed_publickey");
+  secrets.push("sensitive raw log",descriptor_sha256,security.descriptor_sha256,"failed_password","failed_publickey");
   for (const edit of edits) {
     assert.deepEqual(edit.reply_markup,{inline_keyboard:[]});
     assert.ok(!secrets.some(secret=>JSON.stringify(edit).includes(secret)),"Sensitive approval receipt");

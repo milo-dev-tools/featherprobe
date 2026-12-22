@@ -1,0 +1,146 @@
+{
+  "manifest": {
+    "cache_ttl_sec": 60,
+    "category": "system",
+    "id": "nodepulse-security",
+    "limits": {
+      "memory_mib": 16,
+      "min_interval_sec": 60,
+      "stderr_bytes": 1024,
+      "stdout_bytes": 16384,
+      "timeout_sec": 10
+    },
+    "manifest_version": 1,
+    "name": "安全巡检",
+    "parameters": {
+      "detail": {
+        "choices": [
+          "summary",
+          "full"
+        ],
+        "default": "summary",
+        "type": "enum"
+      },
+      "hours": {
+        "default": 24,
+        "maximum": 168,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "permissions": [
+      "system.read"
+    ],
+    "schema_version": 1,
+    "version": "0.2.0",
+    "artifacts": {
+      "linux-aarch64": {
+        "bytes": 452800,
+        "sha256": "f9ae9b56346952916472c54c8ca1ddcda5869f805774e6f3d7dd53ad856ff98a",
+        "signature": "d85e5af0c84fde912d4843b25d3e157f8ad3da5b83e0e3d564cacecc50da4cef8012c90ae6ddf877b5cb629a6a7d026d9c5e4411580e857508ec0aea844a7b08"
+      },
+      "linux-x86_64": {
+        "bytes": 512688,
+        "sha256": "9922d01a26c72ff4076829e80ed007b44bf8b089e03bf8dcae77a9aaf1299c9d",
+        "signature": "893eda02de9cb777f2c5a8c6ab98d2922406040fcdaf299b7d930e725120b2b30ddefd527bce047fb2f9e9b6f15713a722326995a39347ad2674b16dfcfa5c03"
+      }
+    }
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "只读安全巡检：监听端口、root 进程、UID 0 与登录 shell 账户计数、安全更新与防火墙模块状态；SSH 失败登录普通模式仅在日志可读时统计，不可读时提示启用高级统计。高级 SSH 登录失败统计走节点本机采集器通道，每次 TOTP 或 Telegram 确认，结果短暂私密可见。不运行外部命令，不回传用户名、命令行或原始日志。",
+    "icon": "server",
+    "min_agent_version": "0.5.0"
+  },
+  "report": {
+    "fields": {
+      "detail": {
+        "label": "说明",
+        "max_length": 128,
+        "nullable": true,
+        "type": "string"
+      },
+      "kind": {
+        "choices": [
+          "overall",
+          "ssh_failed",
+          "ssh_sources",
+          "ssh_top",
+          "listen_total",
+          "listen_any",
+          "listen_truncated",
+          "listen_port",
+          "root_processes",
+          "proc_total",
+          "proc_truncated",
+          "uid0_accounts",
+          "login_shell_accounts",
+          "updates",
+          "firewall"
+        ],
+        "label": "检测项",
+        "type": "enum"
+      },
+      "label": {
+        "label": "标签",
+        "max_length": 64,
+        "nullable": true,
+        "type": "string"
+      },
+      "rank": {
+        "label": "排名",
+        "maximum": 64,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "status": {
+        "choices": [
+          "ok",
+          "notice",
+          "risk",
+          "unavailable"
+        ],
+        "label": "状态",
+        "type": "enum"
+      },
+      "value": {
+        "label": "数值",
+        "maximum": 1000000000,
+        "minimum": 0,
+        "nullable": true,
+        "type": "number"
+      }
+    },
+    "max_rows": 87,
+    "min_rows": 13,
+    "row_key": [
+      "kind",
+      "rank"
+    ]
+  },
+  "standard_version": "1.1",
+  "views": [
+    {
+      "columns": [
+        "kind",
+        "rank",
+        "label",
+        "value",
+        "status",
+        "detail"
+      ],
+      "type": "table"
+    },
+    {
+      "field": "status",
+      "negative": [
+        "notice",
+        "risk"
+      ],
+      "positive": [
+        "ok"
+      ],
+      "type": "status"
+    }
+  ]
+}

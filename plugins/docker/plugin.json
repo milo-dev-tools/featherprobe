@@ -1,0 +1,169 @@
+{
+  "manifest": {
+    "cache_ttl_sec": 15,
+    "category": "system",
+    "id": "nodepulse-docker",
+    "limits": {
+      "memory_mib": 16,
+      "min_interval_sec": 60,
+      "stderr_bytes": 1024,
+      "stdout_bytes": 16384,
+      "timeout_sec": 10
+    },
+    "manifest_version": 1,
+    "name": "Docker 容器监控",
+    "parameters": {
+      "detail": {
+        "choices": [
+          "summary",
+          "full"
+        ],
+        "default": "full",
+        "type": "enum"
+      },
+      "seconds": {
+        "default": 1,
+        "maximum": 2,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "permissions": [
+      "system.read"
+    ],
+    "schema_version": 1,
+    "version": "0.1.0",
+    "artifacts": {
+      "linux-aarch64": {
+        "bytes": 416832,
+        "sha256": "680f99dd17e0ed6e74bf23f08ed32545e075abd52b74575e3adc16b050ca37b5",
+        "signature": "1a79cb3bed0dfb4213fb3f6b8cfa51d99de689e8aa02d909abd9834fd731775b00c7ba291b666013cc7367a04dfcb1d40d926e3dad1bd2402c57a71c410f8e06"
+      },
+      "linux-x86_64": {
+        "bytes": 469080,
+        "sha256": "089b171ff1fce4181fcd3521d9b0bd3a0a927076dbfd8e534858ad7b733136f3",
+        "signature": "353825f7cb8c6839a7fb106ee5fe9e6a15cbd9d219a1a9f414c6818ab861827a2bd9d9d06e3aff076336842f19f3f69f1d46e470337b8a9c469868ebc4d66d0c"
+      }
+    }
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "只读 cgroup 与 /proc 识别 Docker 容器，报告短 ID、进程数、内存用量与上限、CPU 占用和运行时长。不连接 Docker socket、不调用 docker 命令，因此拿不到镜像名、容器名和重启次数。未检测到 Docker 时报告 unavailable。",
+    "icon": "server",
+    "min_agent_version": "0.5.0"
+  },
+  "report": {
+    "fields": {
+      "cpu_pct": {
+        "label": "CPU 占用 %",
+        "maximum": 100000,
+        "minimum": 0,
+        "nullable": true,
+        "type": "number",
+        "unit": "pct"
+      },
+      "id": {
+        "label": "容器短 ID",
+        "max_length": 32,
+        "nullable": true,
+        "type": "string"
+      },
+      "kind": {
+        "choices": [
+          "summary",
+          "containers",
+          "running",
+          "empty",
+          "memory_total_mib",
+          "dockerd",
+          "alert",
+          "container"
+        ],
+        "label": "指标",
+        "type": "enum"
+      },
+      "memory_mib": {
+        "label": "内存用量 MiB",
+        "maximum": 1000000000,
+        "minimum": 0,
+        "nullable": true,
+        "type": "number"
+      },
+      "processes": {
+        "label": "进程数",
+        "maximum": 1000000,
+        "minimum": 0,
+        "nullable": true,
+        "type": "integer",
+        "unit": "count"
+      },
+      "rank": {
+        "label": "排名",
+        "maximum": 64,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "status": {
+        "choices": [
+          "ok",
+          "notice",
+          "unavailable",
+          "running",
+          "empty"
+        ],
+        "label": "状态",
+        "type": "enum"
+      },
+      "uptime_sec": {
+        "label": "运行时长 s",
+        "maximum": 3153600000,
+        "minimum": 0,
+        "nullable": true,
+        "type": "integer",
+        "unit": "s"
+      },
+      "value": {
+        "label": "测量值",
+        "maximum": 1000000000000,
+        "minimum": 0,
+        "nullable": true,
+        "type": "number"
+      }
+    },
+    "max_rows": 71,
+    "min_rows": 7,
+    "row_key": [
+      "kind",
+      "rank"
+    ]
+  },
+  "standard_version": "1.1",
+  "views": [
+    {
+      "columns": [
+        "kind",
+        "rank",
+        "id",
+        "value",
+        "memory_mib",
+        "cpu_pct",
+        "processes",
+        "uptime_sec",
+        "status"
+      ],
+      "type": "table"
+    },
+    {
+      "field": "status",
+      "negative": [
+        "notice",
+        "unavailable"
+      ],
+      "positive": [
+        "ok",
+        "running"
+      ],
+      "type": "status"
+    }
+  ]
+}

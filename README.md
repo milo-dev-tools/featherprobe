@@ -71,7 +71,7 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 
 [硬件测评 0.1.0](plugins/benchmark/README.md) 要求 Agent 0.10.0 或更高版本，节点须通过 WSS 上报测评能力。在插件商店选定服务器安装，再到服务器页启用。每次运行前[单独确认](docs/plugin-standard.md#73-硬件测评逐次确认)节点、负载和写盘量。默认 CPU、内存各测 2 秒，磁盘写入并读回 64 MiB，至少需 128 MiB 可用空间。可取消勾选磁盘。相邻测评至少间隔 10 分钟，建议避开业务高峰。
 
-**[SSH 登录失败统计](collectors/ssh-summary/README.md)默认关闭。** 支持商店安装的节点（Agent 0.11.0 源码版）可在「插件商店 → 系统性能诊断」选择服务器，点击「安装采集器」，用 Telegram 或动态码确认。Agent 自动下载、校验并安装，无需登录 VPS。回到服务器页启用主插件后，点击「验证并统计」。每次读取都要单独确认，结果不进入普通报告、导出或分享。已发布的 0.9.0 和 0.10.0 可继续使用已配置的采集器。
+**[SSH 登录失败统计](collectors/ssh-summary/README.md)默认关闭。** 支持商店安装的节点（Agent 0.11.0 起）可在插件商店的「系统性能诊断」或「安全巡检」0.2.0 中选择服务器，点击「安装采集器」，用 Telegram 或动态码确认。Agent 自动下载、校验并安装，无需登录 VPS。回到服务器页启用主插件后，点击「验证并统计」。每次读取都要单独确认，结果不进入普通报告、导出或分享。已发布的 0.9.0 和 0.10.0 可继续使用已配置的采集器。
 
 系统性能诊断的普通检测和[路由跟踪工具](plugins/trace/README.md) 都需要 Agent 0.5.0 或更高版本。路由跟踪工具从所选节点跟踪到预设 HTTPS 端点的 IPv4 或 IPv6 路径，用表格和折线图展示每一跳的地址与往返延迟。Media 的签名安装兼容 Agent 0.3.0 起的版本。
 
@@ -143,7 +143,7 @@ Agent 与插件通过 [GitHub Releases](https://github.com/milo-dev-tools/feathe
 
 ## 升级 Agent
 
-[Agent 0.10.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.10.0) 和同版安装器直接从 `milo-dev-tools/featherprobe` 下载固定版本。监控、终端和插件管理仍通过原面板通信。管理员决定何时升级，发布新版本不会自动改动 VPS。
+[Agent 0.11.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.11.0) 和同版安装器直接从 `milo-dev-tools/featherprobe` 下载固定版本。监控、终端和插件管理仍通过原面板通信。管理员决定何时升级，发布新版本不会自动改动 VPS。
 
 1. 先结束目标服务器上的终端会话和检测任务。升级会重启 Agent。
 2. 用原脚本安装的 systemd 节点，打开「服务器详情 → 设置」，复制升级命令到该 VPS 执行。命令先校验 `install.sh` 的 SHA-256，再运行脚本。脚本固定两个 Linux 架构各自的 SHA-256，在校验通过前不会执行下载的程序。

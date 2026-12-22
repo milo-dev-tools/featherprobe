@@ -8,7 +8,7 @@ import WebSocket from "ws";
 import { authenticator,startLocalWorker } from "./auth-fixture.mjs";
 import { benchmark, sshSummary as policy } from "../src/plugin-contract.js";
 
-const {id:plugin,version,descriptor_sha256,capability,action} = policy;
+const {capability,action} = policy; const {id:plugin,version,descriptor_sha256} = policy.releases[0];
 async function waitFor(check) {
   for (let i=0;i<125;i++) {
     if (await check()) return;

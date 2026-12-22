@@ -1,6 +1,6 @@
 import { registerBot, unregisterBot, sendApproval, sendLoginAlert, handleWebhook, validBotToken } from "./telegram.js";
-import { ApprovalFeedback } from "./approval-feedback.js";
-import { isSummaryAction, sshSummary, summaryActionFromBinding } from "./plugin-contract.js";
+import { ApprovalFeedback, pluginReceipt } from "./approval-feedback.js";
+import { bindingRelease, isSummaryAction, sshSummary, summaryActionFromBinding, summaryRelease } from "./plugin-contract.js";
 
 const SESSION_TTL_SEC = 7 * 24 * 3600;
 // Only omission selects the default. Never coerce untrusted JSON or accept
@@ -748,9 +748,12 @@ export class Auth {
     if (reason) detail.reason = reason;
     if (row.audit_id) detail.audit_id = row.audit_id;
     if (row.purpose === "revoke") detail.scope = row.action_target === "others" ? "others" : "one";
-    if (row.purpose === "plugin") Object.assign(detail, {
-      plugin:sshSummary.id, version:sshSummary.version, scope:summaryActionFromBinding(row.action_target),
-    });
+    if (row.purpose === "plugin") {
+      const release = bindingRelease(row.action_target);
+      if (release) Object.assign(detail, {
+        plugin:release.id, version:release.version, scope:summaryActionFromBinding(row.action_target),
+      });
+    }
     this.hub.audit.record(JSON.parse(row.audit_context), category, action, status, {
       server_id:row.server, server_name:row.server_name, detail,
       ...(row.purpose === "revoke" && deviceId(row.action_target) ? {ref:row.action_target} : {}),
@@ -823,7 +826,7 @@ export class Auth {
       this.pendingMessages.set(code,null);
       try {
         const messageId = await sendApproval(this.env, c, {code, purpose, origin:c.origin, server_id, server_name, audit_id, match,
-          expires_at, action_target:purpose === "plugin" ? summaryActionFromBinding(action_target) : action_target, device});
+          expires_at, ...(purpose === "plugin" ? pluginReceipt({action_target}) : {action_target}), device});
         this.messageSent(c,code,messageId);
       } catch {
         this.pendingMessages.delete(code);
@@ -924,11 +927,15 @@ export class Auth {
       const server = needsServer && typeof server_id === "string" ? this.hub.serverRow(server_id) : null;
       if (needsServer && !server) return error("server not found", 404);
       if (purpose === "plugin") {
-        if (!isSummaryAction(body.action) || Object.keys(body).some(k => !["purpose","server_id","action"].includes(k)))
+        const release = summaryRelease("plugin" in body ? body.plugin : sshSummary.id);
+        if (!release || !isSummaryAction(body.action) ||
+            Object.keys(body).some(k => !["purpose","server_id","action","plugin"].includes(k)))
           return error("invalid_target",400);
-        // Bind the proof to the current, trusted descriptor and live connection.
-        actionTarget = this.hub.advanced.target(server_id,body.action);
-        if (summaryActionFromBinding(actionTarget) !== body.action) return error("policy_denied",409);
+        // Even when the collector is shared, each proof names the initiating
+        // plugin, exact action, trusted descriptor and live connection.
+        actionTarget = this.hub.advanced.target(server_id,body.action,release.id);
+        if (summaryActionFromBinding(actionTarget) !== body.action || bindingRelease(actionTarget)?.id !== release.id)
+          return error("policy_denied",409);
         const reason = this.hub.advanced.blocked(server_id,body.action);
         if (reason) return error(reason,reason === "busy" ? 409 : 429);
       }
@@ -1013,12 +1020,14 @@ export class Auth {
   async verifyPlugin(request, session, serverId, target, body) {
     if (!session?.id || !this.active(session.id) || typeof serverId !== "string" ||
         typeof target !== "string" || !isSummaryAction(body?.action) || summaryActionFromBinding(target) !== body.action ||
-        Object.keys(body).length !== 2 || Object.hasOwn(body,"totp") === Object.hasOwn(body,"proof") ||
+        Object.keys(body).some(k => !["action","plugin","totp","proof"].includes(k)) ||
+        bindingRelease(target)?.id !== ("plugin" in body ? body.plugin : sshSummary.id) ||
+        Object.hasOwn(body,"totp") === Object.hasOwn(body,"proof") ||
         this.limit("plugin:" + session.id,12) ||
-        target !== this.hub.advanced.target(serverId,body.action)) return false;
+        target !== this.hub.advanced.target(serverId,body.action,body.plugin)) return false;
     if (Object.hasOwn(body,"totp")) {
       return await this.useTotp(body.totp) && this.active(session.id) &&
-        target === this.hub.advanced.target(serverId,body.action);
+        target === this.hub.advanced.target(serverId,body.action,body.plugin);
     }
     return this.telegramEnabled(new URL(request.url)) &&
       this.consume(request,body.proof,session,"plugin",serverId,0,target);

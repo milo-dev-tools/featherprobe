@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { Auth } from "../src/auth.js";
-import { sshSummary as policy } from "../src/plugin-contract.js";
+import { sshSummary as policy, summaryRelease } from "../src/plugin-contract.js";
 import { authenticator } from "./auth-fixture.mjs";
 
 const {action,installAction,removeAction} = policy;
@@ -18,8 +18,11 @@ function fixture(t) {
   const settings = {telegram_auth:bot};
   const messages = [], edits = [], events = [], pending = [];
   const live = {A:"binding-A-"+randomUUID(),B:"binding-B-"+randomUUID()};
-  const target = (id,op) => live[id] ? JSON.stringify([op,id,"节点 "+id,live[id],"generation",
-    policy.id,policy.version,policy.descriptor_sha256]) : null;
+  const target = (id,op,plugin=policy.id) => {
+    const release = summaryRelease(plugin);
+    return live[id] && release ? JSON.stringify([op,id,"节点 "+id,live[id],"generation",
+      release.id,release.version,release.descriptor_sha256]) : null;
+  };
   const hub = {
     sql:{exec(query,...args) {
       if (/^\s*(CREATE|ALTER)/.test(query)) return db.exec(query);
@@ -79,13 +82,14 @@ function fixture(t) {
     return api("status",{ticket});
   }
   const request = new Request(bot.origin+"/api/example",{method:"POST"});
-  const verify = (body,id="A",binding=target(id,body.action),s=session) => auth.verifyPlugin(request,s,id,binding,body);
+  const verify = (body,id="A",binding=target(id,body.action,body.plugin),s=session) => auth.verifyPlugin(request,s,id,binding,body);
   return {auth,db,bot,request,session,other,settings,messages,edits,events,live,settle,api,decide,verify,target};
 }
 
 test("Telegram approval binds exactly the verified action, session, node and current connection", async t => {
   const {auth,request,session,other,messages,edits,events,live,settle,api,decide,verify,target} = fixture(t);
-  for (const bad of [{action:"other"},{action:[installAction]},{action:"constructor"},{target:live.A},{params:{}},{grant_hours:24}])
+  for (const bad of [{action:"other"},{action:[installAction]},{action:"constructor"},{target:live.A},{params:{}},
+    {grant_hours:24},{plugin:"unknown"},{plugin:null},{plugin:["nodepulse-security"]}])
     assert.equal((await api("start",{...start,...bad},session,400)).error,"invalid_target");
   assert.equal((await api("start",start,null,401)).error,"unauthorized");
   const initial = live.A, original = target("A",action);
@@ -108,6 +112,7 @@ test("Telegram approval binds exactly the verified action, session, node and cur
   assert.equal(await verify({...body,params:{}}),false);
   assert.equal(await verify({...body,totp:"000000"}),false);
   assert.equal(await verify({...body,action:"new_action"}),false);
+  assert.equal(await verify({...body,plugin:"nodepulse-security"}),false);
   assert.equal((await auth.authorize(session,"A","terminal",{proof},request)).status,403);
   live.A = "new-"+randomUUID();
   assert.equal(await verify(body,"A",original),false);
@@ -153,6 +158,7 @@ for (const [op,verb] of [[installAction,"安装"],[removeAction,"卸载"]]) {
     assert.equal(await verify(valid),false);
     const receipt = auth.feedback.defer(request,"running");
     assert.equal(receipt.action_target,op);
+    assert.equal(receipt.plugin,policy.id);
     await settle();
     assert(edits.at(-1).text.includes("正在"+verb));
     auth.feedback.send(receipt,"failed",{reason:"verification_failed",raw:"private data"});
@@ -165,6 +171,34 @@ for (const [op,verb] of [[installAction,"安装"],[removeAction,"卸载"]]) {
   });
 }
 
+test("shared collector proofs, audit and deferred Telegram edits retain the initiating plugin",async t => {
+  const {auth,request,messages,edits,events,live,settle,decide,verify,target} = fixture(t);
+  const release = summaryRelease("nodepulse-security");
+  for (const op of [installAction,action,removeAction]) {
+    const {proof} = await decide(true,{...start,action:op,plugin:release.id});
+    const prompt = messages.at(-1);
+    assert.match(prompt.text,/插件  安全巡检 v0\.2\.0/);
+    if (op === removeAction) assert.match(prompt.text,/共享采集器后，系统性能诊断和安全巡检/);
+    assert.equal(events.at(-1)[4].detail.plugin,release.id);
+    assert.equal(events.at(-1)[4].detail.scope,op);
+    const valid = {action:op,plugin:release.id,proof};
+    assert.equal(await verify({action:op,proof}),false);
+    assert.equal(await verify({...valid,plugin:policy.id},"A",target("A",op,release.id)),false);
+    assert.equal(await verify(valid),true);
+    const receipt = auth.feedback.defer(request,"running");
+    assert.equal(receipt.plugin,release.id);
+    assert.equal(receipt.action_target,op);
+    await settle();
+    auth.feedback.send(receipt,"success");
+    await settle();
+    const updates = edits.filter(e=>e.message_id===prompt.message_id);
+    assert.equal(updates.length,3);
+    assert(updates.every(e=>e.text.includes("插件  安全巡检 v0.2.0")));
+    const exposed = JSON.stringify({receipt,prompt,updates,events});
+    for (const secret of [live.A,release.descriptor_sha256,proof]) assert(!exposed.includes(secret));
+  }
+});
+
 test("TOTP for installing the collector cannot be replayed for a read or removal",async t => {
   const {settings,verify} = fixture(t);
   settings.totp = {enabled:true,secret:"JBSWY3DPEHPK3PXP"};
@@ -172,7 +206,7 @@ test("TOTP for installing the collector cannot be replayed for a read or removal
   assert.equal(await verify({action:installAction,totp}),true);
   assert.equal(await verify({action,totp}),false);
   assert.equal(await verify({action:removeAction,totp}),false);
-  assert.equal(await verify({action:removeAction,totp:await next()}),true);
+  assert.equal(await verify({action:removeAction,plugin:"nodepulse-security",totp:await next()}),true);
 });
 
 test("deferred receipts keep legacy reads separate from unconfirmed collector changes",async t => {

@@ -6,7 +6,9 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
   const endpoint = "/api/servers/"+encodeURIComponent(server)+"/plugins/"+encodeURIComponent(plugin.id)+"/automation";
   const {highCost,ssh} = pluginAccess(plugin);
   const load = plugin.id === "nodepulse-load" && plugin.version === "0.2.0";
+  const security = plugin.id === "nodepulse-security" && plugin.parameters.detail;
   if (load) params.processes = "summary";
+  if (security) params.detail = "summary";
   const dialog = document.createElement("dialog");
   const controller = new AbortController();
   const options = {signal:controller.signal,cache:"no-store",redirect:"error"};
@@ -115,7 +117,8 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
         ${data.stale ? '<p class="pa-warn">插件已停用、卸载或更新，旧规则已失效。请按当前版本重新配置。</p>' : ""}
         <section>
           ${toggle("enabled","消息通知",c.enabled && !data.stale,"settings-2")}
-          ${hint(ssh ? "仅通知普通检测。SSH 统计和进程排行不会发送。" : "通过面板已配置的渠道发送摘要，缓存命中不会通知。")}
+          ${hint(security ? "仅通知普通巡检摘要，不发送高级统计或来源 IP。" :
+            ssh ? "仅通知普通检测。SSH 统计和进程排行不会发送。" : "通过面板已配置的渠道发送摘要，缓存命中不会通知。")}
           <fieldset id="pa-notifications">
             <legend>通知渠道</legend>
             <div class="pa-options">${group(channels,"channel",c.channels,available)}</div>
@@ -150,7 +153,8 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
           ${hint("按设定间隔重新检测，节点离线或忙碌时跳过。")}
           <fieldset id="pa-timer">
             ${duration("interval","检测间隔",minimum,10080,Math.max(minimum,c.interval_min))}
-            ${hint("可设置 "+minimum+" 至 10080 分钟。"+(load ? "定时检测只采集系统指标。" : ""))}
+            ${hint("可设置 "+minimum+" 至 10080 分钟。"+(load ? "定时检测只采集系统指标。" :
+              security ? "定时巡检只采集摘要，来源 IP 按网段脱敏。" : ""))}
             <div class="pa-params"><strong>${saved ? "已保存参数" : "本次保存参数"}</strong>
               ${hint(summary(saved || params))}</div>
             ${differs ? `<label class="pa-replace"><input id="pa-replace" type="checkbox">改用当前检测参数</label>

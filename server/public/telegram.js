@@ -237,7 +237,7 @@ window.telegramUI = (() => {
     audit: "查看完整来源 IP", revoke: "下线登录设备", archive: "R2 审计归档",
   };
   let approval;
-  async function approve(purpose, target, {device, grant_hours,action,signal:owner} = {}) {
+  async function approve(purpose, target, {device, grant_hours,action,plugin,pluginLabel,signal:owner} = {}) {
     if (dialog.open || owner?.aborted) return null;
     const controller = approval = new AbortController();
     const { signal } = controller;
@@ -245,15 +245,15 @@ window.telegramUI = (() => {
     owner?.addEventListener("abort",stop,{once:true});
     const cancel = el("tg-approve-cancel");
     const container = el("tg-approve-request");
-    const plugin = purpose === "plugin" && sshActions[action];
-    el("tg-approve-title").textContent = plugin?.title || purposes[purpose] || "Telegram 授权";
+    const operation = purpose === "plugin" && sshActions[action];
+    el("tg-approve-title").textContent = operation?.title || purposes[purpose] || "Telegram 授权";
     const field = ({audit:"audit_id",revoke:"device_id",archive:"target"})[purpose] || "server_id";
     const name = field === "server_id" && state.servers.get(target)?.name;
     el("tg-approve-info").textContent = purpose === "audit" ? "审计记录 #" + target
       : purpose === "revoke" ? (target === "others" ? "下线除本机外的所有设备"
         : [device?.device || "未知设备",device?.ip].filter(Boolean).join(" · "))
       : purpose === "archive" ? ({enable:"启用自动归档",disable:"停用自动归档",run:"立即归档"})[target]
-      : purpose === "plugin" ? [name,target,plugin?.detail].filter(Boolean).join(" · ")
+      : purpose === "plugin" ? [name,target,pluginLabel,operation?.detail].filter(Boolean).join(" · ")
       : grant_hours ? [name,target,grant_hours + " 小时"].filter(Boolean).join(" · ") : target || "";
     message("tg-approve-error");
     container.textContent = "正在向 Telegram 发送请求…";
@@ -263,7 +263,7 @@ window.telegramUI = (() => {
     dialog.showModal();
     try {
       const data = await request("/api/telegram/start", purpose === "plugin"
-        ? {purpose,server_id:target,action} : {purpose,[field]:target,grant_hours}, signal);
+        ? {purpose,server_id:target,action,plugin} : {purpose,[field]:target,grant_hours}, signal);
       signal.throwIfAborted();
       const result = await challenge(container, data, controller, "请打开 Telegram，核对操作和下方号码后确认。");
       if (!result.proof) throw new Error("invalid_proof");

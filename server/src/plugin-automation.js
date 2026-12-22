@@ -28,8 +28,9 @@ function schedulable(m) {
 function scheduledParams(m,c) {
   if (!schedulable(m) || !between(c.interval_min,minInterval(m),MAX_INTERVAL) || !c.params) return null;
   const params=normalizeParameters(c.params,m);
-  // Process rankings and the separately authorized SSH action are manual only.
+  // Sensitive process and source IP details are manual only.
   if (m.id==="nodepulse-load" && m.parameters.processes && params?.processes!=="summary") return null;
+  if (m.id==="nodepulse-security" && m.parameters.detail && params?.detail!=="summary") return null;
   return params;
 }
 function validate(m,c,available) {

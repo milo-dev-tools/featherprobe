@@ -87,7 +87,7 @@ Hub 通过 `set_report_interval` 下发需要改变的秒数，显式 `seconds: 
 
 面板支持[硬件测评逐次确认](../docs/plugin-standard.md#73-硬件测评逐次确认)。在此目录运行 `npm run test:benchmark` 即可使用临时签名与本地模拟节点验证。运行要求 Agent 0.10.0 或更高版本并上报 `plugin_benchmark_v1`。
 
-系统性能诊断 0.2.0 支持可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)。Agent 0.11.0 源码版支持在商店按节点安装或卸载采集器。安装、卸载和每次读取都需要独立的 TOTP 或 Telegram 确认。0.9.0 和 0.10.0 的本机配置继续有效。详见[权限分级与接口](../docs/plugin-permissions.md)。
+系统性能诊断和安全巡检 0.2.0 支持可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)。Agent 0.11.0 起支持在商店按节点安装或卸载采集器。安装、卸载和每次读取都需要独立的 TOTP 或 Telegram 确认。0.9.0 和 0.10.0 的本机配置继续有效。详见[权限分级与接口](../docs/plugin-permissions.md)。
 
 [回程线路检测](../plugins/backtrace/README.md) 由所选 Linux 节点执行。插件 0.2.0 需要 Agent 0.7.0 或更高版本。非特权 ping 不可用时，仅已审核并固定摘要的回程版本可由已授权 Agent 代测。Agent 保留固定目标列表，面板不能指定任意地址。HTTPS 路由跟踪和 Media 继续按各自的版本要求运行。
 
@@ -140,7 +140,7 @@ Worker（或用 `*.workers.dev`），Agent 的 `--server` 地址即该域名。
 注意：
 
 - secrets 只用 `wrangler secret put` 设置，不要写进 `wrangler.toml` 或提交 `.dev.vars`（已 gitignore）。
-- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `nodepulse-agent-v0.10.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `NODEPULSE_INTERVAL` 仍有效。
+- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `nodepulse-agent-v0.11.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `NODEPULSE_INTERVAL` 仍有效。
 - Agent 0.8.0 起直接从相应插件的版本标签下载发布件。保留 `public/agent/`、`public/plugins/` 中的本地核验文件和历史记录，`.assetsignore` 将二进制排除在静态资源部署之外。旧版 Agent 使用原同源地址时，Worker 仅为批准的文件转发下载。`public/install.sh` 和仓库根脚本保持同步。
 - 每台服务器的 token 只在创建时明文返回一次，服务端仅存 SHA-256 hash；丢了只能删掉重建。
 - 终端默认逐台关闭，在详情页通过 TOTP 或 Telegram 授权后才能新建；多开上限每台

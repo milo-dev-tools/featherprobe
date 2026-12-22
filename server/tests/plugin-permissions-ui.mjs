@@ -345,3 +345,82 @@ test("store installs and removes only its own SSH collector with a separate one-
   assert.equal(submissions.length,3);
   assert.deepEqual(errors,[]);
 });
+
+test("security and load share one node collector but Telegram and private operations stay bound to the selected release",{
+  skip:!chromium && "Requires Chrome and playwright-core",
+},async t=>{
+  const {page,origin} = await preview(t);
+  const plugin = "nodepulse-security", path = origin+"/api/servers/hk/plugin-advanced";
+  const security = fixture.plugins.find(p=>p.id === plugin);
+  assert.equal(security.version,"0.2.0");
+  assert.deepEqual(fixture.permission_profiles[plugin].optional,["ssh_summary"]);
+  const install = "ssh_summary_install", remove = "ssh_summary_remove";
+  const actions = [install,action,remove], submissions = [], challenges = [], errors = [];
+  page.on("pageerror",e=>errors.push(e.message));
+  await page.route(origin+"/api/plugins",route=>route.fulfill({json:fixture}));
+  await page.route(origin+"/api/servers/hk/plugin-runs**",route=>route.fulfill({json:{latest:null,previous:null}}));
+  await page.route(origin+"/api/settings/telegram",route=>route.fulfill({json:{totp_enabled:false,enabled:true}}));
+  await page.route(origin+"/api/telegram/*",route=>{
+    const start = route.request().url().endsWith("/start");
+    if (start) challenges.push(route.request().postDataJSON());
+    return route.fulfill({json:start ? {ticket:"mock",match:"224466",expires_at:Date.now()+120000}
+      : {status:"approved",proof:"approval-"+challenges.length}});
+  });
+  const inventory = mode=>page.evaluate(({security,mode})=>{
+    const node = state.servers.get("hk");
+    const h = structuredClone(node.hello);
+    h.agent_version = mode === "legacy" ? "0.10.0" : "0.11.0";
+    h.plugins_reported_at++;
+    h.capabilities = h.capabilities.filter(x=>!x.startsWith("plugin_ssh_"));
+    if (mode !== "legacy") h.capabilities.push("plugin_ssh_install_v1");
+    if (mode !== "empty") h.capabilities.push("plugin_ssh_summary_v1");
+    if (mode === "managed") h.capabilities.push("plugin_ssh_managed_v1");
+    if (!h.plugins.some(p=>p.id===security.id)) {
+      const {id,version,schema_version,descriptor_sha256} = security;
+      h.plugins.push({id,version,schema_version,descriptor_sha256,enabled:true});
+    }
+    handleWsMessage({type:"plugins_updated",server_id:"hk",hello:h});
+    syncPluginViews();
+  },{security,mode});
+  await page.route(path,async route=>{
+    const submitted = route.request().postDataJSON();
+    submissions.push(submitted);
+    if (submitted.action !== action) await inventory(submitted.action === install ? "managed" : "empty");
+    return route.fulfill({json:{run_id:"test-"+submissions.length,action:submitted.action,plugin,status:"succeeded",
+      ...(submitted.action === action && {report:{action,failed_password:4,failed_publickey:3,bytes:1234,truncated:false}})}});
+  });
+  await page.goto(origin);
+  await page.locator("#ps-list article").first().waitFor();
+  await inventory("legacy");
+  await page.evaluate(plugin=>openPluginRunner("hk",plugin),plugin);
+  await page.locator("#pr-ssh-note").getByText(/安全巡检.*0\.11\.0/).waitFor();
+  assert.ok(await page.locator("#pr-ssh-start").isHidden());
+  await inventory("empty");
+  await page.click("#pr-ssh-store");
+  const approve = async operation=>{
+    const read = operation === action;
+    await page.click(read ? "#pr-ssh-start" : operation === install ? "[data-ps=ssh-install]" : "[data-ps=ssh-remove]");
+    await page.waitForSelector("#pr-approval");
+    const scope = await page.locator("#pr-approval-scope").innerText();
+    assert.match(scope,/^安全巡检 v0\.2\.0/);
+    if (!read) assert.match(scope,/共享采集器.*系统性能诊断和安全巡检/);
+    await page.click("#pr-approval-tg");
+    await page.waitForSelector("#tg-approve .tg-check");
+    assert.match(await page.locator("#tg-approve-info").innerText(),/安全巡检 v0\.2\.0/);
+    await page.waitForSelector("#pr-approval",{state:"detached"});
+  };
+  await approve(install);
+  await page.waitForSelector("[data-ps=ssh-remove]");
+  await page.evaluate(id=>openPluginStore("hk",id),id);
+  await page.waitForSelector("[data-ps=ssh-remove]");
+  assert.match(await page.locator("#ps-ssh").innerText(),/影响两个插件/);
+  await page.evaluate(plugin=>openPluginRunner("hk",plugin),plugin);
+  await approve(action);
+  await page.waitForSelector(".pr-ssh-counts");
+  await page.click("#pr-ssh-store");
+  await approve(remove);
+  await page.waitForSelector("[data-ps=ssh-install]");
+  assert.deepEqual(challenges,actions.map(action=>({purpose:"plugin",server_id:"hk",action,plugin})));
+  assert.deepEqual(submissions,actions.map((action,i)=>({action,plugin,proof:"approval-"+(i+1)})));
+  assert.deepEqual(errors,[]);
+});

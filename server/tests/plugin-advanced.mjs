@@ -131,7 +131,7 @@ const {installAction:install,removeAction:remove,installCapability:store,managed
 const base = ["plugins_v1","plugin_generic_v1","plugin_manage_v1","plugin_install_v1",store];
 function storeFixture(t) {
   const f=fixture(t);
-  Object.assign(f.state,{ssh_summary:false,ssh_install:true,capabilities:[...base]});
+  Object.assign(f.state,{agent_version:"0.11.0",ssh_summary:false,ssh_install:true,capabilities:[...base]});
   f.update = (...caps) => {
     const info = inventory({capabilities:[...base,...caps],plugins:f.state.plugins});
     Object.assign(f.state,info,{summary_generation:randomUUID()});
@@ -264,4 +264,58 @@ test("upgrading an existing private job preserves its read cooldown and old rece
   assert.equal(hub.advanced.target("node",remove),null);
   t.mock.timers.tick(60_000);
   assert.equal((await start()).status,202);
+});
+
+test("security 0.2.0 is a second reviewed entry; either plugin can start, unknown or cross-paired cannot",async t=>{
+  const security = policy.releases[1];
+  assert.equal(security.id,"nodepulse-security");
+  assert.deepEqual(permissionProfile({...security,permissions:["system.read"]}).optional,[action]);
+  assert.deepEqual(permissionProfile({...security,version:"0.1.0",permissions:["system.read"]}).optional,[]);
+  const {state,hub,commands,start,send,read} = fixture(t);
+  // Unknown plugin id is rejected before any verification is spent.
+  assert.equal((await start(action,{plugin:"nodepulse-docker"})).status,400);
+  assert.equal((await (await start(action,{plugin:security.id})).json()).error,"unsupported_version");
+  state.agent_version="0.11.0";
+  // Security not installed yet: its entry is closed, load entry unaffected.
+  assert.equal((await (await start(action,{plugin:security.id})).json()).error,"not_installed");
+  state.plugins.push({...security,schema_version:1,enabled:true});
+  assert.equal((await start(action,{plugin:security.id})).status,202);
+  assert.equal(commands.at(-1).plugin,security.id);
+  assert.equal(commands.at(-1).descriptor_sha256,security.descriptor_sha256);
+  send("plugin_started",{plugin:security.id,version:security.version});
+  send("plugin_result",{report});
+  assert.deepEqual((await read()).report,report);
+  t.mock.timers.tick(60_000);
+  // Disabling security closes only its entry; load still starts.
+  state.plugins.find(p=>p.id===security.id).enabled=false;
+  assert.equal((await (await start(action,{plugin:security.id})).json()).error,"disabled");
+  assert.equal((await start()).status,202);
+  assert.equal(commands.at(-1).plugin,plugin);
+});
+
+test("installation is bound to its exact entry, but the collector can be revoked through either plugin",async t=>{
+  const {state,commands,start,send,read,update,ack}=storeFixture(t);
+  const security = policy.releases[1];
+  const intro = {...security,schema_version:1,enabled:false};
+  state.plugins.push(intro);
+  async function installSecurity() {
+    assert.equal((await start(install,{plugin:security.id})).status,202);
+    assert.equal(commands.at(-1).descriptor_sha256,security.descriptor_sha256);
+    send("plugin_started",{plugin:security.id,version:security.version});
+    send("plugin_result",{report:{action:install}});
+  }
+  await installSecurity();
+  state.plugins.pop();
+  update(managed,capability);
+  assert.equal((await read()).code,"verification_failed");
+  state.plugins=[intro];
+  update();
+  await installSecurity();
+  update(managed,capability);
+  assert.equal((await read()).status,"succeeded");
+  assert.equal((await (await start(action,{plugin:security.id})).json()).error,"disabled");
+  assert.equal((await start(remove)).status,202);
+  ack(remove);
+  update();
+  assert.equal((await read()).status,"succeeded");
 });

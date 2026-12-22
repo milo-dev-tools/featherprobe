@@ -2,10 +2,11 @@ use super::*;
 use crate::plugins::Runner;
 use serde_json::json;
 
-fn request(action_name: &str, n: usize) -> Value {
+fn request_for(index: usize, action_name: &str, n: usize) -> Value {
+    let (plugin, version, digest) = RELEASES[index];
     json!({"type":"plugin_run","protocol_version":1,
         "run_id":format!("12345678-aaaa-4000-8000-{n:012}"),
-        "plugin":"nodepulse-load","version":VERSION,"descriptor_sha256":DIAGNOSTIC,
+        "plugin":plugin,"version":version,"descriptor_sha256":digest,
         "action":action_name,"params":{},"timeout_sec":if action_name == ACTION { 5 } else { 45 }})
 }
 
@@ -13,31 +14,34 @@ fn request(action_name: &str, n: usize) -> Value {
 fn store_cannot_choose_a_helper_or_bypass_opt_in() {
     let mut runner = Runner::new("ws://panel.invalid/ws/agent");
     let mut guard = Guard::default();
-    for name in [INSTALL, REMOVE] {
-        let msg = request(name, 1);
-        assert_eq!(
-            runner.handle(&msg, &mut guard).unwrap()["code"],
-            "policy_denied"
-        );
-        for (key, value) in [
-            ("timeout_sec", json!(5)),
-            ("params", json!({"path":"/tmp/other"})),
-            ("url", json!("https://example.invalid")),
-            ("sha256", json!("0".repeat(64))),
-            ("plugin", json!("nodepulse-other")),
-            ("version", json!("0.2.1")),
-            ("descriptor_sha256", json!("0".repeat(64))),
-        ] {
-            let mut changed = msg.clone();
-            changed[key] = value;
+    for index in 0..RELEASES.len() {
+        for name in [INSTALL, REMOVE] {
+            let msg = request_for(index, name, 1);
             assert_eq!(
-                runner.handle(&changed, &mut guard).unwrap()["code"],
-                "invalid_params",
-                "{changed}"
+                runner.handle(&msg, &mut guard).unwrap()["code"],
+                "policy_denied"
             );
+            for (key, value) in [
+                ("timeout_sec", json!(5)),
+                ("params", json!({"path":"/tmp/other"})),
+                ("url", json!("https://example.invalid")),
+                ("sha256", json!("0".repeat(64))),
+                ("plugin", json!("nodepulse-other")),
+                ("version", json!("0.2.1")),
+                ("descriptor_sha256", json!("0".repeat(64))),
+                ("descriptor_sha256", json!(RELEASES[1 - index].2)),
+            ] {
+                let mut changed = msg.clone();
+                changed[key] = value;
+                assert_eq!(
+                    runner.handle(&changed, &mut guard).unwrap()["code"],
+                    "invalid_params",
+                    "{changed}"
+                );
+            }
         }
     }
-    let msg = request(INSTALL, 1);
+    let msg = request_for(0, INSTALL, 1);
     let id = msg["run_id"].as_str().unwrap();
     let mut policy = Policy::new("wss://panel.invalid/ws/agent", false);
     assert!(matches!(
@@ -56,6 +60,16 @@ fn store_cannot_choose_a_helper_or_bypass_opt_in() {
 #[test]
 #[ignore = "isolated Linux VM only: FP_OFFLINE_SSH_STORE=1, PLUGIN_INSTALL=1, /load, /receipt, /payload and synthetic auth.log"]
 fn signed_ssh_store_in_offline_vm() {
+    store_lifecycle(0, "/load", "/receipt");
+}
+
+#[test]
+#[ignore = "isolated Linux VM only: as above, using /security and /security-receipt"]
+fn signed_ssh_store_security_in_offline_vm() {
+    store_lifecycle(1, "/security", "/security-receipt");
+}
+
+fn store_lifecycle(index: usize, binary: &str, signed_receipt: &str) {
     use std::fs::{self, Permissions};
     use std::os::unix::fs::{symlink, DirBuilderExt, PermissionsExt};
     assert_eq!(std::env::var("FP_OFFLINE_SSH_STORE").unwrap(), "1");
@@ -65,7 +79,9 @@ fn signed_ssh_store_in_offline_vm() {
     let dir = File::open(&root).unwrap();
     management::trusted_dir(&dir).unwrap();
     management::SCRATCH.with(|s| *s.borrow_mut() = Some(dir));
-    let diagnostic = root.join("nodepulse-load");
+    let request = |name: &str, n| request_for(index, name, n);
+    let plugin = RELEASES[index].0;
+    let diagnostic = root.join(plugin);
     let managed = root.join(collector::NAME.to_str().unwrap());
     let manual = root.join(MANUAL.to_str().unwrap());
     let url = "wss://panel.invalid/ws/agent";
@@ -92,10 +108,10 @@ fn signed_ssh_store_in_offline_vm() {
         "not_installed"
     );
 
-    fs::copy("/load", &diagnostic).unwrap();
+    fs::copy(binary, &diagnostic).unwrap();
     let digest = file_hash(&mut File::open(&diagnostic).unwrap()).unwrap();
-    let receipt = root.join(format!(".nodepulse-load-{digest}.v11"));
-    fs::copy("/receipt", &receipt).unwrap();
+    let receipt = root.join(format!(".{plugin}-{digest}.v11"));
+    fs::copy(signed_receipt, &receipt).unwrap();
     fs::copy("/payload", &manual).unwrap();
     runner.refresh();
 
@@ -125,7 +141,7 @@ fn signed_ssh_store_in_offline_vm() {
         runner.handle(&request(INSTALL, 4), &mut guard).unwrap()["code"],
         "verification_failed"
     );
-    fs::copy("/receipt", &receipt).unwrap();
+    fs::copy(signed_receipt, &receipt).unwrap();
     // Store installs start disabled. Staging a helper must not enable the
     // diagnostic, run it, or grant access to logs.
     fs::set_permissions(&diagnostic, Permissions::from_mode(0o644)).unwrap();
@@ -185,9 +201,26 @@ fn signed_ssh_store_in_offline_vm() {
     assert_eq!(summary["report"]["failed_password"], 1, "{summary}");
     assert_eq!(summary["report"]["failed_publickey"], 2);
 
+    // Both store entries share one helper, one cooldown and one revocation.
+    // Switching the originating package cannot bypass per-node limits.
+    assert_eq!(
+        runner
+            .handle(&request_for(1 - index, INSTALL, 15), &mut guard)
+            .unwrap()["code"],
+        "policy_denied"
+    );
+    assert_eq!(
+        runner
+            .handle(&request_for(1 - index, ACTION, 16), &mut guard)
+            .unwrap()["code"],
+        "rate_limited"
+    );
+
     // Removing the live helper withdraws capability without a service restart.
     assert_eq!(
-        runner.handle(&request(REMOVE, 11), &mut guard).unwrap()["type"],
+        runner
+            .handle(&request_for(1 - index, REMOVE, 11), &mut guard)
+            .unwrap()["type"],
         "plugin_started"
     );
     assert_eq!(poll(&mut runner)["report"], json!({"action": REMOVE}));

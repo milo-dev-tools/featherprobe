@@ -1,17 +1,22 @@
 import { updateApproval } from "./telegram.js";
-import { isSummaryAction, summaryActionFromBinding } from "./plugin-contract.js";
+import { bindingRelease, isSummaryAction, summaryActionFromBinding, summaryRelease } from "./plugin-contract.js";
+
+// Both the prompt and deferred edits keep the reviewed plugin ID and action,
+// never the connection ID, inventory generation or descriptor digest.
+export function pluginReceipt({action_target,plugin}) {
+  if (isSummaryAction(action_target) || action_target === "")
+    return {action_target, plugin:summaryRelease(plugin)?.id};
+  return {action_target:summaryActionFromBinding(action_target), plugin:bindingRelease(action_target)?.id};
+}
 
 // Store only fields the Bot can display. In particular a challenge may carry a
 // browser ticket, HMAC, owner IP and callback code that must never be copied.
 function receipt(row) {
   const {config_id, message_id, purpose, match_code, server, server_name, audit_id} = row;
-  // Keep the allowed action across deferred edits, never the proof binding
-  // (connection ID, inventory generation and descriptor digest).
-  let {action_target} = row;
-  if (purpose === "plugin" && !isSummaryAction(action_target) && action_target !== "")
-    action_target = summaryActionFromBinding(action_target);
-  if (purpose === "revoke" && action_target !== "others") action_target = "one";
-  return {config_id, message_id, purpose, match_code, server, server_name, audit_id, action_target};
+  const safe = {config_id, message_id, purpose, match_code, server, server_name, audit_id};
+  if (purpose === "plugin") return {...safe, ...pluginReceipt(row)};
+  const action_target = purpose === "revoke" && row.action_target !== "others" ? "one" : row.action_target;
+  return {...safe, action_target};
 }
 
 export class ApprovalFeedback {

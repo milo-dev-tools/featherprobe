@@ -71,7 +71,7 @@ function pluginAccess(p) {
   const profile = pluginProfiles.get(p);
   const advanced = profile?.tier === "advanced" ||
     !!p.permissions?.some(key => !Object.hasOwn(pluginPermissions,key));
-  const ssh = !advanced && p.id === "nodepulse-load" && p.version === "0.2.0" &&
+  const ssh = !advanced && ["nodepulse-load","nodepulse-security"].includes(p.id) && p.version === "0.2.0" &&
     p.standard_version === "1.1" && !!profile?.optional.includes("ssh_summary");
   const highCost = profile?.high_cost === true ||
     !!p.permissions?.some(key => ["cpu.benchmark","network.bulk","disk.temporary"].includes(key));
@@ -212,7 +212,7 @@ function pluginInfo(node, manifest) {
     if (!entry) action = "install";
     else if (entry.update_available && entry.version !== manifest.version) action = "update";
   }
-  return { unsupported, needsUpgrade, oldOrigin, badArch, mismatch, current, label, display, ready, entry, time,
+  return { pluginId:manifest.id, unsupported, needsUpgrade, oldOrigin, badArch, mismatch, current, label, display, ready, entry, time,
     managed, authorized, action, reported, waiting:waiting || (supported && !reported && !needsUpgrade) };
 }
 
@@ -268,20 +268,24 @@ function sshCollectorState(node,info) {
     has("plugin_manage_v1") && has("plugin_generic_v1");
   if (!node?.online || !info.reported)
     return {label:"待上报",hint:"节点上线并上报清单后可查看采集器状态。"};
+  // Legacy manually pinned collectors only recognize the load descriptor.
+  if (info.pluginId === "nodepulse-security" && !pluginAgentAtLeast(node.hello?.agent_version,"0.11.0"))
+    return {label:"需 Agent 0.11.0+",tone:"warning",hint:"通过安全巡检统计 SSH 登录失败次数需要 Agent 0.11.0 或更高版本。"};
   if (managed) return {ready,label:installed ? "已安装" : "不可用",tone:installed ? "success" : "warning",
     action:supported ? "ssh_summary_remove" : null,
-    hint:!installed ? "此节点未开放 SSH 统计，仍可卸载商店安装的采集器。" :
-      ready ? "在插件页验证后统计。卸载主插件会保留采集器。" : "主插件未启用，无法统计。可单独卸载采集器。"};
+    hint:!installed ? "此节点未开放 SSH 统计，仍可卸载商店安装的共享采集器。" :
+      ready ? "系统性能诊断和安全巡检共用此采集器。卸载采集器会影响两个插件的 SSH 统计。"
+        : "主插件未启用，无法统计。卸载共享采集器会影响两个插件的 SSH 统计。"};
   if (installed) return {ready,label:"节点已配置",tone:"success",hint:"沿用此节点已有的采集器，商店不会覆盖或卸载。"};
   if (!supported && !pluginAgentAtLeast(node.hello?.agent_version,"0.11.0"))
-    return {label:"需升级 Agent",hint:"请升级至 Agent 0.11.0 或更高版本，以便在商店安装 SSH 采集器。普通检测不受影响。"};
+    return {label:"需 Agent 0.11.0+",tone:"warning",hint:"请升级至 Agent 0.11.0 或更高版本，以便在商店安装 SSH 采集器。普通检测不受影响。"};
   if (!supported) return {label:"暂不可用",hint:info.authorized
     ? "节点未开放采集器管理，请核对已有的 SSH 统计配置。普通检测不受影响。"
     : "此节点尚未授权面板安装插件。普通检测不受影响。"};
-  if (!info.current || !info.managed) return {label:"未安装",hint:"请先安装此版本的系统性能诊断。"};
+  if (!info.current || !info.managed) return {label:"未安装",hint:"请先安装当前版本的插件。"};
   return {label:"未安装",action:"ssh_summary_install",
     hint:info.ready ? "Agent 自动下载并校验官方采集器。安装不会读取日志，每次统计都要单独验证。"
-      : "安装不会读取日志或启动主插件。统计前请先在服务器页启动系统性能诊断。"};
+      : "安装不会读取日志或启动主插件。统计前请先在服务器页启动插件。"};
 }
 
 const sshActions = {
@@ -290,12 +294,12 @@ const sshActions = {
     scope:"将读取 auth.log 或 secure 末尾最多 1 MiB，统计密码和公钥登录失败记录。仅授权本次统计，原始日志保留在服务器上。",
   },
   ssh_summary_install:{
-    title:"安装 SSH 采集器",verb:"安装",detail:"仅安装，不读取日志",
-    scope:"可通过采集器统计 SSH 登录失败次数。Agent 将从 GitHub Releases 下载并校验采集器。安装不读取日志，也不改变插件启停状态。每次统计需单独验证，最多读取认证日志末尾 1 MiB，仅返回计数和读取范围。",
+    title:"安装 SSH 采集器",verb:"安装",detail:"安装共享采集器，不读取日志",
+    scope:"将使用本节点的共享采集器，供系统性能诊断和安全巡检按需调用。Agent 从 GitHub Releases 下载并校验，安装不读取日志或启动插件。每次统计需单独验证，最多读取认证日志末尾 1 MiB，仅返回计数和读取范围。",
   },
   ssh_summary_remove:{
-    title:"卸载 SSH 采集器",verb:"卸载",detail:"仅卸载采集器，保留主插件",
-    scope:"将不再使用商店安装的 SSH 采集器。卸载仅移除该采集器，主插件、系统日志和节点原有配置不受影响。",
+    title:"卸载 SSH 采集器",verb:"卸载",detail:"卸载共享采集器，影响两个插件的 SSH 统计",
+    scope:"使用本节点的共享采集器。卸载将同时影响系统性能诊断和安全巡检的 SSH 统计。两个插件、系统日志和节点原有配置都会保留。",
   },
 };
 
@@ -303,6 +307,10 @@ const sshActions = {
 // discards its private response. Only a read can be cancelled after dispatch.
 function sshActionTask({nodeId,plugin,action,allowed,progress,finish}) {
   const read = action === "ssh_summary", copy = sshActions[action];
+  // Older Hubs default to the load release. The security entry must name
+  // its exact plugin in both the Telegram challenge and the operation.
+  const operation = plugin.id === "nodepulse-load" ? {action} : {action,plugin:plugin.id};
+  const pluginLabel = pluginName(plugin) + " v" + plugin.version;
   const path = "/api/servers/" + encodeURIComponent(nodeId) + "/plugin-advanced";
   const controller = new AbortController();
   const options = {signal:controller.signal,cache:"no-store",redirect:"error"};
@@ -335,7 +343,8 @@ function sshActionTask({nodeId,plugin,action,allowed,progress,finish}) {
   }
   function display(run) {
     if (controller.signal.aborted) return;
-    if (run?.action !== action || run.run_id !== task.id) throw Error("invalid_report");
+    if (run?.action !== action || run.run_id !== task.id || (run.plugin !== undefined && run.plugin !== plugin.id))
+      throw Error("invalid_report");
     if (["pending","running"].includes(run.status)) {
       timer = setTimeout(() => poll(),read ? 750 : 1250);
       progress();
@@ -381,7 +390,7 @@ function sshActionTask({nodeId,plugin,action,allowed,progress,finish}) {
       <div class="modal-head"><h2 id="pr-approval-title">${copy.title}</h2>
         <button class="btn ghost" type="button" aria-label="取消验证" id="pr-approval-close">✕</button></div>
       <div class="term-auth-node"><b>${esc(node.name)}</b><span>${esc(node.id)}</span></div>
-      <p id="pr-approval-scope">系统性能诊断 v${esc(plugin.version)} ${copy.scope}</p>
+      <p id="pr-approval-scope">${esc(pluginLabel)} ${copy.scope}</p>
       ${conf.totp_enabled ? `<label>验证器动态码
         <input id="pr-approval-code" type="text" inputmode="numeric" autocomplete="one-time-code"
           pattern="[0-9]{6}" maxlength="6" required placeholder="输入新的 6 位验证码"></label>
@@ -408,12 +417,12 @@ function sshActionTask({nodeId,plugin,action,allowed,progress,finish}) {
       error.textContent = "";
       busy(true);
       try {
-        const proof = telegram && await telegramUI.approve("plugin",nodeId,{action,signal:options.signal});
+        const proof = telegram && await telegramUI.approve("plugin",nodeId,{...operation,pluginLabel,signal:options.signal});
         if (!current() || !dialog.open) return done();
         if (telegram && !proof) return;
         timeout = setTimeout(() => done(read ? "统计超时，请稍后重试。" : uncertain),read ? 25000 : 55000);
         task.submitted = true;
-        const run = await api(path,{...options,method:"POST",body:JSON.stringify({action,...(telegram ? {proof} : {totp})})});
+        const run = await api(path,{...options,method:"POST",body:JSON.stringify({...operation,...(telegram ? {proof} : {totp})})});
         if (controller.signal.aborted) return;
         if (typeof run?.run_id !== "string" || !/^[\w-]{1,64}$/.test(run.run_id) || run.action !== action)
           throw Error("invalid_report");
@@ -678,8 +687,8 @@ function confirmPluginRemoval(node, plugin, info) {
   $("plugin-confirm-node").textContent = node.name;
   $("plugin-confirm-policy").textContent = info.authorized ? "此节点仍保留安装权限。" :
     pid === "nodepulse-media" ? "同时移除此插件的管理授权。" : "";
-  if (pid === "nodepulse-load" && node.hello?.capabilities?.includes("plugin_ssh_managed_v1"))
-    $("plugin-confirm-policy").textContent += "SSH 采集器会保留，可在插件商店单独卸载。";
+  if (["nodepulse-load","nodepulse-security"].includes(pid) && node.hello?.capabilities?.includes("plugin_ssh_managed_v1"))
+    $("plugin-confirm-policy").textContent += "共享 SSH 采集器会保留，可在插件商店单独卸载。";
   dialog.returnValue = "cancel";
   dialog.onclose = () => {
     if (dialog.returnValue !== "uninstall" || !state.loggedIn) return;

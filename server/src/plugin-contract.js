@@ -16,9 +16,15 @@ export const isDigest = value => typeof value === "string" && /^[0-9a-f]{64}$/.t
 
 // This is a separate policy over verified releases. Display metadata, a
 // community signature or an Agent announcement cannot opt a release in.
+const summaryReleases = Object.freeze([
+  Object.freeze({id:"nodepulse-load", version:"0.2.0",
+    descriptor_sha256:"2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa"}),
+  Object.freeze({id:"nodepulse-security", version:"0.2.0",
+    descriptor_sha256:"82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e"}),
+]);
 export const sshSummary = Object.freeze({
-  id:"nodepulse-load", version:"0.2.0",
-  descriptor_sha256:"2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa",
+  // Legacy clients omit the plugin id and can only target the diagnostic.
+  ...summaryReleases[0], releases:summaryReleases,
   action:"ssh_summary", capability:"plugin_ssh_summary_v1",
   installAction:"ssh_summary_install", installCapability:"plugin_ssh_install_v1",
   removeAction:"ssh_summary_remove", managedCapability:"plugin_ssh_managed_v1",
@@ -35,9 +41,20 @@ export function summaryActionFromBinding(binding) {
   } catch {}
   return null;
 }
+export function summaryRelease(id) {
+  return sshSummary.releases.find(r => r.id === id) ?? null;
+}
+// Recover the reviewed release from a Hub-generated binding string.
+export function bindingRelease(binding) {
+  try {
+    const parts = JSON.parse(binding);
+    return Array.isArray(parts) ? summaryRelease(parts[5]) : null;
+  } catch { return null; }
+}
 export function allowsSummary(item) {
-  return item?.id === sshSummary.id && item.version === sshSummary.version &&
-    item.descriptor_sha256 === sshSummary.descriptor_sha256;
+  const release = summaryRelease(item?.id);
+  return !!release && item.version === release.version &&
+    item.descriptor_sha256 === release.descriptor_sha256;
 }
 
 // A review covers exactly this execution profile. A signed community
