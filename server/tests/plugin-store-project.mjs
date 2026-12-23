@@ -83,6 +83,7 @@ test("store shows escaped project copy, respects availability, refreshes and ret
         const item = project.entries[0];
         const example = structuredClone(local.plugins.find(p=>p.id===load.id));
         Object.assign(example,{id:item.id,version:item.version,descriptor_sha256:item.community.descriptor_sha256});
+        example.icon_sha256 = item.icon_sha256;
         example.metadata.author = "@octocat";
         local.plugins.push(example);
         local.supported.push(item.id);
@@ -123,13 +124,36 @@ test("store shows escaped project copy, respects availability, refreshes and ret
     await page.getByText(/面板内置目录/).waitFor();
     assert.ok(await cards.count() >= 4);
     assert.equal(refreshes,3);
+    const ipCard = cards.filter({has:page.locator('[data-id="nodepulse-ipquality"]')});
+    assert.equal(await ipCard.locator("h2").innerText(),"IP 质量");
+    assert.equal(await ipCard.locator(".ps-card-body p").count(),0);
+    await ipCard.locator("[data-ps=detail]").click();
+    assert.equal(await page.locator(".ps-copy p").count(),0);
+    await page.click("[data-ps=about]");
+    const details = await page.locator("#ps-dialog").innerText();
+    assert.doesNotMatch(details,/scoreip\.net|分享报告会暴露/);
+    assert.match(details,/出站 HTTPS/);
+    await page.click("[data-ps=close]");
+    await page.click("[data-ps=back]");
     assert.equal(await page.locator(".ps-contribute").getAttribute("href"),
       "https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md");
     const id = "nodepulse-sample", version = "0.1.0", sha = "a".repeat(40);
-    project = {status:"ok",entries:[{...load,id,version,name:"社区测试",min_agent_version:"0.8.1",
+    const digest = "a".repeat(64), image = "/api/plugin-icons/"+digest+".svg";
+    await page.route(origin+image,route=>route.fulfill({
+      contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle r="30" cx="32" cy="32"/></svg>',
+    }));
+    project = {status:"ok",entries:[{...load,id,version,name:"社区测试",min_agent_version:"0.8.1",icon_sha256:digest,
       community:{id,version,author:"octocat",number:7,sha,reviewed_at:"2026-12-22T00:00:00.000Z",descriptor_sha256:"f".repeat(64)}}]};
     await page.click("[data-ps=refresh]");
     await page.getByText("社区认证",{exact:true}).waitFor();
+    assert.equal(await cards.locator(".np-logo img").getAttribute("src"),image);
+    await cards.locator(".np-logo img").evaluate(img=>img.decode());
+    // A new content hash avoids reusing Chrome's already decoded image.
+    project.entries[0].icon_sha256 = "b".repeat(64);
+    await page.route(origin+"/api/plugin-icons/"+"b".repeat(64)+".svg",route=>route.fulfill({status:404}));
+    await page.click("[data-ps=refresh]");
+    await cards.locator(".np-logo svg").waitFor({state:"visible"});
+    assert.equal(await cards.locator(".np-logo img").count(),0);
     await page.click("[data-ps=detail]");
     await page.click("[data-ps=about]");
     const links=await page.locator("#ps-dialog a").evaluateAll(els=>els.map(el=>el.href));

@@ -10,6 +10,8 @@ import snapshotDoc from "../public/plugins/load/0.1.0/plugin.json" with { type:"
 import snapshotReport from "../../docs/plugin-v1.1/template/report.example.json" with { type:"json" };
 import traceSample from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceSample from "../../plugins/backtrace/report.example.json" with { type:"json" };
+import ipSample from "../../plugins/ipquality/report.example.json" with { type:"json" };
+import securitySample from "../../plugins/security/report.example.json" with { type:"json" };
 
 const root = new URL("../public/",import.meta.url);
 const listener = { addEventListener(){} };
@@ -20,7 +22,7 @@ const ui = vm.createContext({
   esc:value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;")
     .replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;"),
 });
-for (const file of ["plugins.js","plugin-report.js","plugin-runner.js","plugin-store.js"]) {
+for (const file of ["plugin-icons.js","plugins.js","plugin-report.js","plugin-runner.js","plugin-store.js"]) {
   vm.runInContext(await readFile(new URL(file,root),"utf8"),ui,{filename:file});
 }
 const plugins = await ui.pluginCatalog();
@@ -271,6 +273,25 @@ test("legacy snapshot respects selected order, per-row metrics, statuses and col
   assert.throws(() => render(snapshot,[rows[0],rows[0]],["15","15"]),/invalid_report/);
 });
 
+test("official artwork is local, community artwork is hash-addressed and missing icons use the category", async () => {
+  const assets = new Set();
+  for (const p of plugins) {
+    const path = "plugins/"+p.id.slice(10)+"/icon.svg";
+    assert.ok(ui.pluginLogo(p).includes('src="/'+path+'"'),p.id);
+    const svg = await readFile(new URL(path,root),"utf8");
+    assert.match(svg,/<svg /);
+    assert.doesNotMatch(svg,/<script|href=|<image|onload=/i);
+    assets.add(svg);
+  }
+  assert.equal(assets.size,plugins.length);
+  const p = {id:"nodepulse-community",category:"network",metadata:{icon:"puzzle"}};
+  assert.match(ui.pluginLogo(p),/#i-globe/);
+  p.icon_sha256 = "../data.svg";
+  assert.doesNotMatch(ui.pluginLogo(p),/<img|data\.svg/);
+  p.icon_sha256 = "a".repeat(64);
+  assert.ok(ui.pluginLogo(p).includes('src="/api/plugin-icons/'+p.icon_sha256+'.svg"'));
+});
+
 test("chart gaps, unavailable values, and literal text never create markup or external images", () => {
   const p = structuredClone(snapshot);
   p.metadata.icon = 'https://invalid.example/logo.svg';
@@ -293,4 +314,75 @@ test("chart gaps, unavailable values, and literal text never create markup or ex
   assert.match(html,/&lt;img/);
   const none = render(p,rows.map(row => ({...row,load:null})));
   assert.doesNotMatch(none,/class="pr-point"|class="pr-column"/);
+});
+
+test("IP quality omits the signed paragraph and retains escaped custom store copy",()=>{
+  const plugin = plugins.find(p=>p.id===ipSample.plugin);
+  assert.equal(ui.pluginDescriptionHtml(plugin),"");
+  assert.equal(ui.pluginDescriptionHtml(plugin,plugin.metadata.description),"");
+  assert.equal(ui.pluginDescriptionHtml(plugin,"<b>简介</b>"),"<p>&lt;b&gt;简介&lt;/b&gt;</p>");
+  assert.equal(ui.pluginDescriptionHtml(load),`<p>${ui.esc(load.metadata.description)}</p>`);
+});
+
+test("IP quality shows one verdict, provider names and the actual trigger, without mutating the report",()=>{
+  const plugin = plugins.find(p=>p.id===ipSample.plugin);
+  const rows = structuredClone(ipSample.results);
+  const html = render(plugin,rows);
+  assert.deepEqual(rows,ipSample.results);
+  assert.equal(html.match(/IP 质量综合评估/g).length,1);
+  assert.match(html,/pr-warning[^>]*>.*?需要关注/s);
+  assert.match(html,/ScoreIP · IPv4.*35 分/s);
+  assert.match(html,/分类不一致/);
+  assert.match(html,/IPv6 分类分歧/);
+  assert.match(html,/FFraud · IPv6/);
+  assert.doesNotMatch(html,/summary ·|>notice<|>ok<|>unavailable<|>排名<|scoreip_v|关注阈值/);
+  assert.equal(html.match(/<tr>/g).length,11); // header + ten source and address rows
+  const summary = rows.find(r=>r.kind==="summary");
+  const v4 = rows.find(r=>r.kind==="scoreip_v4"), v6 = rows.find(r=>r.kind==="scoreip_v6");
+  summary.detail = null;
+  for (const [value,status,text,tone,reason] of [
+    [0,"ok","正常","good","低于 40"],[40,"notice","需要关注","warning","关注阈值"],
+    [69.9,"notice","需要关注","warning","关注阈值"],[70,"risk","高风险","bad","高风险阈值"],
+    [null,"notice","需要关注","warning","未取得 ScoreIP 分数"],
+    [null,"unavailable","暂无数据","neutral","各来源均未返回"],
+  ]) {
+    summary.value = v4.value = value;
+    v6.value = null;
+    summary.status = status;
+    const card = render(plugin,rows).split("</section>")[0];
+    for (const part of [text,"pr-"+tone,reason,value===null?"暂无数据":value+" 分"]) assert.ok(card.includes(part),card);
+    assert.doesNotMatch(card,/分类不一致/);
+  }
+  v6.value = summary.value = 40;
+  summary.status = "notice";
+  summary.detail = 'IPv6 分类分歧 <img src=x onerror="test">';
+  const multiple = render(plugin,rows).split("</section>")[0];
+  assert.match(multiple,/ScoreIP · IPv6/);
+  assert.match(multiple,/关注阈值.*分类不一致/);
+  assert.match(multiple,/&lt;img/);
+  assert.doesNotMatch(multiple,/<img/);
+});
+
+test("composite rank placeholders disappear while real ranks, zero scores and unknown statuses survive",()=>{
+  const security = plugins.find(p=>p.id===securitySample.plugin);
+  const html = render(security,securitySample.results);
+  assert.match(html,/失败登录来源排名 · 1/);
+  assert.doesNotMatch(html,/安全巡检概况 · 0|>notice</);
+  const plugin = structuredClone(security);
+  plugin.id = "nodepulse-example";
+  plugin.report.min_rows = 1;
+  plugin.report.fields.rank.maximum = 0;
+  plugin.report.fields.kind.choices.push("summary");
+  plugin.report.fields.status.choices.push("custom-status");
+  const row = {kind:"summary",rank:0,value:0,label:null,detail:null,status:"custom-status"};
+  const single = render(plugin,[row]);
+  assert.match(single,/综合评估/);
+  assert.match(single,/custom-status/);
+  assert.doesNotMatch(single,/综合评估 · 0|>排名</);
+  assert.match(single,/>0<\/td>/);
+  assert.throws(()=>render(plugin,[row,row]),/invalid_report/);
+  plugin.report.fields.rank.maximum = 10;
+  assert.match(render(plugin,[row]),/综合评估 · 0/);
+  plugin.report.row_key = ["rank"];
+  assert.match(render(plugin,[row]),/<strong>0<\/strong>/);
 });

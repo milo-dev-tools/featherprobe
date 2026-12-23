@@ -1,6 +1,6 @@
 // The console curates listings. Only local trust roots and release signatures
 // determine manifests. Adapter selection and install policy stay in PluginStore.
-import { displayFields, LEGACY_REPO, MEDIA, releasePage, sha256, verifiedRelease } from "./plugin-release.js";
+import { displayFields, ICON_LIMIT, LEGACY_REPO, MEDIA, pluginIconResponse, releasePage, sha256, verifiedRelease } from "./plugin-release.js";
 import { genericManifest, isDigest } from "./plugin-contract.js";
 import { readJson } from "./project-contract.js";
 
@@ -13,10 +13,11 @@ const MAX_BYTES = 1024 * 1024;
 const proofs = new WeakMap();
 export const descriptorProof = manifest => proofs.get(manifest);
 
-function genericEntry({descriptor_json,descriptor_signature,descriptor_sha256,community,community_json,community_signature}) {
+function genericEntry({descriptor_json,descriptor_signature,descriptor_sha256,community,community_json,community_signature,icon_sha256,icon_signature}) {
   const manifest = genericManifest({...JSON.parse(descriptor_json),descriptor_sha256});
   proofs.set(manifest,{descriptor_json,descriptor_signature,
-    ...(community && {community_json,community_signature,author_id:community.author_id})});
+    ...(community && {community_json,community_signature,author_id:community.author_id}),
+    ...(icon_sha256 && {icon_sha256,icon_signature})});
   return manifest;
 }
 
@@ -43,6 +44,7 @@ async function verifyEntry(entry) {
   const manifest = media ? release.manifest : genericEntry(release);
   const display = {...displayFields(entry,release),release_url:release.release_url};
   if (release.community) display.community = release.community;
+  if (release.icon_sha256) display.icon_sha256 = release.icon_sha256;
   return {manifest,display};
 }
 
@@ -86,6 +88,33 @@ export class ProjectCatalog {
   constructor(origin, accept) {
     this.#origin = origin;
     this.accept = accept;
+  }
+
+  async icon(digest, store) {
+    const missing = () => new Response(null,{status:404,headers:{"cache-control":"no-store"}});
+    if (!this.#origin || !isDigest(digest)) return missing();
+    // Only a verified community release can authorize a content hash. No
+    // browser cookies, report tokens or node details are sent to the console.
+    await store.ready();
+    const known = [...store.registry.values(),...store.previous.values(),...(this.previous?.items ?? []).map(i=>i.manifest)];
+    if (!known.some(m => descriptorProof(m)?.icon_sha256 === digest)) return missing();
+    try {
+      const res = await fetch(this.#origin+"/api/plugin-icons/"+digest+".svg",{
+        redirect:"manual",signal:AbortSignal.timeout(4000),
+      });
+      if (res.status !== 200 || !res.body || res.redirected || Number(res.headers.get("content-length")) > ICON_LIMIT ||
+          res.headers.get("content-type")?.split(";")[0] !== "image/svg+xml") {
+        await res.body?.cancel();
+        return missing();
+      }
+      const decoder = new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
+      let svg = "", bytes = 0;
+      for await (const chunk of res.body) {
+        if ((bytes += chunk.byteLength) > ICON_LIMIT) return missing();
+        svg += decoder.decode(chunk,{stream:true});
+      }
+      return await pluginIconResponse(svg+decoder.decode(),digest);
+    } catch { return missing(); }
   }
 
   async read(refresh = false) {

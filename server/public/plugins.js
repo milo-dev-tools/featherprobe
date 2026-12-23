@@ -48,17 +48,19 @@ function pluginName(p) {
   return p.id.replace(/^nodepulse-/, "").split("-").map(s =>
     s.length <= 2 ? s.toUpperCase() : s[0].toUpperCase() + s.slice(1)).join(" ");
 }
-const genericIcons = new Set(["activity","network","globe","cpu","hard-drive","server","gauge","puzzle"]);
+function pluginDescriptionHtml(p, text = p.metadata?.description || p.name) {
+  // Keep the signed disclosure in the manifest and allow custom store copy.
+  if (p.id === "nodepulse-ipquality" && text === p.metadata?.description) return "";
+  return text ? `<p>${esc(text)}</p>` : "";
+}
 function pluginIcon(name, size = 18) {
   return `<svg aria-hidden="true" class="np-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><use href="/vendor/panel-icons.svg#i-${esc(name)}"/></svg>`;
 }
-function pluginLogo(p, size = 40, icon) {
-  if (!genericIcons.has(icon) && p.id === "nodepulse-media") return `<img alt="" class="np-logo" src="/plugins/media/icon.svg" width="${size}" height="${size}">`;
-  const symbol = genericIcons.has(icon) ? icon
-    : p.standard_version === "1.1" ? (genericIcons.has(p.metadata?.icon) ? p.metadata.icon : "puzzle")
-    : p.id === "nodepulse-network" ? "network"
-    : {network:"globe", system:"hard-drive", benchmark:"gauge"}[p.category] || "puzzle";
-  return `<span class="np-logo np-${symbol}" style="width:${size}px;height:${size}px">${pluginIcon(symbol,Math.round(size*.56))}</span>`;
+function pluginLogo(p, size = 40) {
+  const listing = pluginListings?.get(p.id);
+  if (listing && listing.version === p.version)
+    return pluginArtwork.render({...p,category:listing.category ?? p.category},size,listing.icon);
+  return pluginArtwork.render(p,size);
 }
 const pluginPermissions = {
   "network.https":"出站 HTTPS", "network.icmp":"IPv4 ICMP 探测", "network.bulk":"网络测速", "system.read":"系统只读",
@@ -489,8 +491,12 @@ async function changePlugin(id, pluginId, action) {
   if (speedTest && (download || action === "enable") &&
       !window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n权限　${pluginPermissionText(manifest)}\n\n网络测速（network.bulk）默认关闭。仅在勾选并单次确认后消耗流量，speed.cloudflare.com 可见节点出口 IP。安装或更新不会自动执行测评。`)) return;
   if (manifest.standard_version === "1.1" && manifest.permissions.some(p => ["network.https","network.icmp"].includes(p)) &&
-      (action === "enable" || (action === "update" && info.entry.enabled)) &&
-      !window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n${manifest.metadata.description}\n\n权限　${pluginPermissionText(manifest)}\n运行时会从此节点向外部服务发起请求。`)) return;
+      (action === "enable" || (action === "update" && info.entry.enabled))) {
+    const ipQuality = manifest.id === "nodepulse-ipquality";
+    const description = ipQuality ? "" : manifest.metadata.description + "\n\n";
+    const notice = ipQuality ? "检测时会向第三方服务发送本机公网 IP。" : "运行时会从此节点向外部服务发起请求。";
+    if (!window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n${description}权限　${pluginPermissionText(manifest)}\n${notice}`)) return;
+  }
   const path = `/api/servers/${encodeURIComponent(id)}/plugins/${encodeURIComponent(pluginId)}/manage`;
   const notify = () => { syncPluginViews(); nodePlugins.onChange(id); };
   const task = { action, pending:true };

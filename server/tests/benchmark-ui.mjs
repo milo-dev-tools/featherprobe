@@ -62,7 +62,7 @@ test("only the reviewed high-cost release can be installed on benchmark-capable 
 
 test("private and shared measurements retain partial scores, units, empty values and note redaction",async () => {
   const ui = vm.createContext({esc:s=>String(s).replaceAll("<","&lt;"),pluginIcon:()=>""});
-  for (const file of ["plugin-report.js","share.js"])
+  for (const file of ["plugin-icons.js","plugin-report.js","share.js"])
     vm.runInContext(await readFile(new URL("../public/"+file,import.meta.url),"utf8"),ui);
   const report = structuredClone(sample);
   Object.assign(report.results.find(r=>r.kind==="cpu_score"),{value:null,status:"unavailable",note:"not_selected"});
@@ -98,7 +98,7 @@ test("private and shared measurements retain partial scores, units, empty values
 
 test("network-only, failures and legacy views use only selected or published measurements",async () => {
   const ui = vm.createContext({esc:String,pluginIcon:()=>""});
-  for (const file of ["plugin-report.js","share.js"])
+  for (const file of ["plugin-icons.js","plugin-report.js","share.js"])
     vm.runInContext(await readFile(new URL("../public/"+file,import.meta.url),"utf8"),ui);
   const report = structuredClone(sample);
   const snapshot = (manifest,report) => ui.renderSnapshot({

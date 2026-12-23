@@ -161,13 +161,16 @@ function plot(view,rows,fields,hideKeys,caption) {
 // v1.1 is driven by the snapshot's reviewed display schema. A hidden key
 // can collide with other hidden keys, so preserve rows by position.
 function genericView({plugin,results:rows,hidden_fields:hidden}) {
-  const {views,report:{fields,row_key:keys}} = plugin;
+  const {views,report:{fields}} = plugin;
   const benchmark = benchmarkDisplay(plugin,rows,hidden);
+  const quality = ipQualityDisplay(plugin,rows,hidden);
+  const keys = reportKeys(plugin,rows);
+  const placeholder = plugin.report.row_key.length !== keys.length;
   const unit = k=>pluginUnits[fields[k].unit] || "";
-  const fieldName = k=>fields[k].label+(unit(k)?" ("+unit(k)+")":"");
+  const fieldName = k=>quality && k==="label" ? "IP / 分类" : fields[k].label+(unit(k)?" ("+unit(k)+")":"");
   const metrics = views.filter(v=>v.type==="metric").map(v=>v.field);
   const status = views.filter(v=>v.type==="status");
-  const measure = (row,k)=>[fmt(row[k]),row[k]==null?"":unit(k)].filter(Boolean).join(" ");
+  const measure = (row,k)=>[reportCellLabel(plugin,row,k) ?? fmt(row[k]),row[k]==null?"":unit(k)].filter(Boolean).join(" ");
   const rowName = (r,i)=>keys.some(k=>hidden.includes(k)) ? "#"+(i+1) : keys.map(k=>measure(r,k)).join(" · ");
   const charts = views.filter(v=>v.type==="chart").map(v=>plot(v,rows,fields,hidden.includes(v.x))).join("");
   function cell(row,key) {
@@ -179,33 +182,44 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
       if (v === "partial") return badge("部分完成","gold");
     }
     const state = status.find(s=>s.field===key);
-    const text = key==="status" && fields[key].type==="enum" ? label(pluginStatusLabels,v) : benchmark?.text(row,key) ?? fmt(v);
+    const text = benchmark?.text(row,key) ?? reportCellLabel(plugin,row,key) ?? fmt(v);
     if (plugin.id==="nodepulse-trace" && key==="status" && !state) {
       if (v==="reached") return badge(text,"green");
       if (v!=="hop") return badge(text,v==="timeout"?"gold":"slate");
     }
     if (state) {
-      const tone = state.positive.includes(v) ? "green" : state.negative.includes(v) ? "red" : "slate";
-      return badge(v==="ok" && tone==="green" ? "正常" : text,tone);
+      const result = reportStatus(v,state);
+      return badge(result.text,{success:"green",warning:"gold",danger:"red",neutral:"slate"}[result.tone]);
     }
     return escapeText(text);
   }
   function table(columns) {
     // Keep a useful marker if every column was hidden. Otherwise the
     // footer already lists hidden fields, once for the whole snapshot.
-    const visible = columns.filter(k=>!hidden.includes(k) && !(benchmark && k==="rank"));
+    if (placeholder || benchmark) columns = columns.filter(k=>k!=="rank");
+    if (!columns.length) return "";
+    const visible = columns.filter(k=>!hidden.includes(k));
     if (visible.length) columns = visible;
     const col = k=>escapeText(fieldName(k));
     return `<div class="scroll" tabindex="0" role="region" aria-label="数据明细">
       <table><thead><tr>${columns.map(k=>`<th scope="col">${col(k)}</th>`).join("")}</tr></thead>
-      <tbody>${(benchmark?.details || rows).map(row=>`<tr>${columns.map(k=>
+      <tbody>${(benchmark?.details || quality?.details || rows).map(row=>`<tr>${columns.map(k=>
         `<td data-label="${col(k)}"><span>${cell(row,k)}</span></td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
   }
   const tables = views.filter(v=>v.type==="table");
   const extra = [...new Set([...keys,...metrics,...status.map(v=>v.field)])].filter(k=>!tables.some(t=>t.columns.includes(k)));
   const data = tables.map(t=>table(t.columns)).join("")+(extra.length ? table([...new Set([...keys,...extra])]) : "");
   let stats;
-  if (benchmark) {
+  if (quality) {
+    stats = ["v4","v6"].map(family=>{
+      const row = rows.find(r=>r.kind==="scoreip_"+family);
+      return stat(reportKind(plugin,row.kind),fmt(row.value),row.value==null?"":"分","gauge",family==="v4"?"purple":"blue");
+    }).join("");
+    const source = quality.score == null ? "" : "综合评估采用 "+quality.family+" 的 ScoreIP 分数（"+quality.score+" 分）。";
+    const detail = quality.detail ? `<p>${escapeText(quality.detail)}</p>` : "";
+    const intro = `<div class="quality-summary"><p>${escapeText(source+quality.reason)}</p>${detail}</div>`;
+    return {stats,body:section(reportKind(plugin,"summary"),intro+data,cell(quality.summary,"status"))};
+  } else if (benchmark) {
     stats = benchmark.cards.map(({name,value,unit,icon},i)=>stat(name,value,unit,icon,["purple","blue","green","gold"][i])).join("");
     const traces = benchmark.samples.map(({data,caption})=>plot({x:"rank",y:"value",style:"line"},data,fields,false,caption)).join("");
     const chart = traces ? `<div class="benchmark-traces">${traces}</div>` : "";
@@ -223,7 +237,7 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
   } else {
     stats = stat("结果记录",rows.length,"条","boxes") + stat("数据字段",Object.keys(fields).length,"项","sliders-horizontal","blue");
     for (const s of status.slice(0,2)) {
-      stats += stat(fields[s.field].label+" · "+s.positive.join(" / "),rows.filter(r=>s.positive.includes(r[s.field])).length,
+      stats += stat(fields[s.field].label+" · "+s.positive.map(v=>reportStatus(v,s).text).join(" / "),rows.filter(r=>s.positive.includes(r[s.field])).length,
         "/ "+rows.length,"circle-check","green");
     }
   }
@@ -262,7 +276,7 @@ function renderSnapshot(snapshot) {
   return `<div class="cover">
       <div class="hero">
         <div class="kicker">${icon("shield-check")} 只读快照 <span></span> v${escapeText(plugin.version)}</div>
-        <h1>${escapeText(plugin.name)}</h1>
+        <h1>${pluginArtwork.render(plugin,46)}<span>${escapeText(plugin.name)}</span></h1>
         <div class="meta"><span>${icon("clock-3")}${stamp(finished_at)}</span><span>${icon("activity")}耗时 ${runtime}</span></div>
       </div>
       ${view.stats ? `<div class="stats">${view.stats}</div>` : ""}

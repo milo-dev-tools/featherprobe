@@ -27,6 +27,9 @@ const reportSharing = (() => {
     const fields = plugin.report?.fields || {};
     const labels = keys => keys.map(key => fields[key].label).join("、");
     const text = policy.text_fields;
+    const textNotice = plugin.id === "nodepulse-ipquality"
+      ? "公网 IP 默认隐藏。勾选后，持有链接的人可以看到该地址。"
+      : "默认隐藏。勾选前请确认内容可以对外展示。";
     const scope = policy.system_only
       ? "仅分享本次系统指标和诊断建议。进程排行、进程名和 PID 不会公开。"
       : "持链接者可查看本次报告。";
@@ -36,7 +39,7 @@ const reportSharing = (() => {
           `<label><input type="radio" name="hours" value="${value}"${value === 24 ? " checked" : ""}><span>${name}</span></label>`).join("")}
       </fieldset>
       ${text.length ? `<label class="rs-check"><input type="checkbox" id="rs-text">
-        <span>同时公开${esc(labels(text))}<small>默认隐藏。勾选前请确认内容可以对外展示。</small></span></label>` : ""}
+        <span>同时公开${esc(labels(text))}<small>${textNotice}</small></span></label>` : ""}
       ${policy.needs_review ? `<div class="rs-review">
         <p>即将公开的字段</p><div id="rs-fields"></div>
         <label class="rs-check"><input type="checkbox" id="rs-review" required>

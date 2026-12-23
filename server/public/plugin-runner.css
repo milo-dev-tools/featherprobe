@@ -206,7 +206,7 @@
 .pr-meta span+span{padding-left:10px;border-left:1px solid var(--line)}
 .pr-totals{margin:20px 0 19px}
 .pr-reachable,.pr-tag.pr-good{--pr-tone:var(--pill-success-fg);--pr-wash:var(--pill-success-bg)}
-.pr-restricted{--pr-tone:var(--pill-warning-fg);--pr-wash:var(--pill-warning-bg)}
+.pr-restricted,.pr-tag.pr-warning{--pr-tone:var(--pill-warning-fg);--pr-wash:var(--pill-warning-bg)}
 .pr-unknown,.pr-tag.pr-neutral{--pr-tone:var(--pill-neutral-fg);--pr-wash:var(--pill-neutral-bg)}
 .pr-network_error,.pr-tag.pr-bad{--pr-tone:var(--pill-danger-fg);--pr-wash:var(--pill-danger-bg)}
 .pr-bar{height:7px;display:flex;gap:3px;border-radius:7px;overflow:hidden}
@@ -244,7 +244,24 @@
 .pr-raw summary{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--sub);min-height:42px}
 
 /* Signed v1.1 views. Allow large result sets to scroll inside the report. */
+.pr-quality{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  margin:18px 0;padding:18px 20px;border:1px solid var(--edge);border-radius:14px;
+  background:var(--light);overflow-wrap:anywhere;
+}
+.pr-quality header{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;font-size:16px}
+#plugin-runner-panel .pr-quality p{margin-top:9px;color:var(--sub);font-size:14px;line-height:1.6}
+.pr-quality small{display:block;color:var(--dim);font-size:13px}
+.pr-quality p+small{margin-top:4px}
+.pr-quality-score{flex:none;padding-left:22px;border-left:1px solid var(--line);text-align:right}
+.pr-quality-score b{font-size:24px;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+@container plugin-runner (max-width:540px){
+  .pr-quality{display:block;padding:14px}
+  .pr-quality-score{display:flex;align-items:center;justify-content:space-between;margin-top:12px;padding:10px 0 0;border:none;border-top:1px solid var(--line)}
+  .pr-quality-score b{font-size:19px}
+}
 .pr-highlights,.pr-scroll{overflow:auto;max-height:360px;max-width:100%}
+.pr-quality + .pr-scroll{max-height:none}
 .pr-highlights{
   display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,135px),1fr));
   gap:12px;margin:20px 0;font-size:12px;
@@ -363,7 +380,7 @@
   #plugin-runner-panel .pr-generic #pr-server,#plugin-runner-panel #pr-server.pr-identified{grid-area:2/1/3/-1;max-width:100%;width:100%}
   .pr-name>div{gap:6px}
   #plugin-runner-panel .pr-name p,#pr-version,.pr-result small{display:none}
-  #plugin-runner-panel .pr-avatar :is(img,.np-logo){width:40px!important;height:40px!important}
+  #plugin-runner-panel .pr-avatar .np-logo>:is(img,svg){width:40px!important;height:40px!important}
   #plugin-runner-panel .pr-name h2{font-size:20px}
   #plugin-runner-panel #pr-state{font-size:11px;padding:3px 6px}
   #plugin-runner-panel #pr-server{padding-inline:6px;font-size:12px;max-width:39%}

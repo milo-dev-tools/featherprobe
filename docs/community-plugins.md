@@ -14,7 +14,8 @@
 
 1. 从[社区仓库](https://github.com/milo-dev-tools/featherprobe-plugins)的 `main` 创建分支，按[投稿指南](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)使用 `tools/new.py` 生成 Rust 项目。
 2. 按[插件标准](plugin-standard.md)编写源码和测试，提交锁文件、清单草稿、脱敏的示例报告与使用说明。PR 中说明权限、外部访问、资源上限、依赖许可和报告中可公开的字段。请勿提交二进制、真实日志或凭据。
-3. 每个 PR 只提交一个插件，目标分支选 `main`。检查 `Validate plugin` 的运行结果，并关注 PR 中的修改意见。
+3. 可选提交 `plugins/<slug>/icon.svg`，在 PR 中说明图案来源与分发许可。参考[社区图标示例](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/template/icon.svg)和[独立图标要求](plugin-standard.md#独立图标)。无图标时面板使用备用图标。
+4. 每个 PR 只提交一个插件，目标分支选 `main`。检查 `Validate plugin` 的运行结果，并关注 PR 中的修改意见。
 
 ## 查询审核进度
 
@@ -30,4 +31,4 @@ curl -i -sS https://console.featherprobe.com/api/submissions/123
 
 自动检查、人工审核、发布和上架分开进行。PR 合并或审核通过后，仍需等对应版本进入[公开目录](https://console.featherprobe.com/api/plugins)。作者可在已[接入官方服务](project-console.md)的面板中刷新商店，核对插件详情中的作者、源码提交、PR、版本与权限，按[商店使用说明](plugin-store.md)在自己的测试节点验证。
 
-更新插件时递增版本，并重新提交源码 PR。已发布版本不可就地替换。下架不会自动删除节点上的插件，用户可在服务器页面停用或卸载。
+更新插件时递增版本，并重新提交源码 PR。已发布版本及其图标不可就地替换。下架不会自动删除节点上的插件，用户可在服务器页面停用或卸载。

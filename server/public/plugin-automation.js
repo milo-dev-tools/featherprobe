@@ -50,6 +50,7 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
   }
 
   function optionName(key,value) {
+    if (key === "kind") return reportKind(plugin,value);
     if (key === "service" || key === "services") return lookup(mediaLabels.names,value);
     if ((key === "targets" || key === "target") && plugin.id === "nodepulse-backtrace")
       return Object.hasOwn(returnDestinations,value) ? returnDestinations[value][0] : value;

@@ -22,6 +22,11 @@ KEYS.generic = Buffer.from(publicKey.export({format:"jwk"}).x,"base64url").toStr
 const digest = s => createHash("sha256").update(s).digest("hex");
 const signature = s => sign(null,Buffer.from(s),privateKey).toString("hex");
 const slug = "window-sample", id = "nodepulse-"+slug;
+const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#abc"/></svg>';
+function withIcon(entry) {
+  return {...entry,icon_sha256:digest(icon),
+    icon_signature:signature(`featherprobe-plugin-icon-v1\n${digest(entry.community_json)}\n${digest(icon)}\n`)};
+}
 async function release(version,edit = () => {},author_id = 123) {
   const doc = structuredClone(template);
   doc.metadata.author = "@alice";
@@ -127,10 +132,27 @@ test("enrollment is atomic and only signed descriptors and community provenance 
   await assert.rejects(release("0.1.1",d=>d.views[0].html="html"));
 });
 
+test("the optional signed icon is tied to one review and survives restoration without modifying the Agent manifest",async t=>{
+  const {hub,restart,refresh,listing} = fixture(t);
+  await restart();
+  const first = withIcon(await release("0.1.0"));
+  const second = await release("0.2.0");
+  for (const bad of [{...first,icon_sha256:"0".repeat(64)},{...first,icon_signature:undefined},
+      {...second,icon_sha256:first.icon_sha256,icon_signature:first.icon_signature}])
+    assert.equal((await refresh([bad])).project.status,"failed");
+  const data = await refresh([first]);
+  assert.equal(data.project.entries[0].icon_sha256,digest(icon));
+  assert.equal(data.plugins.find(p=>p.id===id).icon_sha256,digest(icon));
+  assert(!JSON.stringify(data).includes(first.icon_signature));
+  assert.equal(hub.plugins.registry.get(id).icon_sha256,undefined);
+  await restart();
+  assert.equal((await listing()).plugins.find(p=>p.id===id).icon_sha256,digest(icon));
+});
+
 test("signed community plugins install and run across hibernation, upgrades, outages and withdrawal",async t=>{
   const {hub,att,frames,restart,refresh,listing,manage,ack,db} = fixture(t);
   await restart();
-  const first = await release("0.1.0");
+  const first = withIcon(await release("0.1.0"));
   const next = await release("0.2.0");
   await refresh([first]);
   for (const agent of ["0.7.0","0.8.0"]) {
@@ -147,6 +169,7 @@ test("signed community plugins install and run across hibernation, upgrades, out
   assert.deepEqual(install.release,JSON.parse(first.descriptor_json).manifest.artifacts["linux-aarch64"]);
   assert.equal(install.descriptor_sha256,first.descriptor_sha256);
   assert.equal(install.url,undefined);
+  assert(!JSON.stringify(install).includes(first.icon_sha256));
   await restart();
   ack(install,false);
   assert.equal((await manage("enable")).status,202);
@@ -165,6 +188,9 @@ test("signed community plugins install and run across hibernation, upgrades, out
   const body = {run_id:run.run_id,hours:1,include_text:false};
   assert.equal((await (await share(body)).json()).error,"review_required");
   assert.equal((await share({...body,reviewed_fields:["window_min","load","status"]})).status,201);
+  const saved = JSON.parse(db.prepare("SELECT snapshot FROM report_shares").get().snapshot);
+  assert.equal(saved.plugin.icon_sha256,first.icon_sha256);
+  assert.equal(saved.plugin.metadata,undefined);
   for (const replay of [first,await release("0.2.0",d=>d.manifest.name="replacement"),
       await release("0.3.0",d=>d.manifest.permissions.push("network.https")),
       await release("0.3.0",d=>d.manifest.limits.timeout_sec++),
@@ -199,9 +225,17 @@ test("signed community plugins install and run across hibernation, upgrades, out
 
 test("workerd discovers a newly signed plugin for a connected Agent and keeps local management after withdrawal",async t=>{
   const password = crypto.randomUUID();
-  const entry = await release("0.1.0");
+  const entry = withIcon(await release("0.1.0"));
   let feed = await snapshot([]);
+  const image = "/api/plugin-icons/"+entry.icon_sha256+".svg";
+  let artwork = icon, hits = 0;
   const consoleServer = createServer((req,res)=>{
+    if (req.url===image) {
+      hits++;
+      assert(!req.headers.cookie && !req.headers.authorization && !req.headers.referer);
+      res.writeHead(200,{"content-type":"image/svg+xml"});
+      return res.end(artwork);
+    }
     assert.equal(req.url,"/api/plugins");
     res.writeHead(200,{"content-type":"application/json",etag:'"'+feed.revision+'"'});
     res.end(JSON.stringify(feed));
@@ -253,6 +287,8 @@ test("workerd discovers a newly signed plugin for a connected Agent and keeps lo
   await waitFor(async()=>!!(await api("servers")).servers[0].hello?.plugins_reported_at);
   assert.deepEqual((await api("servers")).servers[0].hello.plugins,[installed]);
   assert(!(await api("plugins")).supported.includes(id));
+  assert.equal((await fetch(worker.base+image)).status,404);
+  assert.equal(hits,0);
   await api(path+"/plugin-runs",{plugin:id},400);
   assert.equal(jobs.length,0);
 
@@ -261,6 +297,14 @@ test("workerd discovers a newly signed plugin for a connected Agent and keeps lo
   assert.equal(active.project.status,"ok");
   assert(active.supported.includes(id));
   assert.equal(active.project.entries[0].community.author,"alice");
+  const asset = await fetch(worker.base+image,{headers:{cookie,authorization:"Bearer placeholder",referer:worker.base+"/share"}});
+  assert.equal(await asset.text(),icon);
+  assert.match(asset.headers.get("content-security-policy"),/sandbox/);
+  assert.equal(hits,1);
+  artwork = icon.replace("#abc","#cde");
+  assert.equal((await fetch(worker.base+image)).status,404);
+  artwork = "x".repeat(16385);
+  assert.equal((await fetch(worker.base+image)).status,404);
   const run = await api(path+"/plugin-runs",{plugin:id},202);
   await waitFor(()=>jobs.length);
   const frame = jobs.shift();

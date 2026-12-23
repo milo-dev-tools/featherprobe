@@ -1,7 +1,6 @@
-// One bootstrap snapshot of the four already reviewed releases. Subsequent
-// releases come from GitHub, never from an editor-supplied URL or public key.
+// Public trust anchors and release verification shared by the panel and catalog consumers.
 import baseline from "./plugin-baseline.json" with {type:"json"};
-import {benchmark, genericManifest, sameStructure, strictTokens} from "./plugin-contract.js";
+import {benchmark, genericManifest, isDigest, sameStructure, strictTokens} from "./plugin-contract.js";
 import {version, compareVersions} from "./project-contract.js";
 
 export const REPO = "milo-dev-tools/featherprobe";
@@ -12,6 +11,7 @@ export const MEDIA = "nodepulse-media";
 const official = new Set([MEDIA,"nodepulse-load","nodepulse-trace","nodepulse-backtrace","nodepulse-docker","nodepulse-security","nodepulse-ipquality",benchmark.id]);
 export const officialPlugin = id => official.has(id);
 export const COMMUNITY = "milo-dev-tools/featherprobe-plugins";
+export const ICON_LIMIT = 16 * 1024;
 export const PLATFORMS = ["linux-x86_64","linux-aarch64"];
 export const KEYS = {
   generic:"dc0357c784d2df718fc167317965d78d78bece78577b0ec6a4bdeaff2186092d",
@@ -34,6 +34,19 @@ export async function sha256(raw) {
   return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2,"0")).join("");
 }
 
+// The offline publisher validates the SVG subset. Both Workers additionally
+// verify the bytes before serving them as an isolated image, never inline HTML.
+export async function pluginIconResponse(svg, digest, preview = false) {
+  if (!isDigest(digest) || typeof svg !== "string" || !svg || encoder.encode(svg).length > ICON_LIMIT ||
+      await sha256(svg) !== digest) return new Response(null,{status:404,headers:{"cache-control":"no-store"}});
+  return new Response(svg,{headers:{
+    "content-type":"image/svg+xml; charset=utf-8",
+    "content-security-policy":"default-src 'none'; sandbox; frame-ancestors 'none'; base-uri 'none'",
+    "cross-origin-resource-policy":"same-origin","x-content-type-options":"nosniff",
+    "cache-control":preview ? "private, no-store" : "public, max-age=3600, immutable",
+  }});
+}
+
 async function verify(type, message, signature) {
   if (typeof signature !== "string" || !/^[0-9a-f]{128}$/.test(signature)) throw Error("签名格式无效");
   if (!keyCache.has(type)) keyCache.set(type,crypto.subtle.importKey(
@@ -46,8 +59,9 @@ async function verify(type, message, signature) {
 // descriptor. Never grant a community badge based on a free-form author string.
 async function provenance(source, plugin, author) {
   const {community_json:raw,community_signature:signature} = source;
+  const hasIcon = source.icon_sha256 !== undefined || source.icon_signature !== undefined;
   if (officialPlugin(plugin.id)) {
-    if (raw != null || signature != null) throw Error("官方插件不能使用社区凭证");
+    if (raw != null || signature != null || hasIcon) throw Error("官方插件不能使用社区凭证");
     return;
   }
   if (typeof raw !== "string" || encoder.encode(raw).length > 2048) throw Error("缺少社区审核凭证");
@@ -64,6 +78,12 @@ async function provenance(source, plugin, author) {
       proof.descriptor_sha256 !== plugin.descriptor_sha256 || typeof proof.reviewed_at !== "string" ||
       new Date(proof.reviewed_at).toISOString() !== proof.reviewed_at) throw Error("社区审核凭证不匹配");
   Object.assign(plugin,{community_json:raw,community_signature:signature,community:proof});
+  if (hasIcon) {
+    const {icon_sha256,icon_signature} = source;
+    if (!isDigest(icon_sha256)) throw Error("插件图标摘要无效");
+    await verify("generic",`featherprobe-plugin-icon-v1\n${await sha256(raw)}\n${icon_sha256}\n`,icon_signature);
+    Object.assign(plugin,{icon_sha256,icon_signature});
+  }
 }
 
 function defaultsValid(parameters) {

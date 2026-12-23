@@ -232,7 +232,7 @@ const pluginStore = (() => {
       if (!available(p)) {
         return `<article class="ps-card ps-box">${banner}
           <div class="ps-card-body">
-            ${title(p)}<p>${esc(intro(p))}</p>
+            ${title(p)}${pluginDescriptionHtml(p,intro(p))}
             <div class="ps-meta">${pluginAccess(p).advanced && displayVersion(p) === p.version ? pluginAccessBadges(p) : ""}
               ${minimum(p)}<span>当前面板暂不支持此版本，请升级面板。</span></div>
             <footer><span class="ps-badge" data-pill="neutral">待面板支持</span>
@@ -257,7 +257,7 @@ const pluginStore = (() => {
         return `<article class="ps-box ps-card">
           <div class="ps-hero">
             ${illustration(p)}
-            <div class="ps-copy">${title(p)}<p>${esc(intro(p))}</p>${meta}
+            <div class="ps-copy">${title(p)}${pluginDescriptionHtml(p,intro(p))}${meta}
               <div class="ps-cta">${details}${count}</div>
             </div>
           </div>
@@ -273,7 +273,7 @@ const pluginStore = (() => {
         ${banner}
         <div class="ps-card-body">
           ${title(p)}
-          <p>${esc(intro(p))}</p>
+          ${pluginDescriptionHtml(p,intro(p))}
           ${meta}
           <footer>${count}${details}</footer>
         </div>
@@ -297,7 +297,7 @@ const pluginStore = (() => {
         ${illustration(product)}
         <div class="ps-copy">
           ${title(product)}
-          <p>${esc(intro(product))}</p>
+          ${pluginDescriptionHtml(product,intro(product))}
           <div class="ps-meta">
             <span class="ps-access">${pluginAccessBadges(product)}</span>
             <span>${icon("shield-check")}${signed(product) ? "发布签名" : "SHA-256"}</span>
@@ -682,7 +682,7 @@ const pluginStore = (() => {
       <dt>审核源码</dt><dd>${link(pluginCommunityURL+"/tree/"+proof.sha+"/plugins/"+p.id.slice(10),proof.sha.slice(0,10))}</dd>
       <dt>更新记录</dt><dd>${link(pluginCommunityURL+"/commits/main/plugins/"+p.id.slice(10),"查看提交历史")}</dd>` : "";
     const row = (k,v) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
-    dialog(displayName(p)+" · v"+p.version,`<p>${esc(p.metadata?.description || p.name)}</p><dl>
+    dialog(displayName(p)+" · v"+p.version,`${pluginDescriptionHtml(p)}<dl>
       ${displayName(p) !== pluginName(p) ? row("原始名称",pluginName(p)) : ""}
       ${p.metadata ? (author || row("作者",pluginAuthor(p))) + row("接入标准","v"+p.standard_version) : ""}
       ${pluginMinimum(p) ? row("最低 Agent 版本","v"+pluginMinimum(p)) : ""}
@@ -780,46 +780,11 @@ const pluginStore = (() => {
   }
 
   function illustration(p) {
-    const symbol = listing(p)?.icon;
-    if (symbol !== "media" && (p.id !== "nodepulse-media" || genericIcons.has(symbol))) {
-      return `<div class="ps-orbit" aria-hidden="true"><i></i>${pluginLogo(p,72,symbol)}</div>`;
-    }
-    return `<div class="ps-art" aria-hidden="true">
-    <svg viewBox="0 0 520 210" xmlns="http://www.w3.org/2000/svg">
-    <defs>
-     <linearGradient id="ps-edg" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#6155d8"/><stop offset=".18" stop-color="#9982ff"/><stop offset=".5" stop-color="#9084ff"/><stop offset=".55" stop-color="#6552ed"/><stop offset=".93" stop-color="#4840e4"/><stop offset="1" stop-color="#857cff"/></linearGradient>
-     <linearGradient id="ps-glass" x1=".3" y1="0" x2=".9" y2="1"><stop stop-color="#e1e6ff"/><stop offset=".53" stop-color="#c3bfff"/><stop offset=".8" stop-color="#f7f5ff"/><stop offset="1" stop-color="#b7b8fd"/></linearGradient>
-     <linearGradient id="ps-face" x1="0" y1="0" x2=".88" y2=".7"><stop stop-color="#b9b3ff"/><stop offset=".4" stop-color="#8e83ff"/><stop offset=".84" stop-color="#6457f1"/><stop offset="1" stop-color="#5249e0"/></linearGradient>
-     <linearGradient id="ps-spec" x1="0" y1="0" x2=".82" y2="1"><stop stop-color="white"/><stop offset=".5" stop-color="#ceceff"/><stop offset=".8" stop-color="#8472ef"/><stop offset="1" stop-color="white"/></linearGradient>
-     <linearGradient id="ps-w" x1="0" y1=".4" x2="1" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#e7eaff"/></linearGradient>
-     <filter id="ps-blur1" x="-60%" y="-80%" width="220%" height="300%"><feGaussianBlur stdDeviation="12"/></filter>
-     <filter id="ps-blur2" x="-60%" y="-80%" width="220%" height="300%"><feGaussianBlur stdDeviation="4"/></filter>
-     <path id="ps-plate" d="M-89 -10 L-21 -47 Q0 -58 21 -47 L89 -10 Q110 1 89 12 L21 49 Q0 60 -21 49 L-89 12 Q-110 1 -89 -10Z"/>
-     <path id="ps-thick" d="M-99 0V11 Q-99 17 -89 22L-21 59Q0 70 21 59L89 22Q99 17 99 11V0Z"/>
-     <g id="ps-floor"><use href="#ps-thick" fill="url(#ps-edg)" opacity=".5" stroke="#fbfaff"/><use href="#ps-plate" fill="url(#ps-glass)" stroke="white" stroke-width="1.5"/><use href="#ps-plate" transform="scale(.89)" fill="none" stroke="#fff" opacity=".7"/></g>
-    </defs>
-    <g transform="translate(277 101) rotate(-14)" fill="none" stroke="#8787f3" stroke-width=".9">
-     <ellipse rx="248" ry="79" opacity=".36" stroke-dasharray="3 5"/>
-     <ellipse rx="194" ry="63" opacity=".55" stroke="#fff" stroke-width="1.4"/>
-     <ellipse rx="309" ry="102" opacity=".24"/>
-     <g fill="#8779fd" stroke="#f2f1ff" stroke-width="1.7"><circle cx="-217" cy="-38" r="4"/><circle cx="-65" cy="76" r="4.5"/><circle cx="183" cy="55" r="4"/><circle cx="9" cy="-79" r="3.5"/></g>
-    </g>
-    <g transform="translate(278 121)"><use href="#ps-plate" fill="#6757d8" opacity=".39" filter="url(#ps-blur1)" y="18"/>
-    <use href="#ps-floor" y="3"/><use href="#ps-plate" fill="#6c57ff" y="-5" opacity=".42" filter="url(#ps-blur2)"/>
-    <use href="#ps-floor" y="-17"/><use href="#ps-plate" fill="#5140df" y="-24" opacity=".6" filter="url(#ps-blur2)"/>
-    <g transform="translate(0 -43)">
-    <use href="#ps-thick" fill="url(#ps-edg)" stroke="#655cff" stroke-width=".6"/>
-    <use href="#ps-plate" fill="url(#ps-face)" stroke="url(#ps-spec)" stroke-width="1.8"/>
-    <use href="#ps-plate" fill="none" stroke="#f6f4ff" stroke-width="1.2" opacity=".42" transform="scale(.93)"/>
-    <g transform="matrix(.92 .12 -.23 .75 2 -3)">
-    <path d="M-18 -23Q-18 -31 -9 -27L35 -5Q44 0 35 5L-9 27Q-18 31 -18 23Z" fill="#2411b9" opacity=".58" transform="translate(6 11)" filter="url(#ps-blur2)"/>
-    <path d="M-18 -23Q-18 -31 -9 -27L35 -5Q44 0 35 5L-9 27Q-18 31 -18 23Z" transform="translate(3 6)" fill="#c0c3ff"/>
-    <path d="M-18 -23Q-18 -31 -9 -27L35 -5Q44 0 35 5L-9 27Q-18 31 -18 23Z" fill="url(#ps-w)" stroke="#fff" stroke-width="2"/>
-    </g></g></g>
-    <path d="M198 14v16m-8-8h16M355 169v12m-6-6h12M75 86v12m-6-6h12M476 90v14m-7-7h14" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/>
-    </svg>
-    ${["netflix","youtube_premium","spotify","chatgpt"].map(k =>
-      `<span class="ps-float">${pluginServiceLogo(k)}</span>`).join("")}
+    const services = p.id === "nodepulse-media" ? ["netflix","youtube_premium","spotify","chatgpt"] : [];
+    const item = listing(p);
+    const logo = item && item.version !== p.version ? pluginArtwork.render(item,72) : pluginLogo(p,72);
+    return `<div class="ps-orbit" aria-hidden="true"><i></i>${logo}
+      ${services.map(k => `<span class="ps-float">${pluginServiceLogo(k)}</span>`).join("")}
     </div>`;
   }
 

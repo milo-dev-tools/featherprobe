@@ -60,7 +60,8 @@ curl -i -sS https://console.featherprobe.com/api/plugins
 | `standard_version` | string | `1.1` 为通用插件，`1.0` 仅适用于 `nodepulse-media` |
 | `name`、`description` | string | 商店标题和纯文本简介，分别最多 64 和 240 字符 |
 | `category` | string | 展示分类，取 `network`、`system`、`media` 或 `tools`。官方硬件测评固定为 `benchmark` |
-| `icon` | string | 图标键，取 `activity`、`network`、`globe`、`cpu`、`hard-drive`、`server`、`gauge`、`puzzle`或 `media` |
+| `icon` | string | 备用图标键，取 `activity`、`network`、`globe`、`cpu`、`hard-drive`、`server`、`gauge`、`puzzle`（按分类）或 `media` |
+| `icon_sha256`、`icon_signature` | string | 社区图标的可选摘要和分离签名，必须同时出现。目录中不含 SVG 正文 |
 | `featured`、`sort_order` | boolean、integer | 推荐状态和 0 至 9999 排序值 |
 | `min_agent_version` | string | 目录声明的最低 Agent 版本，只能提高原要求。面板仍需核对实际能力、授权和架构 |
 | `release_url` | string | 固定仓库的 GitHub Release 页面，仅供用户查看 |
@@ -82,6 +83,20 @@ curl -i -sS https://console.featherprobe.com/api/plugins
 社区条目另带 `community_json` 原文和 `community_signature`。用通用公钥验证 `featherprobe-community-v1\n` 加原文的签名，核对固定社区仓库、PR、作者、提交、版本和描述摘要。只使用通过校验的信息生成作者及源码链接。
 
 `benchmark` 分类仅供官方硬件测评使用。运行 0.2.0 需要 Agent 0.12.0 或更高版本并声明 `plugin_benchmark_v1`。安装与启用后仍需[每次运行确认](plugin-standard.md#73-硬件测评逐次确认)。
+
+### 社区图标
+
+面板通过同源 `GET /api/plugin-icons/{sha256}.svg` 按需加载图标。目录只传摘要与签名，公开报告不含 SVG 正文。
+
+面板使用通用发布公钥验证 `icon_signature`。签名输入为以下三个 UTF-8 文本行，每行以 LF 结束，两个摘要都使用小写十六进制。第二行使用 `community.json` 的 `body` 原始字符串计算。
+
+```text
+featherprobe-plugin-icon-v1
+{sha256(community_json)}
+{icon_sha256}
+```
+
+面板只请求已通过签名校验的摘要。取图时不携带浏览器 Cookie、节点资料或分享令牌。响应必须是最多 16 KiB 的 SVG，摘要必须一致。面板通过 `img` 显示图标，加载失败时自动回退到内置图标。Agent 不参与图标请求。
 
 ## 图片广告与轮播
 

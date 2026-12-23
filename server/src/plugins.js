@@ -96,6 +96,10 @@ function sameRelease(local, listed) {
 
 export function catalog(entries = registry, listing, previous) {
   const plugins = [...entries.values()];
+  const forPanel = m => {
+    const digest = descriptorProof(m)?.icon_sha256;
+    return digest ? {...m,icon_sha256:digest} : m;
+  };
   const dynamic = plugins.some(m => descriptorProof(m));
   let listings = listing?.items?.map(({manifest,display}) => {
     const local = entries.get(manifest.id);
@@ -111,9 +115,9 @@ export function catalog(entries = registry, listing, previous) {
   return json({
     ...((dynamic || listing && listing.status !== "off") &&
         {project:{status:listing?.status || "off",entries:listings}}),
-    plugins, supported:plugins.filter(m => adapters.has(m)).map(m => m.id),
+    plugins:plugins.map(forPanel), supported:plugins.filter(m => adapters.has(m)).map(m => m.id),
     permission_profiles:Object.fromEntries(plugins.filter(m => adapters.has(m)).map(m => [m.id,permissionProfile(m)])),
-    ...(previous?.size && {previous:[...previous.values()],
+    ...(previous?.size && {previous:[...previous.values()].map(forPanel),
       previous_permission_profiles:Object.fromEntries([...previous].map(([digest,m])=>[digest,permissionProfile(m)]))}),
   });
 }

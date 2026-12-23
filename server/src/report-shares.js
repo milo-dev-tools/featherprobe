@@ -2,6 +2,7 @@
 // session is involved in resolving a link, even if a visitor has a cookie.
 import { json, randomToken, reportShareToken, safeEqual } from "./auth.js";
 import { diagnosticMetrics, normalize, readPluginBody, validReport } from "./plugins.js";
+import { descriptorProof } from "./project-catalog.js";
 
 const HOUR = 3_600_000;
 const MAX_PER_PLUGIN = 10;
@@ -55,6 +56,12 @@ export function sharePolicy(manifest) {
 export function shareSnapshot(manifest, report, includeText, reviewedFields) {
   const { id, name, version } = manifest;
   const plugin = { id, name, version };
+  const proof = descriptorProof(manifest);
+  if (proof?.author_id) {
+    plugin.category = manifest.category;
+    plugin.icon = manifest.metadata.icon;
+    if (proof.icon_sha256) plugin.icon_sha256 = proof.icon_sha256;
+  }
   const media = id === MEDIA;
   if (media && manifest.schema_version !== 1) return null;
   const columns = media ? mediaColumns : Object.keys(manifest.report.fields);
@@ -185,6 +192,13 @@ export class ReportShares {
     if (!params || !validReport(report,params,manifest)) return reject("invalid_report",409);
     const snapshot = shareSnapshot(manifest,report,body.include_text,body.reviewed_fields);
     if (!snapshot) return reject("review_required",409);
+    // Freeze only the reviewed display keys for this version, never a URL,
+    // the SVG itself or metadata from the Agent.
+    if (snapshot.plugin.icon) {
+      const item = this.hub.projectCatalog?.previous?.items.find(i =>
+        i.manifest.id === manifest.id && i.manifest.descriptor_sha256 === manifest.descriptor_sha256);
+      if (item) Object.assign(snapshot.plugin,{icon:item.display.icon,category:item.display.category});
+    }
     // Keep quota checks and writes together, with no asynchronous gap.
     const count = this.sql.exec(`SELECT count(*) total,
       count(*) FILTER (WHERE server_id=? AND plugin=?) scoped FROM report_shares WHERE expires_at>?`,

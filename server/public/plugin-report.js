@@ -24,9 +24,105 @@ const mediaLabels = (() => {
 
 const pluginUnits = {ms:"ms",s:"秒",min:"分钟",bytes:"B",pct:"%",count:"次"};
 const pluginStatusLabels = {
+  ok:"正常", notice:"需要关注", risk:"高风险", unavailable:"暂无数据",
+  running:"运行中", empty:"空", partial:"部分完成", failed:"失败",
   hop:"中间跳", reached:"已到达目标", timeout:"超时", unreachable:"不可达",
-  refused:"连接被拒绝", unavailable:"不可用", unknown:"无法确认",
+  refused:"连接被拒绝", unknown:"无法确认",
 };
+
+// The signed positive/negative sets still drive alerts. Use a separate
+// presentation scale so a notice and a high-risk result never look alike.
+function reportStatus(value,view) {
+  if (value == null) return {text:"暂无数据",tone:"neutral"};
+  const positive = view.positive.includes(value), negative = view.negative.includes(value);
+  const text = Object.hasOwn(pluginStatusLabels,value) ? pluginStatusLabels[value] : String(value);
+  const tone = positive ? "success" : value === "notice" || value === "partial" ? "warning" :
+    negative ? "danger" : "neutral";
+  return {text,tone};
+}
+
+const reportKinds = {
+  "nodepulse-ipquality":{
+    summary:"IP 质量综合评估", ip_v4:"IPv4 出口", ip_v6:"IPv6 出口",
+    scoreip_v4:"ScoreIP · IPv4", scoreip_v6:"ScoreIP · IPv6",
+    ip99_v4:"IP99 · IPv4", ip99_v6:"IP99 · IPv6",
+    ffraud_v4:"FFraud · IPv4", ffraud_v6:"FFraud · IPv6", ipto_v4:"ipto · IPv4", ipto_v6:"ipto · IPv6",
+  },
+  "nodepulse-docker":{
+    summary:"容器概况", containers:"容器总数", running:"运行中", empty:"无进程容器",
+    memory_total_mib:"内存用量", dockerd:"Docker 服务", alert:"告警", container:"容器",
+  },
+  "nodepulse-security":{
+    overall:"安全巡检概况", ssh_failed:"SSH 登录失败", ssh_sources:"失败登录来源", ssh_top:"失败登录来源排名",
+    listen_total:"监听总数", listen_any:"全接口监听", listen_truncated:"监听列表截断", listen_port:"监听端口",
+    root_processes:"root 进程", proc_total:"进程总数", proc_truncated:"进程列表截断",
+    uid0_accounts:"UID 0 账户", login_shell_accounts:"可登录账户", updates:"安全更新", firewall:"防火墙",
+  },
+};
+function reportKind(plugin,value) {
+  const names = reportKinds[plugin.id];
+  if (names && Object.hasOwn(names,value)) return names[value];
+  return value === "summary" ? "综合评估" : value === "overall" ? "总体情况" : value;
+}
+
+// Retain the full key for validation and storage. A zero is meaningful when
+// rank is the only key or the same item actually has multiple ranked rows.
+function reportKeys(plugin,rows) {
+  const {fields,row_key:keys} = plugin.report;
+  if (keys.length < 2 || !keys.includes("rank") || fields.rank.type !== "integer" ||
+      fields.rank.minimum !== 0 || fields.rank.maximum !== 0 ||
+      plugin.views.some(v=>v.field==="rank" || v.x==="rank" || v.y==="rank" ||
+        (v.type==="table" && v.columns.length===1 && v.columns[0]==="rank"))) return keys;
+  return rows.every(row=>row.rank===0) ? keys.filter(k=>k!=="rank") : keys;
+}
+
+function reportCellLabel(plugin,row,key) {
+  const field = plugin.report.fields[key], value = row[key];
+  if (plugin.id === "nodepulse-ipquality" && key === "value" && value == null &&
+      /^(ip|ipto)_v[46]$/.test(row.kind)) return "—";
+  if (key === "kind" && field.type === "enum") return reportKind(plugin,value);
+  if ((key === "status" && field.type === "enum" ||
+       key === "label" && plugin.id === "nodepulse-security" && row.kind === "overall" && value === row.status) &&
+      Object.hasOwn(pluginStatusLabels,value)) return pluginStatusLabels[value];
+}
+
+// Explain the published 0.1.0 decision, never recompute a verdict from
+// unrelated provider scores. A shared snapshot may omit both text fields.
+function ipQualityDisplay(plugin,rows,hidden=[]) {
+  if (plugin.id !== "nodepulse-ipquality" || plugin.version !== "0.1.0") return;
+  const kinds = Object.keys(reportKinds[plugin.id]);
+  const byKind = new Map(rows.map(r=>[r.kind,r]));
+  if (rows.length !== kinds.length || !kinds.every(k=>byKind.get(k)?.rank===0) ||
+      !plugin.views.some(v=>v.type==="status" && v.field==="status") ||
+      hidden.some(k=>k!=="label" && k!=="detail")) return;
+  const summary = byKind.get("summary");
+  const score = summary.value;
+  const primary = byKind.get("scoreip_v4").value != null ? byKind.get("scoreip_v4") : byKind.get("scoreip_v6");
+  const detail = hidden.includes("detail") ? "" : summary.detail;
+  const details = rows.filter(r=>r!==summary);
+  const reasons = [];
+  if (summary.status === "unavailable") {
+    reasons.push(["ip_v4","ip_v6"].every(k=>byKind.get(k).status==="unavailable")
+      ? "未能获取 IPv4 或 IPv6 出口地址。" : "已获取出口地址，但各来源均未返回可用的质量数据。");
+  } else if (summary.status === "risk") {
+    reasons.push("ScoreIP 风险分达到高风险阈值（70 分）。");
+  } else if (summary.status === "notice") {
+    if (score == null) reasons.push("未取得 ScoreIP 分数，无法按分数判断风险。");
+    else if (score >= 40) reasons.push("ScoreIP 风险分达到关注阈值（40 分）。");
+    // Below 40, a same-family disagreement is the only remaining trigger.
+    const conflicts = ["IPv4","IPv6"].filter(f=>detail?.includes(f+" 分类分歧"));
+    if (!reasons.length || conflicts.length) {
+      const subject = conflicts.length ? " "+conflicts.join(" 和 ")+" 出口" : "同一出口 IP ";
+      reasons.push("不同来源对"+subject+"的分类不一致。");
+    }
+  } else if (summary.status === "ok") {
+    reasons.push("ScoreIP 风险分低于 40 分，未发现分类分歧。");
+  } else return;
+  const risks = details.filter(r=>r!==primary && r.status==="risk").map(r=>reportKind(plugin,r.kind));
+  if (risks.length) reasons.push(risks.join("、")+" 提示高风险，请查看明细。");
+  return {summary,detail,reason:reasons.join(""),score,details,
+    family:primary.kind==="scoreip_v4" ? "IPv4" : "IPv6"};
+}
 
 // Used by both the private runner and redacted snapshots. Never recover
 // hidden notes or assume an unavailable metric measured zero.
@@ -155,42 +251,51 @@ function pluginReportViews(plugin, run) {
   if (plugin.id === "nodepulse-backtrace") return returnPathReport(rows,run.params,fail);
   if (!rows.length) return '<div class="pr-empty">检测完成，没有符合条件的记录。</div>';
   const benchmark = benchmarkDisplay(plugin,rows,[],run.params?.items);
+  const quality = ipQualityDisplay(plugin,rows);
+  const visibleKeys = reportKeys(plugin,rows);
 
   const unit = key => pluginUnits[fields[key].unit] || "";
-  const title = key => fields[key].label + (unit(key) ? "（" + unit(key) + "）" : "");
+  const title = key => quality && key==="label" ? "IP / 分类" :
+    fields[key].label + (unit(key) ? "（" + unit(key) + "）" : "");
   const display = value => value === null ? "暂无数据" : value === true ? "是" : value === false ? "否" : String(value);
-  const cell = (key,value) => key === "status" && fields[key].type === "enum" && Object.hasOwn(pluginStatusLabels,value)
-    ? pluginStatusLabels[value] : display(value);
-  const measured = (row,key) => display(row[key]) + (row[key] !== null && unit(key) ? " " + unit(key) : "");
+  const cell = (row,key) => reportCellLabel(plugin,row,key) ?? display(row[key]);
+  const measured = (row,key) => cell(row,key) + (row[key] !== null && unit(key) ? " " + unit(key) : "");
   const status = (row,view) => {
     const value = row[view.field];
     if (benchmark?.skipped(row)) return '<span class="pr-tag pr-neutral">未测</span>';
-    const [tone,glyph] = view.positive.includes(value) ? ["good","circle-check"] :
-      view.negative.includes(value) ? ["bad","circle-alert"] : ["neutral","circle-minus"];
-    const text = value === "ok" && tone === "good" ? "正常" :
-      value === "unavailable" && tone === "bad" ? "不可用" : benchmark && value === "partial" ? "部分完成" : display(value);
-    return `<span class="pr-tag pr-${tone}" title="${esc(display(value))}">${pluginIcon(glyph,14)}${esc(text)}</span>`;
+    const {tone,text} = reportStatus(value,view);
+    const [style,glyph] = {success:["good","circle-check"],warning:["warning","circle-alert"],
+      danger:["bad","circle-alert"],neutral:["neutral","circle-minus"]}[tone];
+    return `<span class="pr-tag pr-${style}">${pluginIcon(glyph,14)}${esc(text)}</span>`;
   };
 
   // Keep all metrics and status values for one key together. No aggregation.
   const summaries = views.filter(v => v.type === "metric" || v.type === "status");
-  const summariesHtml = benchmark ? `<div class="pr-highlights">${benchmark.cards.map(c =>
+  const summariesHtml = quality ? `<section class="pr-quality">
+    <div><header><strong>${esc(reportKind(plugin,"summary"))}</strong>${status(quality.summary,summaries.find(v=>v.field==="status"))}</header>
+      <p>${esc(quality.reason)}</p>${quality.detail ? `<small>${esc(quality.detail)}</small>` : ""}</div>
+    <div class="pr-quality-score"><small>ScoreIP${quality.score == null ? "" : " · "+quality.family}</small>
+      <b>${quality.score == null ? "暂无数据" : esc(quality.score)+" 分"}</b></div>
+    </section>` : benchmark ? `<div class="pr-highlights">${benchmark.cards.map(c =>
     `<section class="pr-highlight"><strong>${esc(c.name)}</strong><div class="pr-metric"><b>${esc(c.value)}</b>${esc(c.unit)}</div></section>`).join("")}</div>
     <p class="pr-note">${esc(benchmark.caveat)}</p>` : summaries.length ? `<div class="pr-highlights">${rows.map(row => {
-    const heading = keys.map(key => measured(row,key)).join(" · ");
+    const heading = visibleKeys.filter(k=>!(k==="rank" && row.rank===0 && keys.includes("kind") &&
+      Object.hasOwn(reportKinds,plugin.id)))
+      .map(key => measured(row,key)).join(" · ");
     return `<section class="pr-highlight"><strong>${esc(heading)}</strong>
       ${summaries.map(v => `<div class="pr-${v.type}"><span>${esc(fields[v.field].label)}</span>
         ${v.type === "status" ? status(row,v) : `<b>${esc(measured(row,v.field))}</b>`}</div>`).join("")}</section>`;
   }).join("")}</div>` : "";
 
   const table = ({columns}) => {
-    if (benchmark) columns = columns.filter(k => k !== "rank");
+    if (benchmark || visibleKeys.length !== keys.length) columns = columns.filter(k => k !== "rank");
+    if (!columns.length) return "";
     const headings = columns.map(key => esc(title(key)));
     const badges = columns.map(key => views.find(v => v.type === "status" && v.field === key));
     return `<div class="pr-scroll"><table class="pr-table" style="--columns:${columns.length}">
       <thead><tr>${headings.map(h => `<th scope="col">${h}</th>`).join("")}</tr></thead>
-      <tbody>${(benchmark?.details || rows).map(row => `<tr>${columns.map((key,i) =>
-        `<td data-field="${headings[i]}">${badges[i] ? status(row,badges[i]) : esc(benchmark?.text(row,key) ?? cell(key,row[key]))}</td>`).join("")}</tr>`).join("")}</tbody>
+      <tbody>${(benchmark?.details || quality?.details || rows).map(row => `<tr>${columns.map((key,i) =>
+        `<td data-field="${headings[i]}">${badges[i] ? status(row,badges[i]) : esc(benchmark?.text(row,key) ?? cell(row,key))}</td>`).join("")}</tr>`).join("")}</tbody>
     </table></div>`;
   };
 

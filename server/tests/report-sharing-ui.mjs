@@ -46,11 +46,27 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
   };
   const urls = new Map();
   for (const [node,plugin,width,hours] of [
-    ["jp","media",375,24],["de","trace",1440,1],["hk","load",768,168],["de","backtrace",320,24],
+    ["jp","media",375,24],["de","trace",1440,1],["hk","load",768,168],["de","backtrace",320,24],["hk","ipquality",375,1],
   ]) {
     await share(node,plugin,width);
-    if (plugin==="trace" || plugin==="backtrace") assert.equal(await page.isChecked("#rs-text"),false);
+    const asset = "/plugins/"+plugin+"/icon.svg";
+    for (const selector of [".pr-avatar .np-logo img",".rs-context .np-logo img"]) {
+      assert.equal(await page.locator(selector).getAttribute("src"),asset);
+      await page.locator(selector).evaluate(img=>img.decode());
+    }
+    if (plugin==="trace" || plugin==="backtrace" || plugin==="ipquality") assert.equal(await page.isChecked("#rs-text"),false);
     else assert.equal(await page.locator("#rs-text").count(),0);
+    if (plugin==="ipquality") {
+      assert.equal(await page.locator(".pr-name p").count(),0);
+      assert.match(await dialog.innerText(),/公网 IP 默认隐藏/);
+      const card=await page.innerText("#pr-output .pr-quality");
+      assert.match(card,/IP 质量综合评估/);
+      assert.match(card,/需要关注/);
+      assert.match(card,/IPv6 出口的分类不一致/);
+      assert.match(card,/35 分/);
+      assert.doesNotMatch(card,/summary|notice| · 0/);
+      await page.check("#rs-review");
+    }
     if (plugin==="load") {
       const notice = await dialog.locator(".rs-notice").textContent();
       assert.match(notice,/仅分享本次系统指标/);
@@ -73,6 +89,8 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
     const publicPage = await popup;
     publicPage.setDefaultTimeout(6000);
     await publicPage.waitForSelector("#report .cover");
+    assert.equal(await publicPage.locator(".hero .np-logo img").getAttribute("src"),asset);
+    await publicPage.locator(".hero .np-logo img").evaluate(img=>img.decode());
     assert.equal(publicPage.url(),url);
     await publicPage.evaluate(()=>document.fonts.ready);
     for (const viewport of new Set([320,375,680,768,1360,width])) {
@@ -107,6 +125,14 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
       assert.equal(await publicPage.evaluate(()=>navigator.clipboard.readText()),url);
     }
     if (plugin==="media") assert.match(await publicPage.textContent("#report"),/Netflix/);
+    if (plugin==="ipquality") {
+      assert.equal(created.include_text,false);
+      const report=await publicPage.innerText("#report");
+      assert.match(report,/IP 质量综合评估/);
+      assert.match(report,/需要关注/);
+      assert.match(report,/分类不一致/);
+      assert.doesNotMatch(report,/203\.0\.113|2001:db8|EXAMPLE-NET|排名|summary|notice|scoreip_v4/);
+    }
     if (plugin==="trace") assert.doesNotMatch(await publicPage.textContent("#report"),/192\.0\.2\./);
     await publicPage.close();
     await page.keyboard.press("Escape");

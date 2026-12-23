@@ -54,7 +54,10 @@ summary:focus-visible,.scroll:focus-visible {outline-offset:-3px}
 .kicker {gap:7px;color:#d4d9ff;font-size:13px;font-weight:500}
 .kicker span {height:12px;width:1px;opacity:.5;background:currentColor;margin:0 6px}
 h1 {font-size:clamp(29px,3.5vw,38px);font-weight:680;letter-spacing:-.04em;line-height:1.32;overflow-wrap:anywhere;text-wrap:balance}
-.hero h1 {width:64%;text-shadow:0 1px 8px #17164155}
+.hero h1 {display:flex;align-items:center;gap:14px;width:70%;text-shadow:0 1px 8px #17164155}
+.hero h1 .np-logo {box-shadow:0 0 0 3px #fff3,0 4px 14px #11144450}
+.hero h1>span:last-child {min-width:0}
+@media(max-width:680px){.hero h1 .np-logo>* {width:36px;height:36px}}
 .meta {color:#e1e4ff;gap:24px;font-size:14px;flex-wrap:wrap}
 .meta span {gap:8px}
 .meta .icon,.kicker .icon {color:#b7bfff}
@@ -74,6 +77,9 @@ h1 {font-size:clamp(29px,3.5vw,38px);font-weight:680;letter-spacing:-.04em;line-
 .stat small {margin-left:6px;color:var(--muted);font-size:14px}
 .block {margin-top:22px}
 .heading {justify-content:space-between;gap:14px;padding:20px 28px;min-height:76px;flex-wrap:wrap}
+.quality-summary {padding:0 28px 22px;font-size:15px;line-height:1.65;overflow-wrap:anywhere}
+.quality-summary p+p {margin-top:5px;color:var(--muted);font-size:14px}
+@media(max-width:680px){.quality-summary {padding:0 16px 16px;font-size:14px}}
 h2 {font-size:19px;letter-spacing:-.04em;gap:10px}
 h2 span {padding:1px 8px;color:var(--pill-neutral-fg);background:var(--pill-neutral-bg);font-size:13px;letter-spacing:0;border-radius:7px;font-weight:600}
 .filters {gap:2px;padding:3px;border-radius:11px;background:var(--canvas)}

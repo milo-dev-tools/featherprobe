@@ -55,6 +55,7 @@ const FRAME_VERSION = 1;
 const FRAME_FLAG_REPLAY = 0x01;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const PUBLIC_REPORT = "/api/public/plugin-report";
+const PUBLIC_PLUGIN_ICON = /^\/api\/plugin-icons\/([a-f0-9]{64})\.svg$/;
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -166,7 +167,7 @@ export default {
       const headers = new Headers(request.headers);
       headers.delete("x-np-net");
       headers.delete("x-np-audit");
-      if (path === PUBLIC_REPORT) {
+      if (path === PUBLIC_REPORT || PUBLIC_PLUGIN_ICON.test(path)) {
         // A report token grants read access to its own snapshot only.
         headers.delete("cookie");
         headers.delete("authorization");
@@ -415,6 +416,8 @@ export class Hub {
     if (path === "/api/audit/export.csv" && ["cross-site","same-site"].includes(request.headers.get("sec-fetch-site")))
       return json({ error: "invalid origin" }, 403);
     if (path === PUBLIC_REPORT) return this.reportShares.read(request);
+    const artwork = method === "GET" && !url.search && path.match(PUBLIC_PLUGIN_ICON);
+    if (artwork) return this.projectCatalog.icon(artwork[1],this.plugins);
     if (path === "/api/setup") return this.auth.setup(request, url);
     const session = await this.auth.session(request);
     if (path === "/api/me" && method === "GET") {

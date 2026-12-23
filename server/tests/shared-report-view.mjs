@@ -9,9 +9,10 @@ import load from "../../plugins/load/report.example.json" with { type:"json" };
 import legacyLoad from "../public/plugins/load/0.1.0/plugin.json" with { type:"json" };
 import trace from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtrace from "../../plugins/backtrace/report.example.json" with { type:"json" };
+import ipSample from "../../plugins/ipquality/report.example.json" with { type:"json" };
 
 const ui = vm.createContext({});
-for (const file of ["plugin-report.js","share.js"]) {
+for (const file of ["plugin-icons.js","plugin-report.js","share.js"]) {
   vm.runInContext(await readFile(new URL("../public/"+file,import.meta.url),"utf8"),ui,{filename:file});
 }
 const plugins = (await catalog().json()).plugins;
@@ -106,4 +107,44 @@ test("empty reports, zero, nulls and maximum row counts stay readable",()=>{
   assert.doesNotMatch(many,/NaN|Infinity|undefined/);
   const empty = render({duration_ms:2,results:results.slice(0,1)},true,future);
   assert.match(empty,/暂无数据/);
+});
+
+test("IP assessment on public snapshots never reconstructs hidden details or repeats the rank column",()=>{
+  const report = structuredClone(ipSample);
+  const html = render(report);
+  assert.match(html,/IP 质量综合评估/);
+  assert.match(html,/badge gold[^>]*>.*?需要关注/s);
+  assert.match(html,/分类不一致/);
+  assert.match(html,/ScoreIP · IPv4/);
+  assert.match(html,/badge slate[^>]*>.*?暂无数据/s);
+  assert.doesNotMatch(html,/203\.0\.113|2001:db8|住宅宽带|机房|EXAMPLE-NET|IPv6 分类分歧|排名|>notice<|>summary<|scoreip_v4/);
+  assert.equal(html.match(/<table>/g).length,1);
+  assert.equal(html.match(/<tr>/g).length,11);
+  const expanded = render(report,true);
+  assert.match(expanded,/203\.0\.113\.7/);
+  assert.match(expanded,/IPv6 分类分歧/);
+  const summary = report.results.find(row=>row.kind==="summary");
+  summary.detail = 'secret<script>alert(1)</script>';
+  assert.doesNotMatch(render(report),/secret|<script/);
+  assert.match(render(report,true),/secret&lt;script&gt;/);
+  summary.status = "ok";
+  report.results.find(row=>row.kind==="scoreip_v6").status = "risk";
+  assert.match(render(report),/ScoreIP · IPv6 提示高风险/);
+});
+
+test("public row names suppress constant rank only and preserve escaped custom states",()=>{
+  const plugin = structuredClone(future);
+  plugin.report.row_key.push("rank");
+  plugin.report.fields.rank = {type:"integer",label:"排名",minimum:0,maximum:0};
+  plugin.views = plugin.views.filter(v=>v.type!=="chart");
+  const rows = synthetic.results.map(r=>({...r,rank:0}));
+  const html = render({...synthetic,results:rows},true,plugin);
+  assert.doesNotMatch(html,/排名| · 0 · 偏差|状态 · ok/);
+  assert.match(html,/正常/);
+  assert.equal(html.match(/<table>/g).length,1);
+  plugin.report.fields.rank.maximum = 2;
+  rows[1].rank = 2;
+  const mixed = render({...synthetic,results:rows},false,plugin);
+  assert.match(mixed,/排名/);
+  assert.doesNotMatch(mixed,/private\.example|onerror|secret/);
 });

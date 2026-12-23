@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { WebSocketServer } from "ws";
 import media from "../../plugins/media/manifest.json" with { type:"json" };
 import loadSample from "../../plugins/load/report.example.json" with { type:"json" };
+import ipSample from "../../plugins/ipquality/report.example.json" with { type:"json" };
 import traceSample from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceSample from "../../plugins/backtrace/report.example.json" with { type:"json" };
 import {benchmarkPlan} from "../src/benchmark-confirmations.js";
@@ -27,7 +28,7 @@ const root = fileURLToPath(new URL("../public/", import.meta.url));
 const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.png","setup.js","setup.css","dashboard.js","dashboard.css","globe.js","vendor/earth.js","style.css","workspace.css","app.js","project.js","project.css","telegram.js","telegram.css","audit.js","audit.css",
   "plugins.js","plugins.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-automation.js","plugin-runner.js","plugin-runner.css",
   "report-sharing.js","share.html","share.js","share.css","report-orbit.svg","capsules.css",
-  "plugins/media/icon.svg","vendor/panel-icons.svg","vendor/inter-latin.woff2","vendor/uplot.min.js",
+  "plugin-icons.js","plugin-icons.css",...["media","load","trace","backtrace","benchmark","docker","security","ipquality"].map(id=>"plugins/"+id+"/icon.svg"),"vendor/panel-icons.svg","vendor/inter-latin.woff2","vendor/uplot.min.js",
   "vendor/uplot.min.css","vendor/xterm.css","vendor/xterm.js","vendor/addon-fit.js","vendor/qrcode.js"]);
 const mime = {html:"text/html",js:"text/javascript",css:"text/css",svg:"image/svg+xml",ico:"image/x-icon",png:"image/png",woff2:"font/woff2"};
 
@@ -54,7 +55,8 @@ const published = (await catalog().json()).plugins;
 const load = published.find(p => p.id === "nodepulse-load");
 const trace = published.find(p => p.id === traceSample.plugin);
 const backtrace = published.find(p => p.id === backtraceSample.plugin);
-const plugins = [media, load, trace, backtrace, ipInfo, network, system, benchmark];
+const ipQuality = published.find(p => p.id === ipSample.plugin);
+const plugins = [media, load, trace, backtrace, ipInfo, network, system, benchmark, ipQuality];
 const find = id => plugins.find(p => p.id === id);
 const digest = p => p.descriptor_sha256 ? {descriptor_sha256:p.descriptor_sha256} : {};
 const installed = (p, enabled = true) => ({id:p.id, version:p.version, schema_version:1, enabled,...digest(p)});
@@ -74,7 +76,7 @@ function server(id, name, provider, cpu, ram, disk, rate, entries = []) {
 const nodes = [
   server("jp","东京 · JP-01","Vultr",31,42,48,.62,[installed(media),installed(ipInfo),installed(network)]),
   server("sg","新加坡 · SG-02","DigitalOcean",18,37,40,1.27),
-  server("hk","香港 · HK-01","阿里云",53,69,61,3.84,[installed(media,false),installed(load),installed(backtrace),installed(system)]),
+  server("hk","香港 · HK-01","阿里云",53,69,61,3.84,[installed(media,false),installed(load),installed(backtrace),installed(system),installed(ipQuality)]),
   server("us","洛杉矶 · US-01","CloudCone",26,35,45,.23),
   server("de","法兰克福 · DE-01","Hetzner",12,43,37,1.16,
     [installed(trace),installed(backtrace),installed(benchmark),{...installed(network),version:"0.1.0",update_available:true}]),
@@ -141,6 +143,7 @@ function backtraceResults({targets,max_hops,timeout_ms}) {
 function results(node, plugin, params) {
   if (plugin === trace) return traceResults(params);
   if (plugin === backtrace) return backtraceResults(params);
+  if (plugin === ipQuality) return ipSample.results;
   if (plugin === load) return params.processes === "top" ? loadSample.results :
     loadSample.results.filter(r => !r.rank).map(r =>
       ["visible","truncated"].includes(r.kind) ? {...r,value:null} : r);
@@ -239,6 +242,7 @@ function start(node, plugin, params, initial = false) {
 }
 for (const plugin of [media, ipInfo, network]) start(nodes[0],plugin,normalize({},plugin),true);
 start(nodes[2],load,normalize({},load),true);
+start(nodes[2],ipQuality,normalize({},ipQuality),true);
 start(nodes[4],trace,normalize({},trace),true);
 for (const node of [nodes[2],nodes[4]]) start(node,backtrace,normalize({},backtrace),true);
 

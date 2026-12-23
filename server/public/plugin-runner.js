@@ -85,7 +85,7 @@ const nodePlugins = (() => {
           <button type="button" class="pr-avatar" aria-label="管理插件">${pluginLogo(plugin,50)}</button>
           <div class="pr-name">
             <div><h2>${esc(pluginName(plugin))}</h2><small id="pr-version"></small><span id="pr-state"></span></div>
-            <p>${esc(plugin.metadata?.description || plugin.name)}</p>
+            ${pluginDescriptionHtml(plugin)}
           </div>
           <select id="pr-server" aria-label="切换服务器"></select>
           ${iconButton("pr-manage","ellipsis","管理插件")}

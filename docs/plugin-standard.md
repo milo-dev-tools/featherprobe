@@ -100,6 +100,7 @@ v1 面向一次性检测。IP 信息、网络质量、媒体检测、流量快�
 plugins/<slug>/
 ├── Cargo.toml、Cargo.lock、src/、tests/
 ├── README.md                 # 安装、参数、资源、限制和示例
+├── icon.svg                  # 社区投稿可选，随同一版本审核，独立签名
 ├── plugin.draft.json         # 开发草稿，不含 artifacts
 ├── report.example.json       # 去敏的固定测试样本
 ├── plugin.json               # 正式描述，含 manifest.artifacts
@@ -129,6 +130,18 @@ plugins/<slug>/
 | `views` | 第 5.2 节的声明式展示规则 |
 
 `metadata.icon` 从 `activity`、`network`、`globe`、`cpu`、`hard-drive`、`server`、`gauge`、`puzzle` 中选取。清单内禁止外部 URL、内嵌 SVG 和脚本。通用执行器从 `0.5.0` 开始提供，实际可用性还要核对连接能力。
+
+#### 独立图标
+
+商店、服务器头像、运行页和公开报告使用同一套图标。官方图标位于 `server/public/plugins/<slug>/icon.svg`。社区作者可在插件根目录提交自己的 `icon.svg`，并在 PR 说明来源与分发许可。文件须通过[图标校验器](plugin-v1.1/icon_svg.py)。建议在 28 px 下检查轮廓，避免边缘细节被圆形头像裁掉。
+
+| 项目 | 社区图标要求 |
+| --- | --- |
+| 文件 | 普通文件，最多 16 KiB，UTF-8 的 ASCII 子集。使用标准 SVG 命名空间和 `viewBox="0 0 64 64"` |
+| 内容 | 允许分组与基本几何图形、路径、纯色和透明度。最多 128 个元素，嵌套不超过 8 层 |
+| 限制 | 禁止脚本、事件、样式表、引用、动画、外部资源、文字、实体、XML 声明和注释 |
+
+没有独立图标或图片加载失败时，使用目录指定的备用图标或清单内置键。选择 `puzzle` 可让新版面板按分类自动匹配网络、系统、媒体或测评图标，其他分类使用拼图。该扩展不改变 v1.1 描述、Agent 协议或安装包。图标由 Cloudflare 托管，节点无需下载。已发布版本的社区图标随新版本变更，详见[上架说明](community-plugins.md#发布与上架)。
 
 ### 4.2 内层清单
 
