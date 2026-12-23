@@ -1,6 +1,6 @@
 # FeatherProbe 插件开发与接入标准 v1.1
 
-**第三方投稿**　在 [featherprobe-plugins](https://github.com/milo-dev-tools/featherprobe-plugins) 使用 `tools/new.py` 创建独立 Rust 插件，按[投稿指南](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)提交源代码、测试、清单草稿和脱敏报告样本。维护者按[社区发布流程](community-plugins.md)审核和签名。本文的内置目录构建与签名命令供维护者使用。
+**第三方投稿**　在 [featherprobe-plugins](https://github.com/milo-dev-tools/featherprobe-plugins) 使用 `tools/new.py` 创建独立 Rust 插件，按[投稿指南](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)提交源代码、测试、清单草稿和脱敏报告样本。参阅[投稿要求与审核进度](community-plugins.md)。
 
 **插件作者从这里开始**　复制 [Rust 模板](plugin-v1.1/template/README.md)，修改[开发草稿](plugin-v1.1/template/plugin.draft.json)和[报告样本](plugin-v1.1/template/report.example.json)，按第 1 节本地校验。商店负责安装与更新。服务器页按节点展示插件图标，提供启停、卸载、运行与报告入口。
 
@@ -48,6 +48,7 @@ cargo run --offline --quiet --locked --manifest-path "$p/template/Cargo.toml" --
 
 1. **作者**　在 `plugins/<slug>/` 编写源码、测试与草稿，声明参数、权限、预算、行键和视图。社区作者提交源码，由维护者补齐双架构制品和签名。开发样本与正式目录分离。
 2. **审核者**　检查代码与声明是否一致，测试可执行文件、资源限制和脱敏。拒绝重复 ID、同版本替换、未知权限和未经审核的外部请求。公钥通过独立渠道预置。
+3. **上架条件**　社区插件完成审核、独立构建和签名后，可从[官方发布页](github-releases.md)下载。插件在[公开目录](project-console.md#插件目录接入)上架后，已接入的面板可在商店刷新目录。
 4. **运行时**　[Hub](../server/src/plugins.js) 对受信任目录应用[通用校验规则](../server/src/plugin-contract.js)，[Agent](../agent/src/plugins.rs) 按本机验证过的描述执行，[面板](../server/public/plugin-report.js) 按目录渲染。需要复杂业务约束时再写专用适配器，例如 Media 的服务与地址族组合。
 5. **上线验收**　登录后检查 `GET /api/plugins`。目录 `plugins` 与可执行子集 `supported` 分开核对，再验证目标节点的架构、连接能力和清单。依次完成安装、启用、运行、停用、卸载，并检查结果和审计记录。未适配条目不得下发。
 
@@ -127,7 +128,7 @@ plugins/<slug>/
 | `report` | 第 5.1 节的行数、唯一键、字段及可选的参数覆盖规则 |
 | `views` | 第 5.2 节的声明式展示规则 |
 
-图标从 `activity`、`network`、`globe`、`cpu`、`hard-drive`、`server`、`gauge`、`puzzle` 中选取。禁止外部 URL、内嵌 SVG 和脚本。通用执行器从 `0.5.0` 开始提供，实际可用性还要核对连接能力。
+`metadata.icon` 从 `activity`、`network`、`globe`、`cpu`、`hard-drive`、`server`、`gauge`、`puzzle` 中选取。清单内禁止外部 URL、内嵌 SVG 和脚本。通用执行器从 `0.5.0` 开始提供，实际可用性还要核对连接能力。
 
 ### 4.2 内层清单
 
@@ -242,6 +243,12 @@ plugins/<slug>/
 | `chart` | `style` 为 `bar` 或 `line`，`x` 为单列行键，`y` 为数值列。保持结果顺序，缺失值留空，折线在缺失处断开 |
 
 空值显示「暂无数据」，不绘制成零。缺少某种图形组件时可回退到已验证的表格。字段越界、键冲突、未声明字段或视图引用无效时，拒绝对应报告或描述。禁止用原始 HTML、动态模板或远程资源降级展示。
+
+**报告和分享页的展示约定**
+
+- 行标题优先使用读者能理解的检测项名称。例如，[IP 质量](../plugins/ipquality/README.md#报告怎么读)的 `summary` 行显示为「IP 质量综合评估」。仅在复合行键中隐藏恒为 0 的占位 `rank`。保留单独用作行键的 `rank`、实际排名和分数等读数，包括 0 分。
+- 常用状态 `ok`、`notice`、`risk`、`unavailable` 分别显示为「正常」「需要关注」「高风险」「暂无数据」。已声明但没有对应文案的枚举值按纯文本展示。状态文字不改变签名视图中的 `positive`、`negative` 或通知规则。
+- 结论应说明触发原因。分享页只使用[公开快照](#81-报告分享)中的可见字段，不能还原隐藏的地址或说明。展示规则不改变原始 JSON、行键校验或签名，无需新增清单字段。
 
 ## 6. 运行、调度与回收
 
@@ -381,6 +388,7 @@ Media 成功报告最多缓存 24 小时。含 `unknown` 或 `network_error` 时
 
 ### 发布包与签名
 
+[Media 清单](../plugins/media/manifest.json)包含两个 Linux 平台各自的 Ed25519 签名。v1.1 沿用以下制品签名格式。签名绑定发布物的身份和内容，覆盖范围限于下列字段。字段用 UTF-8 编码，各行以单个 LF 结束，最后一行也要有 LF。尖括号表示需替换的字段。
 
 ```text
 nodepulse-release-v1
@@ -394,13 +402,25 @@ nodepulse-release-v1
 
 Media 的插件 ID 为 `nodepulse-media`，报告版本为整数 `1`，平台为 `linux-x86_64` 或 `linux-aarch64`。版本采用 `x.y.z`，每段 1 至 9 位十进制数字，除单个零外不得有前导零。Agent 0.3.0 接受的 Media 版本从 0.1.0 起，发布物最大 4 MiB。参数、权限和运行策略仍由节点白名单约束。
 
+下载后按架构核对字节数、文件摘要，并使用 [Media 公钥](../plugins/media/release-key.hex)验证对应签名。详见 [Media 下载校验](../plugins/media/README.md#下载校验)。
 
 ### v1.1 发布描述与验签
 
-1. 在隔离的发布环境构建 `dist/<插件 ID>-linux-x86_64` 和 `dist/<插件 ID>-linux-aarch64`。记录实际字节数、SHA-256 和按上节签发的逐平台签名。可选 `macos-aarch64` 仅供开发，若列出则同样检查字节数、摘要及已有签名。
-2. 在草稿的 `manifest` 内补入 `artifacts`，生成最终 `plugin.json`。同一发布版本必须使用相同的原始文件，签名后不得格式化、排序或更改换行。文件内不含自身签名。
-3. 使用同一受信发布密钥对 `UTF8("nodepulse-plugin-v1.1\n") || raw_bytes(plugin.json)` 签名。`\n` 表示一个 LF，`||` 表示字节拼接。将结果写入同级 `plugin.json.sig`，为 128 个小写十六进制字符，可附一个 LF。描述签名覆盖权限、参数、预算、最低版本和视图等全部字段。
-4. 从独立的可信渠道读取预置公钥，格式为 64 个小写十六进制字符，可附一个 LF。禁止信任插件自带的公钥。校验描述签名、Schema 和语义关联，逐架构核对实际长度、摘要及制品签名。任一失败时不得发布、安装或执行。
+1. `manifest.artifacts` 包含 Linux x86_64 和 aarch64 两个架构的字节数、SHA-256 和逐平台签名。`macos-aarch64` 仅供开发。
+2. 描述文件 `plugin.json` 的原始字节必须与签名时一致。验签前不得重新格式化、排序或更改换行。文件内不含自身签名。
+3. 用[通用公钥](../plugins/generic-release-key.hex)验证 `UTF8("nodepulse-plugin-v1.1\n") || raw_bytes(plugin.json)` 的 Ed25519 签名。`\n` 表示一个 LF，`||` 表示字节拼接。同级 `plugin.json.sig` 为 128 个小写十六进制字符，可附一个 LF。描述签名覆盖权限、参数、预算、最低版本和视图等全部字段。
+4. 从独立的可信渠道读取预置公钥，格式为 64 个小写十六进制字符，可附一个 LF。禁止信任插件自带的公钥。校验描述签名、Schema 和语义关联，逐架构核对实际长度、摘要及制品签名。任一失败时不得安装或执行。
+
+### 通用插件离线校验
+
+先[恢复测试文件](github-releases.md#恢复测试文件)，再沿用第 1 节的 Python 环境，在仓库根目录核验已发布的双架构示例。
+
+```sh
+"$py" docs/plugin-v1.1/check.py --release plugins/load/plugin.json \
+  --key plugins/generic-release-key.hex --report plugins/load/report.example.json
+```
+
+社区作者可用 `--draft` 校验未发布的清单，并按[投稿指南](community-plugins.md)提交源码。新版本须同时支持两个架构。升级要求版本递增，不得扩大权限、提高时间或资源预算、缩短最小间隔。需要新增权限或更大预算时使用独立 ID 重新审核和授权。当前版本不支持自动降级。
 
 ### GitHub 下载约定
 
@@ -425,10 +445,11 @@ Media 的插件 ID 为 `nodepulse-media`，报告版本为整数 `1`，平台为
 
 清单和报告采用 [JSON Schema 2020-12](https://json-schema.org/draft/2020-12)。校验 Media 时先注册本地 report.schema.json，再加载 media.report.schema.json，禁止解析远程引用。Schema 负责结构校验，调用方另行验证摘要、字段关联、参数组合、任务归属与结果完整性。
 
+**本地回归**　在仓库根目录按第 1 节准备环境，执行 `npm ci --prefix server` 和 `npm --prefix server run test:catalog` 校验目录与界面。v1.1 [校验器测试](plugin-v1.1/test_check.py) 使用临时测试密钥及模拟制品，另需在两个架构上独立验收实际行为。
 
 | 阶段 | 验收条件 |
 |---|---|
-| 插件作者交付 | 两架构包、锁文件、清单、示例、报告约束、说明及测试齐全。--help 和 --version 离线可用。无效参数退出 2 且 stdout 为空 |
+| 插件作者交付 | 源码、锁文件、清单草稿、示例、报告约束、说明及测试齐全。--help 和 --version 离线可用。无效参数退出 2 且 stdout 为空 |
 | 协议测试 | 验证未知参数、超长输入、缺失字段、多行输出、非法 UTF-8、非零退出、跨节点回包、版本不符、重复任务、迟到结果 |
 | 资源测试 | 验证断网、慢响应、输出洪泛、子进程残留、取消与超时。确认并发被限制，探针 2 秒或 5 秒上报及终端输入不中断 |
 | 发布测试 | 覆盖篡改文件、错误架构、无效签名、权限扩大、拒绝降级、升级保留启停及卸载。校验失败时不会运行待验证文件 |

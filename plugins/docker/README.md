@@ -76,4 +76,4 @@ python3 -B ../../docs/plugin-v1.1/check.py --draft plugin.draft.json --report re
 
 实测报告也可以用校验器按参数核对，例如把 `--json` 输出存为 `report.json` 后运行 `check.py --draft plugin.draft.json --params '{"seconds":1,"detail":"full"}' --report report.json`。在没有 Docker 的机器上，实测输出应为 `summary` 状态 `unavailable` 的 7 行汇总且校验通过。
 
-更新版本时同步调整 Cargo 版本、锁文件、样例、校验和展示，再按[发布流程](../../docs/github-releases.md)签名并核对两个架构的附件。旧版本不可覆盖。
+更新版本时同步调整 Cargo 版本、锁文件、样例、校验和展示，已发布的双架构附件可按[下载校验说明](../../docs/github-releases.md)核对。旧版本不可覆盖。

@@ -63,7 +63,7 @@ cargo run --quiet --locked -- --version
 cargo run --quiet --locked -- --help
 ```
 
-从仓库根目录验证[草稿](plugin.draft.json)、[签名描述](plugin.json)、双架构发布包和静态目录。Python 环境沿用[插件标准第 1 节](../../docs/plugin-standard.md#11-本地试跑)。
+在仓库根目录先[恢复测试文件](../../docs/github-releases.md#恢复测试文件)，再验证[草稿](plugin.draft.json)、[签名描述](plugin.json)、双架构发布包和静态目录。Python 环境沿用[插件标准第 1 节](../../docs/plugin-standard.md#11-本地试跑)。
 
 ```sh
 "$py" docs/plugin-v1.1/check.py --draft plugins/trace/plugin.draft.json --report plugins/trace/report.example.json
@@ -72,7 +72,7 @@ npm --prefix server run test:catalog
 npm --prefix server run test:plugins
 ```
 
-构建新版本时同步更新 Cargo 版本、锁文件、草稿和样本。安装两个 musl target 后，在本目录执行以下命令。审核并验证新版本后，按[发布流程](../../docs/plugin-standard.md#通用插件上架命令)签名和更新目录。已发布版本禁止替换。
+构建新版本时同步更新 Cargo 版本、锁文件、草稿和样本。安装两个 musl target 后，在本目录执行以下命令。已发布版本可按[离线校验说明](../../docs/plugin-standard.md#通用插件离线校验)复核。
 
 ```sh
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld

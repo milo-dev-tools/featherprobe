@@ -8,7 +8,8 @@ SESSION_SECRET=change-me-local-session-secret-at-least-32-chars
 # SETUP_TOKEN and SESSION_SECRET to separate values (openssl rand -hex 32).
 # SETUP_TOKEN=
 
-# Optional project console. Leave all unset to make no requests.
-# PROJECT_URL=http://127.0.0.1:8790
+# Optional catalog, announcements, ads and version checks. Disabled by default.
+# PROJECT_URL=https://console.featherprobe.com
+# Optional panel domain registration requires both settings below.
 # PROJECT_DOMAIN=panel.example.org
 # PROJECT_INSTALL_KEY=

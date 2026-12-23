@@ -57,4 +57,4 @@ export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 cargo build --manifest-path plugins/load/Cargo.toml --release --locked --target aarch64-unknown-linux-musl --target x86_64-unknown-linux-musl
 ```
 
-更新版本时同步调整 Cargo 版本、锁文件、样例、校验和展示，再按[发布流程](../../docs/github-releases.md)签名并核对两个架构的附件。旧版本不可覆盖。
+更新版本时同步调整 Cargo 版本、锁文件、样例、校验和展示，已发布的双架构附件可按[下载校验说明](../../docs/github-releases.md)核对。旧版本不可覆盖。

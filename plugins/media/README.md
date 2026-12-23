@@ -89,16 +89,8 @@ cargo build --release --locked
 
 Linux 静态发布可使用 x86_64-unknown-linux-musl 或 aarch64-unknown-linux-musl 目标。交叉构建还须准备匹配的 C 编译器与链接器供 TLS 依赖使用。依赖版本已锁定在 Cargo.lock。
 
-## 签名发布
+## 下载校验
 
+从 [Media 版本页](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-media-v0.1.0)下载适配节点架构的 Linux 程序。macOS 构建仅供本地试跑。
 
-新版本由持有发布私钥的维护者完成以下步骤。
-
-1. 更新插件版本与 `plugins/media/manifest.json`，构建 Linux x86_64 和 aarch64 程序。将每份程序按 `nodepulse-media-linux-<架构>` 命名，同步到 `plugins/media/dist/` 和 `server/public/plugins/media/`。更新 `dist/SHA256SUMS` 及清单内对应的 `bytes` 和 `sha256`。
-2. 在发布者本地执行下面的命令。`--sign` 核对两份程序、大小与摘要，按平台写入清单签名。`--verify` 独立复核。签名覆盖插件 ID、版本、报告协议版本、平台、字节数和摘要，编码见[插件标准](../../docs/plugin-standard.md#发布包与签名)。
-
-   ```sh
-   ```
-
-3. 确认通过后，按[GitHub 发布流程](../../docs/github-releases.md)将签名清单与对应程序发布到 `nodepulse-media-v<版本>` 标签，核验后再部署匹配的 Worker 目录。Agent 使用构建时固定的公钥，后续兼容版本应沿用相同的签名密钥。
-
+Agent 按[清单](manifest.json)核对程序大小和 SHA-256，并用预置的 [Media 公钥](release-key.hex)验证 Ed25519 签名。签名覆盖插件 ID、版本、报告协议版本、平台、字节数和摘要。可参阅[签名格式](../../docs/plugin-standard.md#发布包与签名)和[下载校验说明](../../docs/github-releases.md#下载校验)。

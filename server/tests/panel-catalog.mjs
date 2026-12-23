@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import sample from "../../docs/project-plugins.example.json" with {type:"json"};
 import { snapshot } from "./feed-fixture.mjs";
-import { sha256 } from "../src/plugin-release.js";
+import { readFileSync } from "node:fs";
+import { KEYS, initialReleases, verifiedRelease, sha256 } from "../src/plugin-release.js";
 import { genericManifest } from "../src/plugin-contract.js";
 import { ProjectCatalog } from "../src/project-catalog.js";
 
@@ -13,6 +14,24 @@ const load = sample.plugins.find(p => p.id === "nodepulse-load");
 const tag = value => '"' + value.revision + '"';
 const reply = (value=sample,etag=tag(value)) => Response.json(value,{headers:{etag}});
 const unchanged = etag => new Response(null,{status:304,headers:etag ? {etag} : {}});
+
+test("documented catalog exactly matches the four verified bootstrap releases and local trust roots",async()=>{
+  const plugins = (await initialReleases()).sort((a,b)=>a.id.localeCompare(b.id));
+  const read = relative => readFileSync(new URL(relative,import.meta.url),"utf8").trim();
+  assert.equal(read("../../plugins/generic-release-key.hex"),KEYS.generic);
+  assert.equal(read("../../plugins/media/release-key.hex"),KEYS.media);
+  assert.deepEqual(await snapshot(plugins),sample);
+  assert.equal(plugins.length,4);
+  assert.equal(load.descriptor_json,readFileSync(new URL("../../plugins/load/plugin.json",import.meta.url),"utf8"));
+  assert.equal(load.descriptor_signature,read("../../plugins/load/plugin.json.sig"));
+  const malformed = {descriptor_json:load.descriptor_json+" ",descriptor_signature:load.descriptor_signature};
+  await assert.rejects(verifiedRelease(malformed),/签名/);
+  await assert.rejects(verifiedRelease(load,"nodepulse-load-v9.0.0"),/不匹配/);
+  const modified = structuredClone(media);
+  modified.manifest.artifacts["linux-aarch64"].bytes++;
+  await assert.rejects(verifiedRelease(modified),/签名/);
+  await assert.rejects(verifiedRelease({manifest:{...media.manifest,permissions:[]}}),/适配器/);
+});
 
 test("a fixed public request, five-minute cache, coalesced refresh and origin-local conditional GET",async t => {
   let now = Date.now();

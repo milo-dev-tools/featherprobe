@@ -4,7 +4,7 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 ## 安装和升级
 
-[Agent 0.12.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.12.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。发布和部署顺序见[维护者指南](../docs/github-releases.md)。
+[Agent 0.12.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.12.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。版本与下载校验见[校验说明](../docs/github-releases.md)。
 
 0.12.0 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
 

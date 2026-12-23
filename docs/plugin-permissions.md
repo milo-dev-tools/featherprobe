@@ -43,7 +43,7 @@
 
 | 接口 | 约束 |
 | --- | --- |
-| `GET /api/plugins` | 由服务端为支持的插件生成独立的 `permission_profiles`，按 ID 查找，校验版本和描述摘要。管理端在版本行给出 `permission_profile`。两者均不改变签名原文 |
+| `GET /api/plugins` | 由服务端为支持的插件生成独立的 `permission_profiles`，按 ID 查找，校验版本和描述摘要，保留签名原文 |
 | `POST /api/telegram/start` | 提交 `purpose=plugin`、`server_id`、`action` 和可选的 `plugin`（默认 `nodepulse-load`，另一项为 `nodepulse-security`）。绑定当前会话、连接、清单、节点、动作和已审核插件版本。凭证不能跨动作复用 |
 | `POST /api/servers/{id}/plugin-advanced` | 仅接受 `action`、可选的 `plugin`，以及 `totp`、`proof` 二选一。返回 HTTP 202 和任务 ID。与其他安装和检测互斥。仅读取有 60 秒冷却，安装不会延迟首次读取，重装不会清除冷却 |
 | `GET /api/servers/{id}/plugin-advanced/{run_id}` | 仅原会话可查询。安装与卸载返回状态，读取成功才返回汇总值。清单变化或连接失效后不可继续查看汇总 |
@@ -61,7 +61,7 @@
 
 ## 保持 Agent 轻量
 
-- **分档由已审核的功能决定。** 继续校验签名清单里的具体权限，禁止作者靠填写“高级”字段获得权限。社区 v1.1 投稿沿用普通沙箱。现有插件增加权限时遵循[发布规则](plugin-standard.md#通用插件上架命令)，不得随普通升级自动扩大权限。旧 Agent 可以继续运行独立的兼容基础版本，遇到不认识的权限直接拒绝。
+- **分档由已审核的功能决定。** 继续校验签名清单里的具体权限，禁止作者靠填写“高级”字段获得权限。社区 v1.1 投稿沿用普通沙箱。现有插件增加权限时遵循[升级规则](plugin-standard.md#通用插件离线校验)，不得随普通升级自动扩大权限。旧 Agent 可以继续运行独立的兼容基础版本，遇到不认识的权限直接拒绝。
 - **高级采集按需启动。** 商店安装时 Agent 自动校验内置的文件长度和 SHA-256，每次统计再核验文件和关联插件签名。只有专用采集器在降权、禁网后通过标准输入读取已打开的日志文件，输出固定格式摘要，完成、取消或超时即退出。禁止向普通插件传入任意命令、任意路径、原始日志或完整 Docker 套接字。常规 root 模式下，[Docker 组具有主机 root 级权限](https://docs.docker.com/engine/install/linux-postinstall/)。
 - **复用现有采集。** [Agent](../agent/src/main.rs) 已上报 `net_rx_total` 与 `net_tx_total`。[Hub](../server/src/index.js) 当前历史表只保存速率。月流量功能可在服务端保存计数基线、累加差值，处理节点重启、计数回退和账期切换。当前计数汇总除 `lo` 外的全部接口，可能含虚拟网卡的重复流量。面板应注明“节点估算”，按服务商账单核准，无需常驻流量插件。
 - **发布前实测。** 对比两种架构的二进制大小、空闲 RSS、任务运行期间整个服务的峰值内存及任务结束后的占用。现有[安装脚本](../install.sh)给整个服务设置 `MemoryMax=64M`、`CPUQuota=20%`。跑分如果受到该配额限制，必须标注限制，不能将结果当作整台 VPS 的性能。

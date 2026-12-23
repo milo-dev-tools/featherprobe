@@ -24,12 +24,11 @@
 - **下载和更新**　插件 ID、版本标签和二进制文件名保留 `nodepulse-` 前缀。Agent 0.8.0 和同版安装脚本使用原仓库地址。若遇到额外的仓库重定向，它们会拒绝下载。请用更新后的面板重新复制安装命令，已有节点可先[升级 Agent](#升级-agent)，再安装或更新插件。
 - **自建面板**　升级时沿用原 Worker 名、域名及 Durable Object 绑定。默认部署名和测试环境名见 [Wrangler 配置](server/wrangler.toml)。
 
-## 项目管理（可选）
+## 可选的官方服务
 
 **[面板接入文档](docs/project-console.md)** · [插件目录接口](docs/project-console.md#插件目录接入) · [插件 JSON 示例](docs/project-plugins.example.json)
 
-项目维护者可独立部署[项目管理端](docs/project-console.md)，管理安装域名、定时广告、公告和面板 / Agent 版本。自建面板默认关闭接入，仅在配置管理端地址后获取内容。安装统计需另外开启，仅登记完整域名并去重。版本比较在面板本地完成，升级由管理员执行。
-
+自建面板默认关闭接入。在面板 Worker 的变量中设置 `PROJECT_URL=https://console.featherprobe.com` 后，可同步插件目录、公告、轮播广告和版本信息。升级由管理员决定。只有另外配置 `PROJECT_DOMAIN` 和 `PROJECT_INSTALL_KEY` 才会登记面板域名。
 
 ## 指标上报间隔（心跳）
 
@@ -59,7 +58,7 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 
 在服务器页打开「检测与报告 → 通知与定时」，可按节点配置 [Telegram / Webhook 通知、定时检测与告警规则](docs/plugin-automation.md)。默认关闭，硬件测评保留逐次确认，SSH 统计保留独立授权。
 
-**[投稿社区插件](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)** · [Rust 模板和生成工具](https://github.com/milo-dev-tools/featherprobe-plugins) · [维护者审核发布指南](docs/community-plugins.md)
+**[投稿社区插件](https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md)** · [Rust 模板和生成工具](https://github.com/milo-dev-tools/featherprobe-plugins) · [投稿要求与审核进度](docs/community-plugins.md)
 
 开发者向社区仓库提交单个插件的源码 PR。检查通过后，维护者按提交审核，独立重建并签名，再从官方 GitHub Releases 同步到商店。社区插件详情可查看作者、审核源码、PR 和权限。面板配置项目目录后，符合 v1.1 的新社区插件可在刷新目录后安装，无需逐个部署 Worker。社区安装要求 Agent 0.8.1 或以上，并满足插件自身要求。
 
@@ -81,7 +80,7 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 
 在「检测报告」旁点「分享」，可为当前结果生成[限时只读链接](docs/plugin-store.md#分享检测报告)。默认 24 小时有效，隐藏节点身份和逐跳地址。持链接者无需登录，可筛选、展开明细或打印报告。
 
-在 `server/` 目录运行 `npm run preview:plugins` 可体验多插件布局和模拟节点。参阅[安装、授权与故障排查](docs/plugin-store.md)、[插件标准](docs/plugin-standard.md)、[通用签名上架](docs/plugin-standard.md#通用插件上架命令)和[Media 发布说明](plugins/media/README.md#签名发布)。
+在 `server/` 目录运行 `npm run preview:plugins` 可体验多插件布局和模拟节点。参阅[安装、授权与故障排查](docs/plugin-store.md)、[插件标准](docs/plugin-standard.md)和[下载校验](docs/github-releases.md)。
 
 ## 目录
 
@@ -89,11 +88,11 @@ Agent 0.4.0 起支持在线切换上报间隔。调整的是实时指标的刷�
 featherprobe/
 ├── agent/          Rust Agent（src/main.rs，构建见 agent/README.md）
 ├── collectors/     节点管理员单独授权的按需采集器
-├── plugins/        Media、系统性能诊断、路由跟踪与回程插件、签名发布工具、清单及测试
+├── plugins/        插件源码、清单及测试
 ├── docs/           插件商店使用说明和插件标准
 ├── server/         Cloudflare Worker + Durable Object + 面板（public/）
 ├── install.sh      Agent 一键安装脚本（与 server/public/install.sh 保持同步）
-├── scripts/        GitHub Releases 发布工具
+├── scripts/        Linux 双架构构建和发布文件恢复工具
 ├── tests/          全链路端到端测试（真 Agent + 本地服务端）
 ├── REPORT.md       MVP 实测报告（RSS、二进制大小、测试结果、限制）
 └── README.md
@@ -137,7 +136,7 @@ npm run deploy                           # wrangler deploy
 部署后拿到 `https://nodepulse.<你的子域>.workers.dev`（也可绑自己的域名）。
 打开面板，用 `ADMIN_PASSWORD` 登录。
 
-Agent 与插件通过 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 按版本独立发布。面板部署只需引用已验证的发布版本。维护者请先按[发布流程](docs/github-releases.md)上传并核对文件，再部署引用这些版本的面板。
+Agent 与插件通过 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 按版本独立发布。面板部署只需引用已验证的发布版本。参阅[版本与下载校验](docs/github-releases.md)。
 
 默认环境使用 `npm run deploy -- --name <已部署的脚本名> --keep-vars` 保留控制台中的用量变量。使用命名环境时请选中对应环境。现有测试站用 `npm run deploy:test`，保留用量变量和 R2 归档绑定。
 
@@ -190,12 +189,8 @@ FEATHERPROBE_TOKEN='<token>' ./target/release/nodepulse-agent
 
 ```bash
 npm ci --prefix server
+python3 scripts/restore-releases.py
 npm --prefix server run test:releases
-python3 -m venv .venv
-py=.venv/bin/python
-"$py" -m pip install -r docs/plugin-v1.1/requirements.txt
-# 校验 Media 双架构发布文件、摘要和签名
-# 按 docs/plugin-standard.md 第 1 节准备 Python 开发环境后校验通用签名包
 npm --prefix server run test:catalog
 npm --prefix server run test:plugins
 npm --prefix server run test:permissions

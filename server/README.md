@@ -22,6 +22,7 @@ npm run dev                      # wrangler dev --local，http://127.0.0.1:8787
 
 ## 首次安装与现有站点
 
+升级 FeatherProbe 时保留原有 Worker 名、域名、密钥及 Durable Object 绑定。项目默认使用 `nodepulse`，测试环境使用 `nodepulse-test`。用量统计的 `CF_WORKER_NAME` 仍填实际的脚本名。使用 Agent 0.8.0 的节点请参阅[仓库迁移说明](../docs/github-releases.md#仓库迁移)。
 
 新站可使用安装向导。在空实例上保留 `ADMIN_PASSWORD` 未设置，分别生成两个不同的随机串，例如独立运行两次 `openssl rand -hex 32`。将第一个保存为 `SESSION_SECRET`，第二个保存为 `SETUP_TOKEN`。会话密钥至少 32 个字符，安装码为 32 至 256 个可见 ASCII 字符，不含空格。线上用 Wrangler 交互录入，本地用 `.dev.vars`。
 
@@ -49,18 +50,17 @@ npm run deploy
 - `--pill-<用途>-fg` 和 `--pill-<用途>-bg` 分别控制文字与背景。`light-dark()` 中第一个值用于浅色，第二个用于深色。导出的分享卡固定使用浅色。
 - 在线、成功和已恢复用 `success`，离线和失败用 `danger`，告警、受限和待处理用 `warning`，进行中和可更新用 `info`。停用、未配置、版本和计数用 `neutral`，推荐和广告用 `accent`。筛选项分别用 `selected` 和 `idle` 表示选中与未选中。
 - 新标签可写成 `<span data-pill="success">已启用</span>`，组件自行设置间距和圆角。保留文字或图标，让用户能直接识别含义。
+- 面板和公开报告直接加载同一份色板。
 
-本地运行 `npm run test:capsules` 检查三个页面入口和构建结果。安装 Chrome 与 `playwright-core` 后还会校验明暗主题的实际渲染颜色。
+本地运行 `npm run test:capsules` 检查页面引用。安装 Chrome 与 `playwright-core` 后还会校验明暗主题的实际渲染颜色。
 
-## 项目管理（可选）
+## 可选的官方服务
 
 **[面板接入文档](../docs/project-console.md)** · [插件目录接口](../docs/project-console.md#插件目录接入) · [插件 JSON 示例](../docs/project-plugins.example.json)
 
-项目维护者可独立部署[项目管理端](../docs/project-console.md)，管理安装域名、定时广告、公告和面板 / Agent 版本。自建面板默认关闭接入，仅在配置管理端地址后获取内容。安装统计需另外开启，仅登记完整域名并去重。版本比较在面板本地完成，升级由管理员执行。
+自建面板默认关闭接入。在面板 Worker 的变量中设置 `PROJECT_URL=https://console.featherprobe.com` 后，可同步插件目录、公告、轮播广告和版本信息。升级由管理员决定。只有另外配置 `PROJECT_DOMAIN` 和 `PROJECT_INSTALL_KEY` 才会登记面板域名。
 
-
-真实面板配置 `PROJECT_URL` 后，仪表盘、插件商店可分别展示最多 5 条轮播广告。插件商店同步已验证的上架目录，点击「刷新目录」可立即同步。安装或更新仍须匹配面板内置的已审核版本及产物，项目管理端无法通过展示字段增加执行权限。下架会隐藏商店条目，节点上的插件仍可管理和卸载。
-
+在插件商店点击「刷新目录」可立即同步。面板校验发布信息，Agent 在安装前验证签名和文件摘要。目录下架后，已安装的插件仍可在节点上管理和卸载。
 
 ## 指标上报间隔（心跳）
 
@@ -83,7 +83,7 @@ Hub 通过 `set_report_interval` 下发需要改变的秒数，显式 `seconds: 
 
 [报告分享](../docs/plugin-standard.md#81-报告分享) 使用现有 Hub SQLite 和 `SESSION_SECRET`，无需额外绑定。公开页入口为 `/share`，只读取管理员创建的快照。使用 Node 22.13+ 在本目录运行 `npm run test:sharing` 可验证字段审核、公开页面、真实 Worker 接口和到期清理。已有 Chrome 和 `playwright-core` 时可用 `npm run test:sharing:ui` 验证面板、复制链接和撤销。
 
-通用插件需要 Agent 0.5.0 或更高版本和 `plugin_generic_v1`。正式目录由[通用插件发布工具](../docs/plugin-standard.md#通用插件上架命令)离线生成。请先按[GitHub 发布流程](../docs/github-releases.md)上传、核验对应版本，再部署新的 Worker 目录。
+通用插件需要 Agent 0.5.0 或更高版本和 `plugin_generic_v1`。插件作者可参阅[社区投稿要求](../docs/community-plugins.md)。安装出现问题时，请核对[版本与下载校验](../docs/github-releases.md)。
 
 面板支持[硬件测评逐次确认](../docs/plugin-standard.md#73-硬件测评逐次确认)。在此目录运行 `npm run test:benchmark` 即可使用临时签名与本地模拟节点验证。硬件测评 0.2.0 支持单测网络及联测，运行要求 Agent 0.12.0 或更高版本并上报 `plugin_benchmark_v1`。
 

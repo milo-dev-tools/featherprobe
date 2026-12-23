@@ -62,4 +62,4 @@ python3 -B ../../docs/plugin-v1.1/check.py --draft plugin.draft.json --report re
 cargo build --release --locked --target aarch64-unknown-linux-musl --target x86_64-unknown-linux-musl
 ```
 
-已有快照随源码提供。仅在准备新版本时用 `python3 data/build.py /path/to/ip2asn-v4-u32.tsv.gz` 重新生成，记录来源和摘要，更新样例并复查线路映射。双架构制品、签名和目录按[上架流程](../../docs/plugin-standard.md#通用插件上架命令)发布，禁止替换已发行版本。
+已有快照随源码提供。仅在准备新版本时用 `python3 data/build.py /path/to/ip2asn-v4-u32.tsv.gz` 重新生成，记录来源和摘要，更新样例并复查线路映射。已发布的双架构制品可按[离线校验说明](../../docs/plugin-standard.md#通用插件离线校验)复核。

@@ -39,16 +39,16 @@
 
 要体验节点较多时的操作，在 `server/` 运行 `PREVIEW_NODES=142 npm run preview:plugins`。可指定 6 至 254 台。搜索「边缘网关」可看到两个同名的香港节点，分别属于生产环境和测试环境，ID 为 `srv_demo007` 与 `srv_demo008`。两台的插件状态相互独立。
 
-内置目录包含 Media、系统性能诊断、路由跟踪工具和回程线路检测。IP Info、Network、System 和 Benchmark 的示例清单与数据仅存在于 `tests/plugin-preview.mjs`，不会随 Worker 静态资源发布。
+内置目录包含 Media、系统性能诊断、路由跟踪、回程线路检测、Docker 容器监控、安全巡检、硬件测评和 IP 质量。预览使用模拟节点与示例数据，实际可安装的版本以面板目录和节点能力为准。
 
 - Hub 从 [注册表](../server/src/plugins.js) 返回 `GET /api/plugins`。其中 `plugins` 是已注册的清单，`supported` 列出具备服务端适配器的 ID。只有清单的条目标为「暂未适配」。节点上报只提供安装状态。尚未登记的 ID 仅暂存版本和摘要等清单字段，不授予执行权限。
 - 面板用清单生成 `integer`、`enum` 和 `enum_list` 控件。通用插件按声明渲染表格、指标、状态和柱状图或折线图。管理员也可查看转义后的 JSON。Media 另有双栈视图。报告查询可携带 `?plugin=<id>`，省略时默认查询 Media。管理请求、缓存、结果和最近成功记录按节点与插件区分，每台节点仍只允许一个活动任务。
 - [社区插件](community-plugins.md)通过源码 PR 审核并由官方签名。点击商店「投稿插件」可查看指南。详情页的绿色「社区认证」标记提供审核来源，蓝色「官方插件」标记对应官方维护的项目。动态上架需要面板配置 `PROJECT_URL` 和节点 Agent ≥ 0.8.1。目录刷新失败时暂停动态安装，已登记的版本仍可按实机状态管理。
-- 内置通用插件按[发布流程](plugin-standard.md#通用插件上架命令)审核、签名、生成目录并部署。当前支持本机只读和经审核的 HTTPS、IPv4 ICMP 检测。[硬件测评 0.2.0](../plugins/benchmark/README.md) 支持单测网络及联测，默认不联网。要求 Agent 0.12.0 或更高版本，运行前需[逐次确认](plugin-standard.md#73-硬件测评逐次确认)资源用量。Agent 0.3.0 和 0.4.0 只识别 Media。
+- 内置通用插件使用[已签名的描述文件](plugin-standard.md#v11-发布描述与验签)。当前支持本机只读和经审核的 HTTPS、IPv4 ICMP 检测。[硬件测评 0.2.0](../plugins/benchmark/README.md) 支持单测网络及联测，默认不联网。要求 Agent 0.12.0 或更高版本，运行前需[逐次确认](plugin-standard.md#73-硬件测评逐次确认)资源用量。Agent 0.3.0 和 0.4.0 只识别 Media。
 
 ## 首次设置
 
-使用本分支的 `server/` 部署 HTTPS 面板，保留仓库目录结构。维护者先将签名制品发布到 [GitHub Releases](github-releases.md)，核验后再用 Wrangler 部署匹配的商店目录。Hub 自动建表，无需新建 D1、KV 或另一套 Worker。
+按[面板说明](../server/README.md#部署到-cloudflare)部署 HTTPS 面板。使用在线目录时，另行[配置官方服务](project-console.md)。Hub 自动建表，无需新建 D1、KV 或另一套 Worker。
 
 ### 新增节点
 
@@ -58,7 +58,7 @@
 
 ### 已有节点升级并授权
 
-发布新版本后，已有节点的 Agent 仍需管理员手动升级。**先结束该节点的终端会话和检测任务。** 使用原脚本部署的 systemd 节点，可在商店复制升级授权命令到 VPS 执行。该命令从 [Agent 0.8.1](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.8.1) 的发布标签获取安装脚本，校验通过后传入 `--upgrade --allow-plugin-install`。
+发布新版本后，已有节点的 Agent 仍需管理员手动升级。**先结束该节点的终端会话和检测任务。** 使用原脚本部署的 systemd 节点，可在商店复制升级授权命令到 VPS 执行。该命令从 [Agent 0.12.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.12.0) 的发布标签获取安装脚本，校验通过后传入 `--upgrade --allow-plugin-install`。
 
 升级脚本保留现有连接配置，设置安装授权并重启 Agent，无需重新创建服务器或获取令牌。只传 `--upgrade` 会保留原授权状态，传 `--upgrade --disable-plugin-install` 可在升级时撤销安装授权。重启会结束该进程管理的终端和检测。原来以非 root 身份运行或使用明文 WS 的节点还需要满足上面的运行条件。手动部署可参照 [Agent 说明](../agent/README.md) 配置环境变量，重新启动服务后查看清单。
 
@@ -156,8 +156,8 @@ Agent 0.3.0 兼容内置摘要匹配的旧版 Media 0.1.0。若需离线首次�
 ## 验证
 
 ```sh
-# 从仓库根目录校验两个 Linux 平台的签名及静态文件
-# 通用校验需先按插件标准第 1 节准备 Python 环境
+# 从仓库根目录恢复测试文件，按发布清单核验下载内容
+python3 scripts/restore-releases.py
 (cd plugins/load && cargo test --locked --offline)
 (cd plugins/trace && cargo test --locked)
 # 以非 root 用户验证安装、升级、撤销和回滚，仅使用模拟服务和临时目录
