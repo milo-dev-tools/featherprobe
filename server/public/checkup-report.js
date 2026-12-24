@@ -4,7 +4,7 @@
 // private report markup, manifest labels, run parameters or arbitrary strings.
 const checkupReport = (() => {
   const formats = {
-    load:["0.1.0","0.2.0","0.2.1"], media:["0.1.0","0.2.0"], trace:["0.1.0"],
+    load:["0.1.0","0.2.0","0.2.1"], media:["0.1.0","0.2.0","0.2.1"], trace:["0.1.0"],
     backtrace:["0.1.0","0.2.0"], benchmark:["0.1.0","0.2.0","0.3.0","0.4.0"],
     ipquality:["0.1.0","0.2.0"], security:["0.1.0","0.2.0"], docker:["0.1.0"],
     mailcheck:["0.1.0"], netdiag:["0.1.0"], trinet:["0.1.0"], tcproute:["0.1.0"], regionspeed:["0.1.0"],
@@ -68,7 +68,7 @@ const checkupReport = (() => {
   function media(rows,params,version) {
     const families=params.ip==="both"?[4,6]:[Number(params.ip)];
     const fields=["service","ip_version","status","reason","region_hint","region_source","http_status","elapsed_ms","truncated"];
-    if (version==="0.2.0") fields.push("access","dns_evidence");
+    if (mediaLabels.hasEvidence(version)) fields.push("access","dns_evidence");
     check(Array.isArray(params.services) && rows.length===families.length*params.services.length);
     const seen=new Set();
     const evidence=rows.map(r=>{
@@ -166,7 +166,7 @@ const checkupReport = (() => {
 
   function benchmark(rows,params,version) {
     const data=values(rows), chosen=params.items;
-    check(Array.isArray(chosen) && benchmarkDisplay({id:"nodepulse-benchmark",version},rows,["note"],chosen,params.disk_mode));
+    check(Array.isArray(chosen) && benchmarkDisplay({id:"featherprobe-benchmark",version},rows,["note"],chosen,params.disk_mode));
     const items=[];
     let partial=false;
     function metric(label,unit,...keys) {
@@ -298,8 +298,8 @@ const checkupReport = (() => {
     try {
       const {id,version,schema_version,descriptor_sha256}=plugin;
       const {report,params}=run;
-      const name=id.slice("nodepulse-".length);
-      check(id==="nodepulse-"+name && Object.hasOwn(formats,name) && formats[name].includes(version) &&
+      const name=id.slice("featherprobe-".length);
+      check(id==="featherprobe-"+name && Object.hasOwn(formats,name) && formats[name].includes(version) &&
         run.status==="succeeded" && run.plugin===id && report.plugin===id && schema_version===1 &&
         report.schema_version===1 && run.schema_version===1 && run.version===version && report.version===version &&
         (run.descriptor_sha256??null)===(descriptor_sha256??null) && params && Array.isArray(report.results) &&

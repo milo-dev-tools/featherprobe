@@ -11,7 +11,7 @@ import sampleReturn from "../../plugins/backtrace/report.example.json" with {typ
 import template from "../../docs/plugin-v1.1/template/plugin.draft.json" with {type:"json"};
 import sampleTemplate from "../../docs/plugin-v1.1/template/report.example.json" with {type:"json"};
 
-const manifest = id => genericManifest(approved.find(p=>p.manifest.id === "nodepulse-"+id));
+const manifest = id => genericManifest(approved.find(p=>p.manifest.id === "featherprobe-"+id));
 const load = manifest("load"), bench = manifest("benchmark");
 const trace = manifest("trace"), backtrace = manifest("backtrace");
 const metric = (kind,op="gt",value=32.4) => ({field:"value",op,value,match:{key:"kind",value:kind}});
@@ -140,7 +140,7 @@ test("signed status views define plugin-specific states and neutral readings nev
 });
 
 test("arbitrary signed labels and row keys cannot leak to outbound text or the persisted baseline",()=>{
-  const plugin = {id:"nodepulse-custom",report:{row_key:["host"],fields:{
+  const plugin = {id:"featherprobe-custom",report:{row_key:["host"],fields:{
     host:{type:"string",label:"private_host"},state:{type:"enum",label:"private_label",choices:["ok","private_value"]},
   }},views:[{type:"status",field:"state",positive:["ok"],negative:["private_value"]}]};
   const results = Array.from({length:512},(_,i)=>({host:"private_target_"+i,state:i%2 ? "ok":"private_value"}));

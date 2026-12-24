@@ -33,8 +33,8 @@ function scheduledParams(m,c) {
   if (!schedulable(m) || !between(c.interval_min,minInterval(m),MAX_INTERVAL) || !c.params) return null;
   const params=normalizeParameters(c.params,m);
   // Sensitive process and source IP details are manual only.
-  if (m.id==="nodepulse-load" && m.parameters.processes && params?.processes!=="summary") return null;
-  if (m.id==="nodepulse-security" && m.parameters.detail && params?.detail!=="summary") return null;
+  if (m.id==="featherprobe-load" && m.parameters.processes && params?.processes!=="summary") return null;
+  if (m.id==="featherprobe-security" && m.parameters.detail && params?.detail!=="summary") return null;
   return params;
 }
 function validate(m,c,available) {
@@ -264,12 +264,12 @@ export class PluginAutomation {
     }
     const clean=s=>String(s).replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g," ").slice(0,64);
     const name=clean(node.name);
-    const title=m.id==="nodepulse-media"?"流媒体检测":
-      m.id==="nodepulse-load"?(m.version==="0.1.0"?"系统负载快照":"系统性能诊断"):
+    const title=m.id==="featherprobe-media"?"流媒体检测":
+      m.id==="featherprobe-load"?(m.version==="0.1.0"?"系统负载快照":"系统性能诊断"):
       m.id===tcpRoute.id?"TCP 回程线路检测":m.id===trinet.id?"全国三网质量":
-      m.id==="nodepulse-benchmark"?"硬件测评":m.id==="nodepulse-backtrace"?"回程线路检测":
-      m.id==="nodepulse-trace"?"HTTPS 路由跟踪":m.id==="nodepulse-docker"?"Docker 容器监控":
-      m.id==="nodepulse-security"?"安全巡检":m.id==="nodepulse-ipquality"?"IP 质量检测":m.id;
+      m.id==="featherprobe-benchmark"?"硬件测评":m.id==="featherprobe-backtrace"?"回程线路检测":
+      m.id==="featherprobe-trace"?"HTTPS 路由跟踪":m.id==="featherprobe-docker"?"Docker 容器监控":
+      m.id==="featherprobe-security"?"安全巡检":m.id==="featherprobe-ipquality"?"IP 质量检测":m.id;
     const message=["FeatherProbe · "+labels[event],name+" · "+title,new Date(now).toISOString(),
       summary,report_url && "登录查看报告 "+report_url].filter(Boolean).join("\n");
     const data={event:"plugin_"+event,server_id:row.server,server_name:name,plugin:m.id,version:m.version,

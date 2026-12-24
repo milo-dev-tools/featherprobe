@@ -8,14 +8,16 @@ import { once } from "node:events";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import { catalog } from "../src/plugins.js";
-import sample from "../../docs/project-plugins.example.json" with {type:"json"};
+import {storeCatalog} from "./feed-fixture.mjs";
+
+const sample = await storeCatalog();
 
 const listing = id => {
   const {version,name,description,category,icon,featured,sort_order,min_agent_version,release_url} =
     sample.plugins.find(p => p.id === id);
   return {id,version,name,description,category,icon,featured,sort_order,min_agent_version,release_url,compatible:true};
 };
-const load = listing("nodepulse-load"), media = listing("nodepulse-media");
+const load = listing("featherprobe-load"), media = listing("featherprobe-media");
 
 test("project listings restrict downloads without changing signed manifests or installed capabilities", async () => {
   const local = await catalog().json(), original = structuredClone(local);
@@ -73,7 +75,7 @@ test("store shows escaped project copy, respects availability, refreshes and ret
     page.on("pageerror",e => errors.push(e.message));
     const custom = {...load,name:'<img src="x"> 项目负载',description:"负载 <b>简介</b>",featured:true,
       icon:'"></svg><img src="x">',release_url:"https://example.invalid/",min_agent_version:"0.9.0"};
-    const future = {...media,id:"nodepulse-future",category:"tools",icon:"network",name:"新工具",compatible:false,sort_order:5};
+    const future = {...media,id:"featherprobe-future",category:"tools",icon:"network",name:"新工具",compatible:false,sort_order:5};
     let project = {status:"ok",entries:[{...media,compatible:false},future,custom]};
     let refreshes = 0;
     await page.route(origin+"/api/plugins*", async route => {
@@ -118,13 +120,13 @@ test("store shows escaped project copy, respects availability, refreshes and ret
     project = {status:"ok",entries:[]};
     await page.click("[data-ps=refresh]");
     await page.getByText("暂时没有上架的插件").waitFor();
-    assert.equal(await page.evaluate(() => installedPlugins(state.servers.get("hk")).some(p=>p.id==="nodepulse-load")),true);
+    assert.equal(await page.evaluate(() => installedPlugins(state.servers.get("hk")).some(p=>p.id==="featherprobe-load")),true);
     project = {status:"failed",entries:null};
     await page.click("[data-ps=refresh]");
     await page.getByText(/面板内置目录/).waitFor();
     assert.ok(await cards.count() >= 4);
     assert.equal(refreshes,3);
-    const ipCard = cards.filter({has:page.locator('[data-id="nodepulse-ipquality"]')});
+    const ipCard = cards.filter({has:page.locator('[data-id="featherprobe-ipquality"]')});
     assert.equal(await ipCard.locator("h2").innerText(),"IP 质量");
     assert.equal(await ipCard.locator(".ps-card-body p").count(),0);
     await ipCard.locator("[data-ps=detail]").click();
@@ -137,7 +139,7 @@ test("store shows escaped project copy, respects availability, refreshes and ret
     await page.click("[data-ps=back]");
     assert.equal(await page.locator(".ps-contribute").getAttribute("href"),
       "https://github.com/milo-dev-tools/featherprobe-plugins/blob/main/CONTRIBUTING.md");
-    const id = "nodepulse-sample", version = "0.1.0", sha = "a".repeat(40);
+    const id = "featherprobe-sample", version = "0.1.0", sha = "a".repeat(40);
     const digest = "a".repeat(64), image = "/api/plugin-icons/"+digest+".svg";
     await page.route(origin+image,route=>route.fulfill({
       contentType:"image/svg+xml",body:'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle r="30" cx="32" cy="32"/></svg>',

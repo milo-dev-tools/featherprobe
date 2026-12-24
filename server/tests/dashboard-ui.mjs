@@ -61,7 +61,7 @@ test("dashboard uses live Agent locations and history, handles globe controls an
     await api("login","POST",{password});
     const nodes = [];
     for (const name of ["Tokyo A","Tokyo B","Pending"]) nodes.push(await api("servers","POST",{name},201));
-    const media = {id:"nodepulse-media",version:"0.1.0",schema_version:1,enabled:true};
+    const media = {id:"featherprobe-media",version:"0.1.0",schema_version:1,enabled:true};
     await Promise.all(metrics.map((sample,i)=>connect(base,nodes[i],sample,agents,i===0 ? [media] : [])));
     const {points,now} = await api("overview");
     // Samples arriving across a minute boundary may be in two separate buckets.
@@ -156,13 +156,13 @@ test("dashboard uses live Agent locations and history, handles globe controls an
     await page.click('[data-map="close"]');
 
     // Server shortcuts always land on the overview, even with exactly one plugin.
-    await page.waitForSelector('#grid [data-node-plugin="nodepulse-media"]');
+    await page.waitForSelector('#grid [data-node-plugin="featherprobe-media"]');
     await page.click(`[data-quick="${nodes[0].id}"] b`);
     await page.waitForSelector('#drawer [data-detail-panel="overview"] #d-metrics');
     assert.equal(await page.innerText("#d-name"),"Tokyo A");
     assert.equal(await page.innerText("#d-plugin-count"),"1");
     await page.click('[data-detail-tab="plugins"]');
-    await page.waitForSelector('#d-plugin-panel [data-node-plugin="nodepulse-media"]');
+    await page.waitForSelector('#d-plugin-panel [data-node-plugin="featherprobe-media"]');
     await page.click("#drawer-close");
     assert.ok(await planet.isVisible());
 

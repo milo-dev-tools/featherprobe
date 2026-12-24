@@ -1,10 +1,10 @@
 import lock from "./release-lock.json" with { type:"json" };
-import { LEGACY_REPO, REPO } from "./plugin-release.js";
+import { REPO } from "./plugin-release.js";
 
 const { version, installer_sha256: digest } = lock.agent;
-if (![REPO,LEGACY_REPO].includes(lock.repository) || !/^\d+\.\d+\.\d+$/.test(version) ||
+if (lock.repository !== REPO || !/^\d+\.\d+\.\d+$/.test(version) ||
     !/^[a-f0-9]{64}$/.test(digest)) throw Error("Invalid Agent release");
-const tag = "nodepulse-agent-v" + version;
+const tag = "featherprobe-agent-v" + version;
 const root = "https://github.com/" + REPO + "/releases/";
 
 // Do not pipe an unchecked response into a privileged shell. The node's
@@ -21,7 +21,7 @@ function command(args) {
 export function installCommand(origin, id, token, seconds, allow) {
   const url = new URL(origin);
   if (url.origin !== origin || !["http:","https:"].includes(url.protocol) || origin.includes("'") ||
-      !/^srv_[a-z0-9]+$/.test(id) || !/^np_[a-zA-Z0-9_-]+$/.test(token) || ![2,5].includes(seconds))
+      !/^srv_[a-z0-9]+$/.test(id) || !/^fp_[a-zA-Z0-9_-]+$/.test(token) || ![2,5].includes(seconds))
     throw Error("Invalid installer parameters");
   return command(`--server '${origin}' --id ${id} --token ${token} --interval ${seconds}${allow?" --allow-plugin-install":""}`);
 }

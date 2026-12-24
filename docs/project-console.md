@@ -38,14 +38,12 @@ curl -i -sS https://console.featherprobe.com/api/submissions/123
 
 ### Worker 请求示例
 
-支持新版诊断插件的面板 Worker 会附加 `X-FeatherProbe-Catalog: 2`。省略该请求头时返回旧面板兼容目录，隐藏全国三网、TCP 回程、分地区测速、网络环境诊断和邮件可用性。硬件测评、系统性能诊断、IP 质量和流媒体检测升级时，旧面板沿用升级前已上架的兼容版本及其展示信息。主动下架某个插件后，两类面板都会隐藏它。兼容目录不会自动启用待审核或已主动下架的版本。
-
-两个目录共用相同的签名校验规则。响应包含 `Vary: X-FeatherProbe-Catalog`，客户端应分别缓存目录和对应的 `ETag`。图标接口不需要此请求头。
+目录仅返回当前已上架的版本。客户端可使用响应中的 `ETag` 发起条件请求。上架或下架后，目录及其修订值会同步更新。
 
 以下命令可直接查看响应头和公开目录。开发面板时可参考 [Worker 目录客户端](../server/src/project-catalog.js) 和[验签代码](../server/src/plugin-release.js)。
 
 ```sh
-curl -i -sS -H 'X-FeatherProbe-Catalog: 2' https://console.featherprobe.com/api/plugins
+curl -i -sS -H 'X-FeatherProbe-Catalog: 3' https://console.featherprobe.com/api/plugins
 ```
 
 ### 响应格式
@@ -60,8 +58,8 @@ curl -i -sS -H 'X-FeatherProbe-Catalog: 2' https://console.featherprobe.com/api/
 
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
-| `id`、`version` | string | 例如 `nodepulse-load`、`0.2.0`。版本按三段非负整数比较 |
-| `standard_version` | string | `1.1` 为通用插件，`1.0` 仅适用于 `nodepulse-media` |
+| `id`、`version` | string | 例如 `featherprobe-load`、`0.2.0`。版本按三段非负整数比较 |
+| `standard_version` | string | `1.1` 为通用插件，`1.0` 仅适用于 `featherprobe-media` |
 | `name`、`description` | string | 商店标题和纯文本简介，分别最多 64 和 240 字符 |
 | `category` | string | 展示分类，取 `network`、`system`、`media` 或 `tools`。官方硬件测评固定为 `benchmark` |
 | `icon` | string | 备用图标键，取 `activity`、`network`、`globe`、`cpu`、`hard-drive`、`server`、`gauge`、`puzzle`（按分类）或 `media` |
@@ -80,8 +78,8 @@ curl -i -sS -H 'X-FeatherProbe-Catalog: 2' https://console.featherprobe.com/api/
 通过验签且符合 v1.1 通用执行器的插件可在目录刷新时动态登记。Hub 在本地 SQLite 保存最多 200 份动态版本凭证，休眠恢复后再验签。`previous` 提供已替换的旧清单，只有 ID、版本和描述摘要与实机相符时才能使用。新安装和更新要求目录状态为 `ok`，动态版本最低 Agent 为 0.8.1。目录下架或不可用时暂停动态安装，保留已登记版本的管理。Media 专用适配器或新增协议能力仍需发布相应代码。
 
 1. 建议每 5 分钟同步一次，支持手动刷新。保留上次响应的 `ETag`，下次按原值发送 `If-None-Match`。收到 304 时复用上次快照。超时、非 200/304、超限、未知协议版本或验签失败时保留上一份可信目录，首次失败可使用随面板发布的本地目录。成功返回空数组表示全部下架。
-2. 通用插件先用随面板发布的 [通用公钥](../plugins/generic-release-key.hex) 验证 `nodepulse-plugin-v1.1\n` 加原文的 Ed25519 签名，并独立核对原文 SHA-256。禁止重新序列化后验签。通过后解析原文，校验 ID、版本、参数、权限、资源限制与报告定义。可调用 [genericManifest](../server/src/plugin-contract.js) 构造面板条目，传入 `{...JSON.parse(p.descriptor_json), descriptor_sha256: p.descriptor_sha256}`。完整约束见[插件标准](plugin-standard.md)。
-3. Media 使用面板内置适配器和 [Media 公钥](../plugins/media/release-key.hex)。Media 只有产物签名，需固定本地参数、权限和限制。两个协议均需验证 Linux x86_64、aarch64 产物签名，并与外层 ID、版本和目标架构核对。签名消息为 `nodepulse-release-v1\n{id}\n{version}\n1\n{platform}\n{bytes}\n{sha256}\n`，其中 platform 为 `linux-x86_64` 或 `linux-aarch64`。公钥始终来自本地信任配置。
+2. 通用插件先用随面板发布的 [通用公钥](../plugins/generic-release-key.hex) 验证 `featherprobe-plugin-v1.1\n` 加原文的 Ed25519 签名，并独立核对原文 SHA-256。禁止重新序列化后验签。通过后解析原文，校验 ID、版本、参数、权限、资源限制与报告定义。可调用 [genericManifest](../server/src/plugin-contract.js) 构造面板条目，传入 `{...JSON.parse(p.descriptor_json), descriptor_sha256: p.descriptor_sha256}`。完整约束见[插件标准](plugin-standard.md)。
+3. Media 使用面板内置适配器和 [Media 公钥](../plugins/media/release-key.hex)。Media 只有产物签名，需固定本地参数、权限和限制。两个协议均需验证 Linux x86_64、aarch64 产物签名，并与外层 ID、版本和目标架构核对。签名消息为 `featherprobe-release-v1\n{id}\n{version}\n1\n{platform}\n{bytes}\n{sha256}\n`，其中 platform 为 `linux-x86_64` 或 `linux-aarch64`。公钥始终来自本地信任配置。
 4. 将商店文案、推荐和排序独立于执行清单保存。禁止用展示字段覆盖签名参数、权限、下载地址或适配器。安装和更新仍由管理员确认，Agent 自行选择 GitHub 固定版本并校验文件。下架后停止提供新安装，保留已安装插件的本地管理和卸载能力，禁止自动卸载或降级。
 
 社区条目另带 `community_json` 原文和 `community_signature`。用通用公钥验证 `featherprobe-community-v1\n` 加原文的签名，核对固定社区仓库、PR、作者、提交、版本和描述摘要。只使用通过校验的信息生成作者及源码链接。

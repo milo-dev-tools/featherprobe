@@ -9,8 +9,8 @@ import { genericManifest } from "../src/plugin-contract.js";
 import { ProjectCatalog } from "../src/project-catalog.js";
 
 const origin = "https://console.example.org";
-const media = sample.plugins.find(p => p.id === "nodepulse-media");
-const load = sample.plugins.find(p => p.id === "nodepulse-load");
+const media = sample.plugins.find(p => p.id === "featherprobe-media");
+const load = sample.plugins.find(p => p.id === "featherprobe-load");
 const tag = value => '"' + value.revision + '"';
 const reply = (value=sample,etag=tag(value)) => Response.json(value,{headers:{etag}});
 const unchanged = etag => new Response(null,{status:304,headers:etag ? {etag} : {}});
@@ -22,11 +22,11 @@ test("documented catalog exactly matches the four verified bootstrap releases an
   assert.equal(read("../../plugins/media/release-key.hex"),KEYS.media);
   assert.deepEqual(await snapshot(plugins),sample);
   assert.equal(plugins.length,4);
-  assert.equal(load.descriptor_json,readFileSync(new URL("../public/plugins/load/0.2.0/plugin.json",import.meta.url),"utf8"));
-  assert.equal(load.descriptor_signature,read("../public/plugins/load/0.2.0/plugin.json.sig"));
+  assert.equal(load.descriptor_json,readFileSync(new URL("../public/plugins/load/0.2.1/plugin.json",import.meta.url),"utf8"));
+  assert.equal(load.descriptor_signature,read("../public/plugins/load/0.2.1/plugin.json.sig"));
   const malformed = {descriptor_json:load.descriptor_json+" ",descriptor_signature:load.descriptor_signature};
   await assert.rejects(verifiedRelease(malformed),/签名/);
-  await assert.rejects(verifiedRelease(load,"nodepulse-load-v9.0.0"),/不匹配/);
+  await assert.rejects(verifiedRelease(load,"featherprobe-load-v9.0.0"),/不匹配/);
   const modified = structuredClone(media);
   modified.manifest.artifacts["linux-aarch64"].bytes++;
   await assert.rejects(verifiedRelease(modified),/签名/);
@@ -50,7 +50,7 @@ test("a fixed public request, five-minute cache, coalesced refresh and origin-lo
   assert.equal(init.redirect,"manual");
   assert(init.signal instanceof AbortSignal);
   assert.equal(init.body,undefined);
-  assert.deepEqual(init.headers,{accept:"application/json","x-featherprobe-catalog":"2"});
+  assert.deepEqual(init.headers,{accept:"application/json","x-featherprobe-catalog":"3"});
   now += 299999;
   assert.equal((await client.read()).items,first.items);
   assert.equal(get.mock.callCount(),1);
@@ -58,17 +58,17 @@ test("a fixed public request, five-minute cache, coalesced refresh and origin-lo
   now++;
   assert.equal((await client.read()).items,first.items);
   assert.equal(get.mock.callCount(),2);
-  assert.deepEqual(get.mock.calls[1].arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"2","if-none-match":tag(sample)});
+  assert.deepEqual(get.mock.calls[1].arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"3","if-none-match":tag(sample)});
   get.mock.mockImplementation(async () => unchanged());
   assert.equal((await client.read(true)).status,"ok");
   assert.equal(get.mock.callCount(),3);
   const other = new ProjectCatalog("https://other.example.org");
   assert.deepEqual(await other.read(),{status:"failed",items:null});
-  assert.deepEqual(get.mock.calls.at(-1).arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"2"});
+  assert.deepEqual(get.mock.calls.at(-1).arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"3"});
 });
 
-test("a legacy catalog accepts only the original exact release link and emits the renamed repository",async t => {
-  const old = "https://github.com/milo-dev-tools/nodepulse/releases/tag/"+load.id+"-v"+load.version;
+test("the catalog accepts only the exact canonical release link",async t => {
+  const old = "https://github.com/milo-dev-tools/featherprobe/releases/tag/"+load.id+"-v"+load.version;
   const value = async url => reply(await snapshot([{...load,release_url:url}]));
   const get = t.mock.method(globalThis,"fetch",()=>value(old));
   const client = new ProjectCatalog(origin);
@@ -109,7 +109,7 @@ test("reject a whole revision if any identity, policy, descriptor or platform si
   assert.equal(trusted.status,"ok");
   const modified = load.descriptor_json+" ";
   const invalid = [
-    {...load,id:"nodepulse-fake"}, {...load,version:"1.0.0"}, {...load,standard_version:"1.2"},
+    {...load,id:"featherprobe-fake"}, {...load,version:"1.0.0"}, {...load,standard_version:"1.2"},
     {...load,descriptor_sha256:"a".repeat(64)}, {...load,descriptor_signature:"0".repeat(128)},
     {...load,descriptor_json:modified,descriptor_sha256:await sha256(modified)},
     {...load,manifest:media.manifest}, {...load,release_url:"https://another.example.org/release"},

@@ -21,7 +21,7 @@ npm run dev                      # wrangler dev --local，http://127.0.0.1:8787
 
 ## 首次安装与现有站点
 
-升级 FeatherProbe 时保留原有 Worker 名、域名、密钥及 Durable Object 绑定。项目默认使用 `nodepulse`，测试环境使用 `nodepulse-test`。用量统计的 `CF_WORKER_NAME` 仍填实际的脚本名。使用 Agent 0.8.0 的节点请参阅[仓库迁移说明](../docs/github-releases.md#仓库迁移)。
+升级 FeatherProbe 时保留原有 Worker 名、域名、密钥及 Durable Object 绑定。项目默认使用 `featherprobe`，测试环境使用 `featherprobe-test`。用量统计的 `CF_WORKER_NAME` 仍填实际的脚本名。
 
 新站可使用安装向导。在空实例上保留 `ADMIN_PASSWORD` 未设置，分别生成两个不同的随机串，例如独立运行两次 `openssl rand -hex 32`。将第一个保存为 `SESSION_SECRET`，第二个保存为 `SETUP_TOKEN`。会话密钥至少 32 个字符，安装码为 32 至 256 个可见 ASCII 字符，不含空格。线上用 Wrangler 交互录入，本地用 `.dev.vars`。
 
@@ -91,7 +91,7 @@ Hub 通过 `set_report_interval` 下发需要改变的秒数，显式 `seconds: 
 
 [回程线路检测](../plugins/backtrace/README.md) 由所选 Linux 节点执行。插件 0.2.0 需要 Agent 0.7.0 或更高版本。非特权 ping 不可用时，仅已审核并固定摘要的回程版本可由已授权 Agent 代测。Agent 保留固定目标列表，面板不能指定任意地址。HTTPS 路由跟踪和 Media 继续按各自的版本要求运行。
 
-[系统性能诊断 0.2.0](../plugins/load/README.md) 沿用 `nodepulse-load`，最低需要 Agent 0.5.0。默认请求为 `{"seconds":1,"processes":"top"}`。若无需进程排行，选择「仅系统指标」（`processes=summary`），插件会跳过进程采集。登录后的报告与 JSON 导出可包含进程短名称、PID 和占用量。Hub 在保存公开快照前移除两组进程排行。
+[系统性能诊断 0.2.0](../plugins/load/README.md) 沿用 `featherprobe-load`，最低需要 Agent 0.5.0。默认请求为 `{"seconds":1,"processes":"top"}`。若无需进程排行，选择「仅系统指标」（`processes=summary`），插件会跳过进程采集。登录后的报告与 JSON 导出可包含进程短名称、PID 和占用量。Hub 在保存公开快照前移除两组进程排行。
 
 ## 日志审计
 
@@ -133,15 +133,15 @@ npx wrangler secret put SESSION_SECRET    # 会话签名密钥，建议 32+ 位�
 npm run deploy                            # wrangler deploy
 ```
 
-`wrangler.toml` 已含：Worker 入口、静态资源（`public/`，仅 API、WebSocket、分享页和旧版下载优先进入 Worker）、
+`wrangler.toml` 已含：Worker 入口、静态资源（`public/`，仅 API、WebSocket、分享页和发布文件访问限制优先进入 Worker）、
 Durable Object binding 与 `new_sqlite_classes` migration。部署后把域名绑到
 Worker（或用 `*.workers.dev`），Agent 的 `--server` 地址即该域名。
 
 注意：
 
 - secrets 只用 `wrangler secret put` 设置，不要写进 `wrangler.toml` 或提交 `.dev.vars`（已 gitignore）。
-- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `nodepulse-agent-v0.13.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `NODEPULSE_INTERVAL` 仍有效。
-- Agent 0.8.0 起直接从相应插件的版本标签下载发布件。保留 `public/agent/`、`public/plugins/` 中的本地核验文件和历史记录，`.assetsignore` 将二进制排除在静态资源部署之外。旧版 Agent 使用原同源地址时，Worker 仅为批准的文件转发下载。`public/install.sh` 和仓库根脚本保持同步。
+- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `featherprobe-agent-v0.14.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `FEATHERPROBE_INTERVAL` 仍有效。
+- Agent 直接从相应插件的版本标签下载发布件。保留 `public/agent/`、`public/plugins/` 中的本地核验文件和历史记录，`.assetsignore` 将二进制排除在静态资源部署之外。面板不提供二进制下载代理。`public/install.sh` 和仓库根脚本保持同步。
 - 每台服务器的 token 只在创建时明文返回一次，服务端仅存 SHA-256 hash；丢了只能删掉重建。
 - 终端默认逐台关闭，在详情页通过 TOTP 或 Telegram 授权后才能新建；多开上限每台
   4 个、总共 16 个，超限面板有中文提示。关权限/删服务器会关掉该台全部会话。

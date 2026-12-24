@@ -26,7 +26,7 @@ fn store_cannot_choose_a_helper_or_bypass_opt_in() {
                 ("params", json!({"path":"/tmp/other"})),
                 ("url", json!("https://example.invalid")),
                 ("sha256", json!("0".repeat(64))),
-                ("plugin", json!("nodepulse-other")),
+                ("plugin", json!("featherprobe-other")),
                 ("version", json!("0.2.2")),
                 ("descriptor_sha256", json!("0".repeat(64))),
                 (

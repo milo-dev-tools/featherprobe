@@ -23,15 +23,12 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def collector_assets(version):
-    # The 0.8.x release bundles and their compatibility URLs are immutable.
-    if tuple(map(int, version.split("."))) < (0, 9, 0):
-        return {}
+def collector_assets():
     return {"featherprobe-ssh-summary-" + arch:arch for arch in ARCHES}
 
 
 def fetch_public(tag, name, size):
-    require(re.fullmatch(r"nodepulse-[a-z][a-z0-9-]*-v[0-9]+\.[0-9]+\.[0-9]+", tag), "invalid tag")
+    require(re.fullmatch(r"featherprobe-[a-z][a-z0-9-]*-v[0-9]+\.[0-9]+\.[0-9]+", tag), "invalid tag")
     require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]+", name), "invalid asset")
     require(0 < size <= 4194304, "invalid asset size")
     url = f"{REPO_URL}/releases/download/{tag}/{name}"
@@ -85,10 +82,10 @@ def restore():
 
     version = lock["agent"]["version"]
     collectors = lock.get("collectors", {})
-    expected = {name + suffix for name in collector_assets(version) for suffix in ("", ".sha256")}
+    expected = {name + suffix for name in collector_assets() for suffix in ("", ".sha256")}
     require(set(collectors) == expected, "unexpected collector assets")
     for name, item in collectors.items():
-        require(item["name"] == name and item["tag"] == "nodepulse-agent-v" + version, "invalid collector pin")
+        require(item["name"] == name and item["tag"] == "featherprobe-agent-v" + version, "invalid collector pin")
         restore_asset(item, [COLLECTOR_DIST / name])
 
     current = {p["manifest"]["id"]:p["manifest"]["version"]
@@ -98,15 +95,15 @@ def restore():
         if name in ("plugin.json", "plugin.json.sig"):
             continue  # Versioned descriptions are already in source control.
         require(path.rsplit("/", 1)[-1] == name, "invalid compatibility path")
-        if re.fullmatch(r"/agent/nodepulse-agent-(x86_64|aarch64)(\.sha256)?", path):
+        if re.fullmatch(r"/agent/featherprobe-agent-(x86_64|aarch64)(\.sha256)?", path):
             targets = [PUBLIC / path[1:]]
-            if name == "nodepulse-agent-x86_64":
-                targets.append(ROOT / "agent/nodepulse-agent")
+            if name == "featherprobe-agent-x86_64":
+                targets.append(ROOT / "agent/featherprobe-agent")
         else:
-            match = re.fullmatch(r"/plugins/([a-z][a-z0-9-]*)/(?:(\d+\.\d+\.\d+)/)?nodepulse-\1-linux-(x86_64|aarch64)", path)
+            match = re.fullmatch(r"/plugins/([a-z][a-z0-9-]*)/(?:(\d+\.\d+\.\d+)/)?featherprobe-\1-linux-(x86_64|aarch64)", path)
             require(match, "invalid plugin path")
             targets = [PUBLIC / path[1:]]
-            if not match[2] or current.get("nodepulse-" + match[1]) == match[2]:
+            if not match[2] or current.get("featherprobe-" + match[1]) == match[2]:
                 targets.append(PLUGINS / match[1] / "dist" / name)
         restore_asset(item, targets)
 

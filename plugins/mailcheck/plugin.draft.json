@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-mailcheck",
+    "id": "featherprobe-mailcheck",
     "name": "邮件可用性",
     "version": "0.1.0",
     "schema_version": 1,

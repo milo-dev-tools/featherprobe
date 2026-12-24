@@ -1,6 +1,6 @@
 # 系统性能诊断 0.2.0
 
-在「插件商店」安装或更新「系统性能诊断」，在服务器页面进入插件、启用并开始检测。原「系统负载快照」使用相同的 `nodepulse-load` 标识，可直接更新。更新保留原启停状态。支持 Linux x86_64、aarch64，要求 Agent 0.5.0 及以上和 `plugin_generic_v1` 能力。不需要新权限或重启 Agent。
+在「插件商店」安装或更新「系统性能诊断」，在服务器页面进入插件、启用并开始检测。原「系统负载快照」使用相同的 `featherprobe-load` 标识，可直接更新。更新保留原启停状态。支持 Linux x86_64、aarch64，要求 Agent 0.5.0 及以上和 `plugin_generic_v1` 能力。不需要新权限或重启 Agent。
 
 ## 从一次卡顿开始排查
 
@@ -51,7 +51,7 @@ python3 -B ../../docs/plugin-v1.1/check.py --draft plugin.draft.json --report re
 ```sh
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/plugins/load/target}"
-export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$CARGO_TARGET_DIR=/target --remap-path-prefix=$(pwd -P)=/nodepulse"
+export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$CARGO_TARGET_DIR=/target --remap-path-prefix=$(pwd -P)=/featherprobe"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 cargo build --manifest-path plugins/load/Cargo.toml --release --locked --target aarch64-unknown-linux-musl --target x86_64-unknown-linux-musl

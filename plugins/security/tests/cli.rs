@@ -1,6 +1,6 @@
 use std::process::{Command, Output};
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nodepulse-security"))
+    Command::new(env!("CARGO_BIN_EXE_featherprobe-security"))
         .env_clear()
         .args(args)
         .output()
@@ -25,7 +25,7 @@ const FIXED_KINDS: [&str; 13] = [
 
 #[test]
 fn metadata_and_validation() {
-    assert_eq!(run(&["--version"]).stdout, b"nodepulse-security 0.2.0\n");
+    assert_eq!(run(&["--version"]).stdout, b"featherprobe-security 0.2.0\n");
     let help = String::from_utf8(run(&["--help"]).stdout).unwrap();
     assert!(help.contains("--hours") && help.contains("--detail"));
     assert!(help.contains("summary") && help.contains("65534"));

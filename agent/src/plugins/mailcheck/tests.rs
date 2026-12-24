@@ -20,7 +20,7 @@ fn example() -> Value {
 #[test]
 fn smtp_is_exclusive_to_the_reviewed_profile() {
     for (path, value) in [
-        ("/manifest/id", json!("nodepulse-other")),
+        ("/manifest/id", json!("featherprobe-other")),
         ("/manifest/version", json!("0.2.0")),
         ("/manifest/name", json!("other")),
         ("/manifest/category", json!("system")),
@@ -57,7 +57,7 @@ fn smtp_is_exclusive_to_the_reviewed_profile() {
         );
     }
     let mut other = draft();
-    other["manifest"]["id"] = json!("nodepulse-other");
+    other["manifest"]["id"] = json!("featherprobe-other");
     other["manifest"]["permissions"] = json!(["network.smtp"]);
     assert!(Descriptor::new(other).is_err());
     let mut cost = draft();

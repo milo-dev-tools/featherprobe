@@ -1,7 +1,7 @@
 //! No public connection. Only metadata, rejected input or an absent local
 //! LibreSpeed configuration can run through this integration test.
 use std::process::{Command, Output};
-const ID: &str = env!("CARGO_BIN_EXE_nodepulse-regionspeed");
+const ID: &str = env!("CARGO_BIN_EXE_featherprobe-regionspeed");
 
 fn cli(args: &[&str]) -> Output {
     Command::new(ID).env_clear().args(args).output().unwrap()
@@ -9,7 +9,7 @@ fn cli(args: &[&str]) -> Output {
 
 #[test]
 fn offline_metadata_is_machine_readable() {
-    assert_eq!(cli(&["--version"]).stdout, b"nodepulse-regionspeed 0.1.0\n");
+    assert_eq!(cli(&["--version"]).stdout, b"featherprobe-regionspeed 0.1.0\n");
     let ids: Vec<String> = serde_json::from_slice(&cli(&["--list"]).stdout).unwrap();
     assert_eq!(
         ids,

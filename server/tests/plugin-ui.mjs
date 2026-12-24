@@ -28,34 +28,27 @@ for (const file of ["plugin-icons.js","plugins.js","plugin-report.js","plugin-ru
   vm.runInContext(await readFile(new URL(file,root),"utf8"),ui,{filename:file});
 }
 const plugins = await ui.pluginCatalog();
-const load = plugins.find(p => p.id === "nodepulse-load");
+const load = plugins.find(p => p.id === "featherprobe-load");
 const descriptor = ({manifest,report,views,standard_version,metadata}) =>
   ({...manifest,report,views,standard_version,metadata});
 const snapshot = descriptor(snapshotDoc);
 const trace = plugins.find(p => p.id === traceSample.plugin);
 const backtrace = plugins.find(p => p.id === backtraceSample.plugin);
-const media = plugins.find(p => p.id === "nodepulse-media");
+const media = plugins.find(p => p.id === "featherprobe-media");
 const caps = ["plugins_v1","plugin_manage_v1","plugin_install_v1","plugin_generic_v1"];
 const entry = {id:load.id,version:load.version,schema_version:1,descriptor_sha256:load.descriptor_sha256,enabled:true};
 const info = (plugins, extra={}, product=load) => ui.pluginInfo({
   online:true,hello:{arch:"aarch64",agent_version:"0.5.0",capabilities:caps,plugins_reported_at:1,plugins,...extra},
 },product);
 
-test("only Agent 0.8.0 needs the repository migration for new downloads", () => {
+test("FeatherProbe release supports installation and management", () => {
   const previous = {...entry,version:"0.1.0",update_available:true,descriptor_sha256:"a".repeat(64)};
-  for (const p of [load,media,trace,backtrace]) {
-    const blocked = info([],{agent_version:"0.8.0"},p);
-    assert.equal(blocked.oldOrigin,true);
-    assert.equal(blocked.action,null);
-    assert.equal(blocked.label,"需升级 Agent");
-    assert.equal(info([],{agent_version:"0.8.1"},p).action,"install");
-  }
-  assert.equal(info([previous],{agent_version:"0.8.0"}).action,null);
-  for (const agent_version of ["0.7.0","0.8.1","0.10.0"])
-    assert.equal(info([previous],{agent_version}).action,"update");
-  const current = info([entry],{agent_version:"0.8.0"});
+  for (const p of [load,media,trace,backtrace])
+    assert.equal(info([],{agent_version:"0.14.0"},p).action,"install");
+  assert.equal(info([previous],{agent_version:"0.14.0"}).action,"update");
+  const current = info([entry],{agent_version:"0.14.0"});
   assert.ok(current.ready && current.managed && !current.needsUpgrade);
-  const disabled = info([{...entry,enabled:false}],{agent_version:"0.8.0"});
+  const disabled = info([{...entry,enabled:false}],{agent_version:"0.14.0"});
   assert.ok(disabled.current && disabled.managed && !disabled.needsUpgrade);
 });
 
@@ -282,14 +275,14 @@ test("official artwork is local, community artwork is hash-addressed and missing
   const symbols = new Map([["mailcheck","network"],["netdiag","network"],["regionspeed","gauge"],
     ["tcproute","network"],["trinet","network"]]);
   for (const p of plugins) {
-    const symbol = symbols.get(p.id.slice(10));
+    const symbol = symbols.get(p.id.slice("featherprobe-".length));
     if (symbol) {
       const logo = ui.pluginLogo(p);
       assert.ok(logo.includes("/vendor/panel-icons.svg#i-"+symbol+'"'),p.id);
       assert.doesNotMatch(logo,/<img/);
       continue;
     }
-    const path = "plugins/"+p.id.slice(10)+"/icon.svg";
+    const path = "plugins/"+p.id.slice("featherprobe-".length)+"/icon.svg";
     assert.ok(ui.pluginLogo(p).includes('src="/'+path+'"'),p.id);
     const svg = await readFile(new URL(path,root),"utf8");
     assert.match(svg,/<svg /);
@@ -297,7 +290,7 @@ test("official artwork is local, community artwork is hash-addressed and missing
     assets.add(svg);
   }
   assert.equal(assets.size,plugins.length-symbols.size);
-  const p = {id:"nodepulse-community",category:"network",metadata:{icon:"puzzle"}};
+  const p = {id:"featherprobe-community",category:"network",metadata:{icon:"puzzle"}};
   assert.match(ui.pluginLogo(p),/#i-globe/);
   p.icon_sha256 = "../data.svg";
   assert.doesNotMatch(ui.pluginLogo(p),/<img|data\.svg/);
@@ -382,7 +375,7 @@ test("composite rank placeholders disappear while real ranks, zero scores and un
   assert.match(html,/失败登录来源排名 · 1/);
   assert.doesNotMatch(html,/安全巡检概况 · 0|>notice</);
   const plugin = structuredClone(security);
-  plugin.id = "nodepulse-example";
+  plugin.id = "featherprobe-example";
   plugin.report.min_rows = 1;
   plugin.report.fields.rank.maximum = 0;
   plugin.report.fields.kind.choices.push("summary");

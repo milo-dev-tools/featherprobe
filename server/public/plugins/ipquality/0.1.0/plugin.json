@@ -2,7 +2,7 @@
   "manifest": {
     "cache_ttl_sec": 300,
     "category": "network",
-    "id": "nodepulse-ipquality",
+    "id": "featherprobe-ipquality",
     "limits": {
       "memory_mib": 32,
       "min_interval_sec": 300,

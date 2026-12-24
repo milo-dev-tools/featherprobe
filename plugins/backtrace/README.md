@@ -42,9 +42,9 @@
 
 正常情况下，插件只使用 Linux 非特权 IPv4 ping 套接字。当插件运行组无权使用该接口时，已授权的 Agent 可代替本插件向选定的[固定目标](src/targets.rs)发出探测。无需修改系统的 `ping_group_range`。插件仍在沙箱中运行，不能使用原始套接字。单独执行插件时不会请求代测。
 
-Agent 只为已审核的版本和描述摘要开放代测。仅声明 `network.icmp` 的其他插件不能使用。要关闭本机代测，可在 Agent 环境中设置 `NODEPULSE_ICMP_BROKER=0` 并重启 Agent。
+Agent 只为已审核的版本和描述摘要开放代测。仅声明 `network.icmp` 的其他插件不能使用。要关闭本机代测，可在 Agent 环境中设置 `FEATHERPROBE_ICMP_BROKER=0` 并重启 Agent。
 
-代测时 Agent 设置 `NODEPULSE_ICMP_INPUT=1`，通过单向标准输入传入一份最多 65,536 字节的 JSON 数组。每项包含 `target`、`hop`、`address`、`rtt_ms` 和 `status`。插件按任务选中的目标顺序校验每跳数据，读到文件结尾才处理完整结果，离线匹配 AS 和线路。缺行、顺序错误、额外字段或超限都会导致任务失败，插件不会重新发包。设置这个变量本身不能获得 Agent 权限。
+代测时 Agent 设置 `FEATHERPROBE_ICMP_INPUT=1`，通过单向标准输入传入一份最多 65,536 字节的 JSON 数组。每项包含 `target`、`hop`、`address`、`rtt_ms` 和 `status`。插件按任务选中的目标顺序校验每跳数据，读到文件结尾才处理完整结果，离线匹配 AS 和线路。缺行、顺序错误、额外字段或超限都会导致任务失败，插件不会重新发包。设置这个变量本身不能获得 Agent 权限。
 
 每个目标每个 TTL 一个数据包。每次最多 3 路并行，最多 390 个数据包。默认每跳超时 600 ms，范围 100–800 ms。最大跳数 1–30，默认 30。进程总限时 150 秒，地址空间 32 MiB，标准输出上限 65,536 字节。报告使用 `target` 与 `hop` 作为复合键，按所选目标顺序输出。[示例](report.example.json)由模拟数据构成。
 

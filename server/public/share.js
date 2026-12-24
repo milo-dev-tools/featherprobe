@@ -179,7 +179,7 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
     }
     const state = status.find(s=>s.field===key);
     const text = benchmark?.text(row,key) ?? reportCellLabel(plugin,row,key) ?? fmt(v);
-    if (plugin.id==="nodepulse-trace" && key==="status" && !state) {
+    if (plugin.id==="featherprobe-trace" && key==="status" && !state) {
       if (v==="reached") return badge(text,"green");
       if (v!=="hop") return badge(text,v==="timeout"?"gold":"slate");
     }
@@ -222,7 +222,7 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
     const caveat = benchmark.caveat ? note(benchmark.caveat) : "";
     const detail = section("硬件测评明细",chart+data,"",benchmark.details.length);
     return {stats,body:benchmark.advanced ? caveat+benchmarkCompute(benchmark,escapeText)+benchmarkDisk(benchmark,escapeText)+detail : detail+caveat};
-  } else if (plugin.id==="nodepulse-trace") {
+  } else if (plugin.id==="featherprobe-trace") {
     const last = rows.at(-1);
     const end = last.status==="reached" ? last.rtt_ms : null;
     stats = stat("路由跳数",rows.length,"跳","route") +
@@ -255,9 +255,9 @@ function performanceView(rows) {
 
 function renderSnapshot(snapshot) {
   const {plugin,results,finished_at,expires_at,duration_ms,hidden_fields:hidden} = snapshot;
-  const isMedia = plugin.id==="nodepulse-media";
+  const isMedia = plugin.id==="featherprobe-media";
   // Changed descriptors must still work via the standard renderer.
-  const routes = plugin.id==="nodepulse-backtrace" &&
+  const routes = plugin.id==="featherprobe-backtrace" &&
     ["target","hop","address","rtt_ms","asn","country","status","line"].every(k=>Object.hasOwn(plugin.report.fields,k)) &&
     Object.keys(plugin.report.fields).length===8 &&
     results.every(r=>Object.hasOwn(returnDestinations,r.target) && Number.isSafeInteger(r.hop) &&
@@ -265,8 +265,8 @@ function renderSnapshot(snapshot) {
   const view = !results.length ? {stats:"",body:'<div class="empty">检测已完成，没有符合条件的记录。</div>'}
     : isMedia ? mediaView(results,plugin.version)
     : routes ? routeView(results,hidden.includes("address"))
-    : plugin.id==="nodepulse-load" && ["0.2.0","0.2.1"].includes(plugin.version) ? performanceView(results)
-    : plugin.id==="nodepulse-ipquality" && plugin.version==="0.2.0" ?
+    : plugin.id==="featherprobe-load" && ["0.2.0","0.2.1"].includes(plugin.version) ? performanceView(results)
+    : plugin.id==="featherprobe-ipquality" && plugin.version==="0.2.0" ?
       {stats:"",body:section("出口质量对照",ipQualityReport(results,hidden,escapeText))}
     : genericView(snapshot);
   const runtime = duration_ms<1000 ? duration_ms+" ms" : (duration_ms/1000).toFixed(2)+" s";

@@ -2,7 +2,7 @@
   "manifest": {
     "cache_ttl_sec": 60,
     "category": "system",
-    "id": "nodepulse-security",
+    "id": "featherprobe-security",
     "limits": {
       "memory_mib": 16,
       "min_interval_sec": 60,

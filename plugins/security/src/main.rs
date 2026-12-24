@@ -1736,7 +1736,7 @@ mod tests {
     #[test]
     fn ssh_log_files_missing_stale_and_fresh() {
         let dir =
-            std::env::temp_dir().join(format!("nodepulse-security-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("featherprobe-security-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let auth = dir.join("auth.log");

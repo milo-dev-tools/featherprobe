@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-backtrace",
+    "id": "featherprobe-backtrace",
     "name": "回程线路检测",
     "version": "0.2.0",
     "schema_version": 1,
@@ -67,19 +67,19 @@
     "cache_ttl_sec": 300,
     "artifacts": {
       "linux-aarch64": {
-        "bytes": 2560968,
-        "sha256": "026111d6974ac2f267ab652fad605f9f613f10d2f02a80a6578659af662f4d9f",
-        "signature": "ec112d329fd643f50dcf15810ed0f4af92300d0f2e6cb00497488a8f4e3b8165a79cbb2b683923a1ba82e15857be1734e38de61d44127486d6114c37360a9d00"
+        "bytes": 2560680,
+        "sha256": "5aaca7f8c274ec6a55cd12e2583fa9086dd99f834df0d9fdc658ef4c5072d3b7",
+        "signature": "8a7b965a062f40f46bb2d0ce4b6ee7ebd301821154d694042300875af2cbc82aba81f22ed2fba65e9ee99212b6fbb56fd5ba6803e8a853411ac822feebe86300"
       },
       "linux-x86_64": {
-        "bytes": 2616496,
-        "sha256": "0e18b889a19dbea47896ebc21dc95d9f69cb6370669f76ba1854e82fd615383e",
-        "signature": "acb110ac121dfc1312019129860636bb4f5c106b16e1472ab40042bba886fe568e1c04dc2cec9fa1fd20a93619b21d150085dc79eb8a5cec425d10cc58abff0c"
+        "bytes": 2616368,
+        "sha256": "7e19d2a7169469dfd794be5bccacc5042d9c905796aef6734b307a4796f9c6b7",
+        "signature": "c4abac6c1254ceb84096b5251dc685688956f74f82967282b849da49f47414753357db230fc879763f0ce63995725c9d93017543749035fedc196cf99f083602"
       }
     }
   },
   "metadata": {
-    "author": "NodePulse",
+    "author": "FeatherProbe",
     "description": "从本机检测到北京、上海、广州、成都三网和成都教育网的回程，按途经 AS 识别骨干线路。仅向所选固定目标发送 IPv4 ICMP，每跳一次，目标可见出口 IP。跳点 IP（可能含内网地址）和延迟只回传面板，离线匹配 AS。非特权 ping 受限时，已授权的 Agent 可代测。插件不获得原始套接字权限，无需修改系统设置。",
     "icon": "network",
     "min_agent_version": "0.7.0"

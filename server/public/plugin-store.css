@@ -101,7 +101,7 @@
   background:linear-gradient(112deg,color-mix(in srgb,var(--ps-color) 10%,var(--surface)),color-mix(in srgb,var(--ps-color) 24%,var(--surface)) 80%,color-mix(in srgb,var(--ps-color) 16%,var(--surface)))
 }
 .ps-banner {height:144px}
-.ps-banner[data-category=network]:not([data-plugin=nodepulse-media]) {--ps-color:#4da3ff}
+.ps-banner[data-category=network]:not([data-plugin=featherprobe-media]) {--ps-color:#4da3ff}
 :is(.ps-banner,.ps-hero)[data-category=system] {--ps-color:#28c4b3}
 .ps-banner[data-category=benchmark] {--ps-color:#ffa33f}
 .ps-banner>span {

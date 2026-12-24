@@ -31,7 +31,7 @@ use targets::TARGETS;
 // This is a second gate after generic::executable has verified the release,
 // receipt, executable, enablement and the digest supplied by the Hub.
 // A new package, including one with the same permission, requires review.
-const APPROVED: &str = "73d56c38fc7a19cc979c26a3a5bbe2304bc666723b490d0986e51bd4b5c9b08c";
+const APPROVED: &str = "85547a14af3db2b0eba637feff8831fe0dbc3800117487fae5f4e4f1598bda61";
 type Target = (&'static str, Ipv4Addr);
 
 fn blocked(range: &str) -> bool {
@@ -42,7 +42,7 @@ fn blocked(range: &str) -> bool {
 
 fn approved(desc: &Descriptor, digest: &Value, managed: bool) -> bool {
     managed
-        && desc.id() == "nodepulse-backtrace"
+        && desc.id() == "featherprobe-backtrace"
         && desc.version() == "0.2.0"
         && matches!(desc.network(), Network::Icmp)
         && digest == APPROVED
@@ -462,7 +462,7 @@ mod tests {
         }
         let mut guard = Guard::default();
         let mut run = json!({"type":"plugin_run","protocol_version":1,"run_id":"offline-icmp-01",
-            "plugin":"nodepulse-backtrace","version":"0.2.0","descriptor_sha256":APPROVED,
+            "plugin":"featherprobe-backtrace","version":"0.2.0","descriptor_sha256":APPROVED,
             "timeout_sec":150,"params":{"targets":["bj_ct"],"max_hops":3,"timeout_ms":250}});
         let mut wrong = run.clone();
         wrong["descriptor_sha256"] = json!("f".repeat(64));

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Minimal stdlib-only WebSocket test server + protocol test for FeatherProbe Agent.
 
-Spawns the agent with env-only config (FEATHERPROBE_*, NODEPULSE_* and mixed
+Spawns the agent with env-only config (FEATHERPROBE_* and ID
 aliases with an http:// origin), then
 verifies: handshake headers, hello, metrics sanity and cadence, ping/pong, multi-session
 PTY terminals (frame routing isolation, per-agent limit, replay on attach,
@@ -23,7 +23,7 @@ import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-AGENT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "nodepulse-agent")
+AGENT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "featherprobe-agent")
 PORT = 18787
 TOKEN = "test-token-123"
 SERVER_ID = "srv-test-1"
@@ -34,7 +34,7 @@ failures = []
 
 def clean_env():
     return {k: v for k, v in os.environ.items()
-            if not k.startswith(("FEATHERPROBE_", "NODEPULSE_"))}
+            if not k.startswith("FEATHERPROBE_")}
 
 
 def check(name, cond, detail=""):
@@ -311,10 +311,10 @@ def proxy_phase():
         if k.lower().endswith("_proxy"):
             del env[k]
     env["HTTP_PROXY"] = f"http://puser:ppass@127.0.0.1:{proxy_port}"
-    env["NODEPULSE_SERVER"] = f"http://127.0.0.1:{PORT}/"
-    env["NODEPULSE_SERVER_ID"] = SERVER_ID
-    env["NODEPULSE_TOKEN"] = TOKEN
-    env["NODEPULSE_INTERVAL"] = "1"
+    env["FEATHERPROBE_SERVER"] = f"http://127.0.0.1:{PORT}/"
+    env["FEATHERPROBE_SERVER_ID"] = SERVER_ID
+    env["FEATHERPROBE_TOKEN"] = TOKEN
+    env["FEATHERPROBE_INTERVAL"] = "1"
     proc = subprocess.Popen(
         [os.path.abspath(AGENT)], env=env,
         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -355,19 +355,16 @@ def main():
     srv.settimeout(20)
 
     env = clean_env()
-    # During migration the new prefix wins, even when the ID uses an alias.
+    # Accept SERVER_ID when no explicit ID is set.
     env["FEATHERPROBE_SERVER"] = f"http://127.0.0.1:{PORT}/"
     env["FEATHERPROBE_SERVER_ID"] = SERVER_ID
     env["FEATHERPROBE_TOKEN"] = TOKEN
     env["FEATHERPROBE_INTERVAL"] = "1"
-    env["NODEPULSE_ID"] = "ignored-id"
-    env["NODEPULSE_TOKEN"] = "ignored-token"
-    env["NODEPULSE_INTERVAL"] = "5"
-    env["NODEPULSE_WS_PING_SECS"] = "1"  # exercise protocol keepalive fast
-    env["NODEPULSE_DEAD_AFTER_SECS"] = "8"
+    env["FEATHERPROBE_WS_PING_SECS"] = "1"  # exercise protocol keepalive fast
+    env["FEATHERPROBE_DEAD_AFTER_SECS"] = "8"
     # Deterministic shell/prompt: Bash under its real name, empty HOME so
     # no user .bashrc overrides the agent-provided default PS1.
-    test_home = tempfile.mkdtemp(prefix="nodepulse-test-home-")
+    test_home = tempfile.mkdtemp(prefix="featherprobe-test-home-")
     env["SHELL"] = "/bin/bash"
     env["HOME"] = test_home
     env.pop("PS1", None)
@@ -489,7 +486,7 @@ def main():
         ws.send_binary(frame(
             s1,
             "mkdir -p '/tmp/np space test' && cd '/tmp/np space test' && "
-            "printf 'TOKENS=<%s%s> PWD=<%s>\\n' \"$FEATHERPROBE_TOKEN\" \"$NODEPULSE_TOKEN\" \"$PWD\"\n"))
+            "printf 'TOKENS=<%s%s> PWD=<%s>\\n' \"$FEATHERPROBE_TOKEN\" \"$FEATHERPROBE_SERVER_ID\" \"$PWD\"\n"))
         outp = []
         wait_for(ws, lambda o, p, j: b"TOKENS=<> PWD=</tmp/np space test>" in term_out(outp, s1)
                  and "🔵  /tmp/np space test".encode() in ansi.sub(b"", term_out(outp, s1)),

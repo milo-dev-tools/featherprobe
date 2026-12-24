@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-load",
+    "id": "featherprobe-load",
     "name": "系统性能诊断",
     "version": "0.2.1",
     "schema_version": 1,
@@ -37,18 +37,18 @@
     "artifacts": {
       "linux-aarch64": {
         "bytes": 399592,
-        "sha256": "9f995eec6f0355bf329c644f0bf1ea169c856eb269201fc96e05e8430d271335",
-        "signature": "40ef3856e24899327934be4fab9e25f2fe103cfe56bb1366ce299fc1013ce3b10071d78ce4778a1d67d20608c2e2a8908490f4d62fc8495a051e654746d80807"
+        "sha256": "33593b874d7aebfee36d10ab9ebfa2416f50ac8a208ecfde71344a431b2adcc2",
+        "signature": "166dccf80fd484520d9b8a137e4ea977d5261e0ae076d9312bfe49926e62181667233c6cb64d502e3ead3e3553e16374b1f2042e68a2b02e8be79cd2e7553a02"
       },
       "linux-x86_64": {
         "bytes": 447816,
-        "sha256": "e38ec6f9a7bd9c74898be4e7c31b9906f068dd59f6630be5aa8351d895102937",
-        "signature": "e6a7f0057c32d0980debdafdb4aea698509bd6b34f8438c27194c842eb6ed9bad9006d1cd0f1c8e7c0de03856145c5c4b0578a3eb7d3bf21d0a3ccd97dd0660e"
+        "sha256": "4823c167bc869544e3138c4c1b29237d86f79a38d2436634febb30c06ab3cd2a",
+        "signature": "45267c7f3df9edeb2d00a18dd2dc49cc18a89e8095ee175232024ec218fd3c2563a1cb740c7e4e1f81d54560c21e9fb5f02c4821bc2c7ca4900fc62eb85bb006"
       }
     }
   },
   "metadata": {
-    "author": "NodePulse",
+    "author": "FeatherProbe",
     "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，记录磁盘采样时长，区分空闲和不可读，并提示 PSI 指标缺失原因。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
     "icon": "activity",
     "min_agent_version": "0.5.0"

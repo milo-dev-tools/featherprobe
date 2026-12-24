@@ -287,7 +287,7 @@ fn random_suffix() -> u64 {
 fn create_temp(dir: &Path) -> Result<File, &'static str> {
     for attempt in 0..16u64 {
         let name = format!(
-            "nodepulse-benchmark-{}-{:016x}.tmp",
+            "featherprobe-benchmark-{}-{:016x}.tmp",
             std::process::id(),
             random_suffix() ^ attempt.wrapping_mul(0x9E37_79B9_7F4A_7C15)
         );
@@ -1157,7 +1157,7 @@ mod tests {
     #[test]
     fn disk_bench_deadline_cleans_up() {
         let dir = env::temp_dir().join(format!(
-            "nodepulse-benchmark-test-{}-{:016x}",
+            "featherprobe-benchmark-test-{}-{:016x}",
             std::process::id(),
             random_suffix()
         ));
@@ -1173,7 +1173,7 @@ mod tests {
     #[test]
     fn disk_bench_cleans_up() {
         let dir = env::temp_dir().join(format!(
-            "nodepulse-benchmark-test-{}-{:016x}",
+            "featherprobe-benchmark-test-{}-{:016x}",
             std::process::id(),
             random_suffix()
         ));

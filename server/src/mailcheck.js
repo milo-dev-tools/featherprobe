@@ -1,6 +1,6 @@
 // network.smtp is limited to this reviewed, passive greeting check. There
 // are no parameters or free-form fields for addresses, recipients or banners.
-export const mailcheckID="nodepulse-mailcheck";
+export const mailcheckID="featherprobe-mailcheck";
 const checks=["smtp","dns","reputation"];
 const smtpKinds=["office25","gmail465","office587"];
 const common=["dns_failed","no_public_address","timeout","connection_failed","deadline"];

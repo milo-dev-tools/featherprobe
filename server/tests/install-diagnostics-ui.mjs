@@ -14,8 +14,8 @@ const ui=vm.createContext({document:{...listener,getElementById:()=>listener},wi
   api:()=>catalog().json(),state:{loggedIn:true},scheduleRender(){}});
 vm.runInContext(await readFile(new URL("../public/plugins.js",import.meta.url),"utf8"),ui);
 const list=await ui.pluginCatalog();
-const media=list.find(p=>p.id==="nodepulse-media");
-const load=list.find(p=>p.id==="nodepulse-load");
+const media=list.find(p=>p.id==="featherprobe-media");
+const load=list.find(p=>p.id==="featherprobe-load");
 
 test("all download and verification cases have bounded local instructions with no untrusted strings",()=>{
   const download=["redirect_blocked","transfer_interrupted"];
@@ -34,10 +34,10 @@ test("all download and verification cases have bounded local instructions with n
   for (const value of ["__proto__","constructor","cdn_tls?token=secret","<img>",["cdn_timeout"],{url:"secret"}]) {
     const issue=reason("download_failed",value,"0.7.0");
     assert.equal(issue.diagnostic,undefined);
-    assert.match(issue.hint,/面板转发/);
+    assert.match(issue.hint,/github.com/);
     assert.doesNotMatch(JSON.stringify(issue),/secret|<img>|constructor|__proto__/);
   }
-  assert.match(reason("download_failed",null,"0.8.0").hint,/旧仓库/);
+  assert.match(reason("download_failed",null,"0.14.0").hint,/github.com/);
   assert.match(reason("download_failed",null,"0.8.1").hint,/github.com/);
 });
 
@@ -96,7 +96,7 @@ test("store keeps diagnostics scoped, handles uncertain status, safely retries a
   await problem.waitFor();
   assert.match(await problem.innerText(),/TLS 握手失败[\s\S]*保留 v0.1.0[\s\S]*cdn_tls/);
   assert.equal(await problem.locator("a").getAttribute("href"),
-    "https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-load-v"+load.version);
+    "https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-load-v"+load.version);
   assert(!await page.isVisible(".ps-note"));
   await snap("desktop");
   for (const width of [390,320]) {
@@ -108,24 +108,18 @@ test("store keeps diagnostics scoped, handles uncertain status, safely retries a
   await page.setViewportSize({width:1390,height:922});
   await button("copy-issue").click();
   const copied=await page.evaluate(()=>window.copied);
-  assert(copied.includes("nodepulse-load v"+load.version));
+  assert(copied.includes("featherprobe-load v"+load.version));
   assert.match(copied,/download_failed \/ cdn_tls/);
   assert.doesNotMatch(copied,/东京|JP-01|https:|127\.0\.0|request_id|token/);
-  for (const [id,hint] of [["sg",/旧仓库地址[\s\S]*0\.8\.1/],["us",/版本过低[\s\S]*v0\.5\.0/],["fr",/架构[\s\S]*x86_64[\s\S]*ARM64/]]) {
+  for (const [id,hint] of [["us",/版本过低[\s\S]*v0\.5\.0/],["fr",/架构[\s\S]*x86_64[\s\S]*ARM64/]]) {
     await choose(id);
     assert.match(await problem.innerText(),hint);
     assert.equal(await button("update").count()+await button("install").count(),0);
     assert(!await problem.locator(".ps-retained").count());
-    if (id==="sg") {
-      await snap("old-origin",box);
-      await button("help").click();
-      assert.match(await page.locator("#ps-dialog").innerText(),/HTTPS/);
-      assert.equal(await page.locator("#ps-upgrade").count(),0);
-      await page.locator("#ps-dialog [data-ps=close]").click();
-    }
+
   }
   assert.equal(writes.length,0);
-  for (const [id,hint] of [["de",/github_forbidden/],["hk",/signature_invalid/],["gb",/面板转发/],["jp",/cdn_tls/]]) {
+  for (const [id,hint] of [["de",/github_forbidden/],["hk",/signature_invalid/],["gb",/github.com/],["jp",/cdn_tls/]]) {
     await choose(id);
     assert.equal(await problem.count(),id==="jp"?1:0);
     await button("update").click();
@@ -133,7 +127,7 @@ test("store keeps diagnostics scoped, handles uncertain status, safely retries a
     await button("update").waitFor();
     assert.match(await problem.innerText(),hint);
     assert.match(await problem.innerText(),/保留 v0.1.0，仍处于启用状态/);
-    assert.equal(writes.at(-1).path,"/api/servers/"+id+"/plugins/nodepulse-load/manage");
+    assert.equal(writes.at(-1).path,"/api/servers/"+id+"/plugins/featherprobe-load/manage");
     assert.deepEqual(writes.at(-1).body,{action:"update"});
     if (id==="hk") await snap("verification",box);
   }
@@ -151,7 +145,7 @@ test("store keeps diagnostics scoped, handles uncertain status, safely retries a
   assert((await box.innerText()).includes("已装 v"+load.version));
   assert.equal(writes.length,6);
   await choose("de");
-  await page.route(origin+"/api/servers/de/plugins/nodepulse-load/manage",route=>route.abort());
+  await page.route(origin+"/api/servers/de/plugins/featherprobe-load/manage",route=>route.abort());
   await button("update").click();
   await problem.getByText(/更新结果未确认/).waitFor();
   assert.equal(await problem.locator(".ps-retained").count(),0);

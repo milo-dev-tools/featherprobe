@@ -38,7 +38,7 @@ test("only the approved SMTP-only default profile has SMTP access on compatible 
   assert.equal(info([entry],{agent_version:"0.12.0"}).ready,false);
   assert.equal(info([{...entry,descriptor_sha256:"a".repeat(64)}]).ready,false);
   const params=item.parameters;
-  for (const change of [{id:"nodepulse-other"},{version:"0.1.1"},{name:"x"},{category:"system"},{cache_ttl_sec:0},
+  for (const change of [{id:"featherprobe-other"},{version:"0.1.1"},{name:"x"},{category:"system"},{cache_ttl_sec:0},
     {schema_version:2},{manifest_version:2},{cost:{}},{permissions:["network.smtp"]},{permissions:["network.https"]},
     {limits:{...manifest.limits,timeout_sec:120}},{permissions:[...manifest.permissions,"network.bulk"]},
     {parameters:{...params,checks:{...params.checks,default:["smtp","reputation"]}}},

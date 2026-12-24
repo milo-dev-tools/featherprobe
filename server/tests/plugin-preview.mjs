@@ -39,7 +39,7 @@ shareHub.plugins = new PluginStore(shareHub);
 // Bind simulations to the bundled descriptors. The test modules provide
 // result rows only. A same-version draft cannot replace a signed release.
 const released = slug => {
-  const item = shareHub.plugins.registry.get("nodepulse-"+slug);
+  const item = shareHub.plugins.registry.get("featherprobe-"+slug);
   if (!item) throw Error("Missing bundled fixture: " + slug);
   return item;
 };
@@ -80,7 +80,7 @@ const choice = (...choices) => ({type:"enum", choices, default:choices[0]});
 const multiple = (...choices) => ({type:"enum_list", choices, default:choices});
 const count = (minimum, maximum, value) => ({type:"integer", minimum, maximum, default:value});
 function fixture(slug, name, category, permission, parameters, ttl, seconds, memory) {
-  return { manifest_version:1, id:"nodepulse-" + slug, name, version:"0.2.0", schema_version:1, category,
+  return { manifest_version:1, id:"featherprobe-" + slug, name, version:"0.2.0", schema_version:1, category,
     permissions:[permission], parameters, cache_ttl_sec:ttl,
     limits:{ timeout_sec:seconds, memory_mib:memory, min_interval_sec:5, stdout_bytes:65536, stderr_bytes:4096 },
     artifacts:{"linux-x86_64":pkg(912384),"linux-aarch64":pkg(806912)} };
@@ -93,7 +93,7 @@ const system = fixture("system","查看 CPU、内存与磁盘的使用快照。"
   {metrics:multiple("cpu","memory","disk")},15,5,8);
 // The 0.2 and 0.3 walkthroughs exercise the old network and random-I/O
 // interfaces separately. The latter never shipped and has a test-only issuer.
-const priorBenchmark = [...shareHub.plugins.previous.values()].find(p=>p.id==="nodepulse-benchmark" && p.version==="0.2.0");
+const priorBenchmark = [...shareHub.plugins.previous.values()].find(p=>p.id==="featherprobe-benchmark" && p.version==="0.2.0");
 const benchmark = deep ? released("benchmark") : advanced?.manifest ?? priorBenchmark;
 if (advanced && !deep) {
   shareHub.plugins.registry.set(benchmark.id,priorBenchmark);
@@ -223,7 +223,7 @@ if (installDiagnostics) {
     server("au","悉尼 · AU-01","Vultr",12,36,34,.45));
   const scenarios = {
     jp:["更新重试","0.13.0","cdn_tls"],
-    sg:["旧仓库地址","0.8.0"],
+    sg:["当前版本","0.14.0"],
     hk:["签名校验","0.13.0","signature_invalid"],
     us:["Agent 过旧","0.2.1"],
     de:["受限网络","0.13.0","github_forbidden"],
@@ -518,17 +518,17 @@ const previewScript = `
         ready.disconnect();
         if (${installDiagnostics}) {
           const {plugins,agent_version,arch} = state.servers.get(server).hello;
-          if (plugins.some(p=>p.id === "nodepulse-load" && p.version === "0.1.0")) {
-            pluginChanges.set(changeKey(server,"nodepulse-load"),{action:"update",pending:false,
+          if (plugins.some(p=>p.id === "featherprobe-load" && p.version === "0.1.0")) {
+            pluginChanges.set(changeKey(server,"featherprobe-load"),{action:"update",pending:false,
               error:"更新失败",code:"download_failed",diagnostic:"cdn_tls",retained_version:"0.1.0",
-              from_version:"0.1.0",version:pluginDirectory.get("nodepulse-load").version,agent_version,arch,from_enabled:true,
-              from_descriptor:plugins.find(p=>p.id === "nodepulse-load").descriptor_sha256,
-              descriptor:pluginDirectory.get("nodepulse-load").descriptor_sha256});
+              from_version:"0.1.0",version:pluginDirectory.get("featherprobe-load").version,agent_version,arch,from_enabled:true,
+              from_descriptor:plugins.find(p=>p.id === "featherprobe-load").descriptor_sha256,
+              descriptor:pluginDirectory.get("featherprobe-load").descriptor_sha256});
           }
-          openPluginStore(server,"nodepulse-load");
+          openPluginStore(server,"featherprobe-load");
           return;
         }
-        openPluginRunner(server,"${mailcheck ? mailcheck.id : netdiag ? netdiag.id : regional ? regional.id : mediaEvidence ? "nodepulse-media" : ipQuality ? "nodepulse-ipquality" : routes ? "nodepulse-tcproute" : advanced ? "nodepulse-benchmark" : diagnostics ? "nodepulse-load" : "nodepulse-trinet"}");
+        openPluginRunner(server,"${mailcheck ? mailcheck.id : netdiag ? netdiag.id : regional ? regional.id : mediaEvidence ? "featherprobe-media" : ipQuality ? "featherprobe-ipquality" : routes ? "featherprobe-tcproute" : advanced ? "featherprobe-benchmark" : diagnostics ? "featherprobe-load" : "featherprobe-trinet"}");
         if (${!!(mailcheck || netdiag || regional || mediaEvidence || ipQuality || diagnostics)}) {
           const report = new MutationObserver(() => {
             if (!document.querySelector("#pr-output ${mailcheck ? ".pr-mailcheck" : netdiag ? ".pr-netdiag" : regional ? ".pr-region-speed" : mediaEvidence ? ".pr-results" : ipQuality ? ".iq-report" : ".pr-diagnostics"}")) return;
@@ -619,7 +619,7 @@ const http = createServer(async (req, res) => {
       const response = share ? await shares.manage(request,share[1],share[2]) : await shares.read(request);
       return reply(await response.json(),response.status);
     }
-    const match = /^\/api\/servers\/([a-z]{2}|srv_demo\d{3})\/(history|plugins\/(nodepulse-[a-z-]+)\/(?:manage|automation)|plugin-runs)(?:\/([a-f0-9-]+)(\/cancel)?)?$/.exec(path);
+    const match = /^\/api\/servers\/([a-z]{2}|srv_demo\d{3})\/(history|plugins\/(featherprobe-[a-z-]+)\/(?:manage|automation)|plugin-runs)(?:\/([a-f0-9-]+)(\/cancel)?)?$/.exec(path);
     const node = match && nodes.find(n => n.id === match[1]);
     if (!node || (!get && req.method !== "POST")) return fail();
     if (get && match[2] === "history") return reply({points:trend(node)});
@@ -687,7 +687,6 @@ const http = createServer(async (req, res) => {
     const entry = node.hello.plugins.find(p => p.id === plugin.id);
     if (match[3]) {
       if (installDiagnostics && plugin === load && ["install","update"].includes(body.action)) {
-        if (node.hello.agent_version === "0.8.0") return fail("unsupported_version",409);
         if (!["x86_64","aarch64"].includes(node.hello.arch)) return fail("unsupported_arch",409);
         if (body.action === "update" && entry?.version === plugin.version) return fail("already_current",409);
       }

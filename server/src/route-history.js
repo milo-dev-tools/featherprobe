@@ -4,7 +4,7 @@ import {tcpRoute} from "./plugin-contract.js";
 
 export function supportsRouteHistory(m) {
   return (m?.id === tcpRoute.id && m.version === "0.1.0") ||
-    (m?.id === "nodepulse-backtrace" && m.version === "0.2.0");
+    (m?.id === "featherprobe-backtrace" && m.version === "0.2.0");
 }
 
 const equal = (a,b) => a?.length === b.length && b.every((asn,i) => asn === a[i]);

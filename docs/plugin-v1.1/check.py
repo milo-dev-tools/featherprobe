@@ -1,4 +1,4 @@
-"""Offline reference checks for NodePulse plugin authors. Never executes a plugin."""
+"""Offline reference checks for FeatherProbe plugin authors. Never executes a plugin."""
 import argparse
 import hashlib
 import ipaddress
@@ -100,7 +100,7 @@ def parameters(manifest, supplied):
                       and len(set(value)) == len(value))
             require(ok, f'参数 {name} 或其默认值不合法')
         result[name] = supplied.get(name, spec['default'])
-    if manifest.get('id') == 'nodepulse-regionspeed':
+    if manifest.get('id') == 'featherprobe-regionspeed':
         require(result['network_mib'] >= len(result['targets']) * (2 if result['direction'] == 'both' else 1),
                 '每个地点和方向需要至少 1 MiB')
     if 'cpu.multithread' in manifest['permissions']:
@@ -118,7 +118,7 @@ def check_tcp_route(doc):
     """Reserve this permission for one fixed set of destinations and budgets."""
     m, spec = doc['manifest'], doc['report']
     regions, carriers = ['bj', 'sh', 'gd', 'sc'], ['ct', 'cu', 'cm']
-    require(m['id'] == 'nodepulse-tcproute' and m['version'] == '0.1.0' and m['category'] == 'network'
+    require(m['id'] == 'featherprobe-tcproute' and m['version'] == '0.1.0' and m['category'] == 'network'
             and m['name'] == 'TCP 回程线路检测' and m['permissions'] == ['network.tcp_route']
             and doc['metadata']['author'] == 'FeatherProbe' and doc['metadata']['min_agent_version'] == '0.13.0'
             and 'cost' not in doc and m['cache_ttl_sec'] == 300 and m['limits'] == {
@@ -260,7 +260,7 @@ def check_speed_results(report, params):
 
 def check_mailcheck(doc):
     m, spec = doc['manifest'], doc['report']
-    require(m['id'] == 'nodepulse-mailcheck' and m['name'] == '邮件可用性'
+    require(m['id'] == 'featherprobe-mailcheck' and m['name'] == '邮件可用性'
             and m['version'] == '0.1.0' and m['category'] == 'network' and 'cost' not in doc
             and m['permissions'] == ['network.https', 'network.smtp'] and m['cache_ttl_sec'] == 300
             and doc['metadata']['min_agent_version'] == '0.13.0' and doc['metadata']['author'] == 'FeatherProbe'
@@ -356,7 +356,7 @@ def check_mail_results(report, params):
 
 def check_netdiag(doc):
     m, spec = doc['manifest'], doc['report']
-    require(m['id'] == 'nodepulse-netdiag' and m['name'] == '网络环境诊断'
+    require(m['id'] == 'featherprobe-netdiag' and m['name'] == '网络环境诊断'
             and m['version'] == '0.1.0' and m['category'] == 'network' and 'cost' not in doc
             and m['permissions'] == ['system.read', 'network.https', 'network.stun'] and m['cache_ttl_sec'] == 120
             and doc['metadata']['min_agent_version'] == '0.13.0' and doc['metadata']['author'] == 'FeatherProbe'
@@ -457,17 +457,17 @@ def check_netdiag_results(report, params):
 
 def check_descriptor(doc):
     manifest = doc['manifest']
-    if 'network.smtp' in manifest['permissions'] or manifest['id'] == 'nodepulse-mailcheck':
+    if 'network.smtp' in manifest['permissions'] or manifest['id'] == 'featherprobe-mailcheck':
         check_mailcheck(doc)
-    if 'network.stun' in manifest['permissions'] or manifest['id'] == 'nodepulse-netdiag':
+    if 'network.stun' in manifest['permissions'] or manifest['id'] == 'featherprobe-netdiag':
         check_netdiag(doc)
-    if manifest['id'] == 'nodepulse-regionspeed':
+    if manifest['id'] == 'featherprobe-regionspeed':
         check_region_speed(doc)
-    if 'network.tcp_route' in manifest['permissions'] or manifest['id'] == 'nodepulse-tcproute':
+    if 'network.tcp_route' in manifest['permissions'] or manifest['id'] == 'featherprobe-tcproute':
         check_tcp_route(doc)
-    if 'network.tcp_connect' in manifest['permissions'] or manifest['id'] == 'nodepulse-trinet':
+    if 'network.tcp_connect' in manifest['permissions'] or manifest['id'] == 'featherprobe-trinet':
         require(manifest['category'] == 'network' and manifest['permissions'] == ['network.tcp_connect']
-                and manifest['id'] == 'nodepulse-trinet' and manifest['version'] == '0.1.0'
+                and manifest['id'] == 'featherprobe-trinet' and manifest['version'] == '0.1.0'
                 and doc['metadata']['min_agent_version'] == '0.13.0'
                 and doc['metadata']['author'] == 'FeatherProbe',
                 'network.tcp_connect 仅供官方全国三网质量 0.1.0 单独声明，需 Agent 0.13.0')
@@ -476,9 +476,9 @@ def check_descriptor(doc):
                 and tuple(map(int, doc['metadata']['min_agent_version'].split('.'))) >= (0, 6, 0),
                 'network.icmp 只允许网络插件单独声明，需 Agent 0.6.0 及以上')
     if 'cpu.multithread' in manifest['permissions'] or (
-            manifest['id'] == 'nodepulse-benchmark' and manifest['version'] == '0.4.0'):
+            manifest['id'] == 'featherprobe-benchmark' and manifest['version'] == '0.4.0'):
         params = manifest['parameters']
-        require(manifest['id'] == 'nodepulse-benchmark' and manifest['version'] == '0.4.0'
+        require(manifest['id'] == 'featherprobe-benchmark' and manifest['version'] == '0.4.0'
                 and manifest['category'] == 'benchmark' and doc['metadata']['min_agent_version'] == '0.13.0'
                 and doc['metadata']['author'] == 'FeatherProbe' and manifest['permissions'] == [
                     'cpu.benchmark', 'disk.temporary', 'system.read', 'network.bulk', 'cpu.multithread']
@@ -566,16 +566,16 @@ def check_report(doc, path, params, validator):
         coverage = spec['coverage']
         require([str(row[coverage['field']]) for row in rows] == params[coverage['parameter']],
                 '结果未按顺序覆盖全部所选项')
-    if manifest['id'] == 'nodepulse-regionspeed':
+    if manifest['id'] == 'featherprobe-regionspeed':
         check_speed_results(report, params)
-    if manifest['id'] == 'nodepulse-netdiag':
+    if manifest['id'] == 'featherprobe-netdiag':
         check_netdiag_results(report, params)
-    if manifest['id'] == 'nodepulse-mailcheck':
+    if manifest['id'] == 'featherprobe-mailcheck':
         check_mail_results(report, params)
-    if manifest['id'] == 'nodepulse-tcproute':
+    if manifest['id'] == 'featherprobe-tcproute':
         require(report['duration_ms'] <= 75000, 'TCP 回程报告超时')
         check_tcp_hops(rows, params)
-    if manifest['id'] == 'nodepulse-trinet':
+    if manifest['id'] == 'featherprobe-trinet':
         # v1.1 coverage expresses only a single dimension. The TCP matrix
         # must match the requested product, including the chosen family.
         require(isinstance(params.get('regions'), list) and isinstance(params.get('carriers'), list)
@@ -601,7 +601,7 @@ def verify_release(path, raw, manifest, public_key):
     """Return the exact verified bytes so publishers don't re-open mutable inputs."""
     key = Ed25519PublicKey.from_public_bytes(hex_file(public_key, 64))
     signature = hex_file(path.with_name(path.name + '.sig'), 128)
-    key.verify(signature, b'nodepulse-plugin-v1.1\n' + raw)
+    key.verify(signature, b'featherprobe-plugin-v1.1\n' + raw)
     verified = {}
     for platform, item in manifest['artifacts'].items():
         binary = path.parent / 'dist' / f"{manifest['id']}-{platform}"
@@ -609,7 +609,7 @@ def verify_release(path, raw, manifest, public_key):
         digest = hashlib.sha256(payload).hexdigest()
         require(len(payload) == item['bytes'] and digest == item['sha256'], f'{platform} 长度或摘要不匹配')
         if platform.startswith('linux-') or 'signature' in item:
-            lines = ['nodepulse-release-v1', manifest['id'], manifest['version'],
+            lines = ['featherprobe-release-v1', manifest['id'], manifest['version'],
                      str(manifest['schema_version']), platform, str(len(payload)), digest, '']
             key.verify(bytes.fromhex(item['signature']), '\n'.join(lines).encode())
         verified[platform] = payload

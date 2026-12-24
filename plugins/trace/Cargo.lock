@@ -67,7 +67,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nodepulse-trace"
+name = "featherprobe-trace"
 version = "0.1.0"
 dependencies = [
  "nix",

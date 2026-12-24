@@ -8,9 +8,9 @@
 
 运行页左上角的返回按钮会恢复原列表的筛选、排序和滚动位置。从服务器详情或商店进入，或者在运行页换过服务器，点返回会打开当前节点详情的「验机与插件」标签。从商店进入时，也可用浏览器后退回到原插件和原目标服务器。
 
-[Media 0.1.0](../plugins/media/README.md) 会从目标 VPS 的网络出口检测 10 个服务，支持 IPv4、IPv6 和双栈。探测只访问公开页面，不继承 Agent 的代理和登录凭据。页面可达与地区提示无法证明订阅、播放、完整片库或 AI 对话权限。
+[Media 0.2.1](../plugins/media/README.md) 会从目标 VPS 的网络出口检测 10 个服务，支持 IPv4、IPv6 和双栈。探测只访问公开页面，不继承 Agent 的代理和登录凭据。页面可达与地区提示无法证明订阅、播放、完整片库或 AI 对话权限。
 
-[系统性能诊断 0.2.0](../plugins/load/README.md) 需要 Agent 0.5.0 或更高版本。它沿用 `nodepulse-load`，已安装「系统负载快照 0.1.0」的节点可在商店选择「更新」。检测按需运行，可复用 15 秒内的结果，两次实际启动至少间隔 60 秒。
+[系统性能诊断 0.2.0](../plugins/load/README.md) 需要 Agent 0.5.0 或更高版本。它沿用 `featherprobe-load`，已安装「系统负载快照 0.1.0」的节点可在商店选择「更新」。检测按需运行，可复用 15 秒内的结果，两次实际启动至少间隔 60 秒。
 
 **SSH 登录失败统计**　选择服务器，在「系统性能诊断」或「安全巡检」0.2.0 的详情页点击「安装采集器」，按提示通过 Telegram 或动态码确认。Agent 0.11.0 起支持自动下载、校验和安装。新安装的主插件仍为停用状态，到服务器页启用后可单独「验证并统计」。两个入口使用同一采集器，在商店卸载会同时影响两个入口。旧节点的[既有配置](../collectors/ssh-summary/README.md)仍可使用。未配置或日志不可读时，普通检测不受影响。高级统计仅当前登录短时可见，分享和导出只包含普通报告。
 
@@ -53,12 +53,12 @@
 ### 新增节点
 
 1. 在 HTTPS 面板点「添加服务器」。生成命令前可取消默认勾选的「允许面板管理签名插件及可选的官方采集器」。勾选时，安装命令带 `--allow-plugin-install`，表示允许此节点接收面板的安装、更新、启动、停用和卸载请求。
-2. 在目标 VPS 执行生成的命令。命令从固定版本标签下载安装脚本，按面板内置的 SHA-256 校验后才执行。脚本按架构验证并安装 Agent，授权时会写入 `NODEPULSE_PLUGIN_INSTALL=1`。直接调用脚本全新安装且未指定授权开关时，默认写入 `0`。面板的终端开关与插件权限相互独立。
-3. 等待 Agent 上线并上报清单。通用插件要求 Agent 0.5.0 或更高版本及 `plugin_generic_v1` 能力，回程线路检测 0.2.0 要求 0.7.0 或更高版本，Media 从 0.3.0 起可安装。还需 Linux x86_64 或 aarch64、root 运行身份、WSS 连接和安全的安装目录。目录 `/usr/local/libexec/nodepulse/` 及上级路径须由 root 拥有，组和其他用户不可写，不使用符号链接。
+2. 在目标 VPS 执行生成的命令。命令从固定版本标签下载安装脚本，按面板内置的 SHA-256 校验后才执行。脚本按架构验证并安装 Agent，授权时会写入 `FEATHERPROBE_PLUGIN_INSTALL=1`。直接调用脚本全新安装且未指定授权开关时，默认写入 `0`。面板的终端开关与插件权限相互独立。
+3. 等待 Agent 上线并上报清单。通用插件要求 Agent 0.5.0 或更高版本及 `plugin_generic_v1` 能力，回程线路检测 0.2.0 要求 0.7.0 或更高版本，Media 从 0.3.0 起可安装。还需 Linux x86_64 或 aarch64、root 运行身份、WSS 连接和安全的安装目录。目录 `/usr/local/libexec/featherprobe/` 及上级路径须由 root 拥有，组和其他用户不可写，不使用符号链接。
 
 ### 已有节点升级并授权
 
-发布新版本后，已有节点的 Agent 仍需管理员手动升级。**先结束该节点的终端会话和检测任务。** 使用原脚本部署的 systemd 节点，可在商店复制升级授权命令到 VPS 执行。该命令从 [Agent 0.13.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.13.0) 的发布标签获取安装脚本，校验通过后传入 `--upgrade --allow-plugin-install`。
+发布新版本后，已有节点的 Agent 仍需管理员手动升级。**先结束该节点的终端会话和检测任务。** 使用原脚本部署的 systemd 节点，可在商店复制升级授权命令到 VPS 执行。该命令从 [Agent 0.14.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.14.0) 的发布标签获取安装脚本，校验通过后传入 `--upgrade --allow-plugin-install`。
 
 升级脚本保留现有连接配置，设置安装授权并重启 Agent，无需重新创建服务器或获取令牌。只传 `--upgrade` 会保留原授权状态，传 `--upgrade --disable-plugin-install` 可在升级时撤销安装授权。重启会结束该进程管理的终端和检测。原来以非 root 身份运行或使用明文 WS 的节点还需要满足上面的运行条件。手动部署可参照 [Agent 说明](../agent/README.md) 配置环境变量，重新启动服务后查看清单。
 
@@ -81,17 +81,17 @@
 
 | 本地设置 | 面板可执行的操作 |
 |---|---|
-| `NODEPULSE_PLUGIN_INSTALL=1` 且满足运行条件 | 安装、更新、启动、停用、卸载 |
-| 仅有旧标记 `/usr/local/libexec/nodepulse/.media-managed` | 在支持此能力且以 root 运行的 Agent 上启动、停用、卸载已装的 Media。不能安装或更新 |
+| `FEATHERPROBE_PLUGIN_INSTALL=1` 且满足运行条件 | 安装、更新、启动、停用、卸载 |
+| 仅有旧标记 `/usr/local/libexec/featherprobe/.media-managed` | 在支持此能力且以 root 运行的 Agent 上启动、停用、卸载已装的 Media。不能安装或更新 |
 | 两者都没有 | 可按需运行已启用且版本兼容的插件，不能管理其文件 |
 
-撤销安装权限时，在 `/etc/nodepulse/agent.env` 把 `NODEPULSE_PLUGIN_INSTALL` 设为 `0`。若手动设置了优先级更高的 `FEATHERPROBE_PLUGIN_INSTALL`（0.8.1 起支持），请一并移除或设为 `0`。若要完全撤销面板的文件管理权限，同时删除旧标记。先结束终端与检测，再重启服务使配置生效。
+撤销安装权限时，在 `/etc/featherprobe/agent.env` 把 `FEATHERPROBE_PLUGIN_INSTALL` 设为 `0`。若要完全撤销面板的文件管理权限，同时删除旧标记。先结束终端与检测，再重启服务使配置生效。
 
 ```sh
-sudoedit /etc/nodepulse/agent.env
+sudoedit /etc/featherprobe/agent.env
 # 仅在完全撤销管理权限时删除旧标记
-sudo rm -f /usr/local/libexec/nodepulse/.media-managed
-sudo systemctl restart nodepulse-agent
+sudo rm -f /usr/local/libexec/featherprobe/.media-managed
+sudo systemctl restart featherprobe-agent
 ```
 
 撤销授权不会停用或移除已有程序。要同时禁止新检测，可先在服务器页停用，或按下文在 VPS 上关闭执行位。
@@ -114,7 +114,7 @@ Agent 在连接时发送插件清单，之后约每 10 秒检查一次本地安�
 | 性能诊断缺少 PSI 或磁盘读写数据 | 检查系统是否提供 `/proc/pressure/` 和 `/sys/block/`。缺失值表示无法采集，不代表资源压力或读写速率为零 |
 | 回程检测显示「ICMP 受限」（`unavailable`） | 确认 Agent 至少为 0.7.0，回程插件已更新到 0.2.0。若 `ping_group_range` 未覆盖 GID 65534，核对本机插件管理授权，并检查是否关闭了代测或容器禁止 Agent 使用 ICMP。无需修改内核组范围 |
 | `unsupported_arch` 或 `unsupported_version` | 核对节点架构、现有文件和版本。新版、未知版本或协议不兼容时不会自动降级 |
-| `download_failed` | 如果 Agent 0.8.0 因仓库更名拒绝额外跳转，请[升级到 0.8.1](github-releases.md#仓库迁移)。对直接下载的节点，检查 VPS 能否通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。旧节点还应检查面板同源下载路径及 Worker 到 GitHub 的连通性 |
+| `download_failed` | 检查 VPS 能否通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com` |
 | `verification_failed` | 检查发布清单、签名、大小、摘要及 GitHub 对应标签的文件是否来自同一发布，勿跳过校验 |
 | `install_failed` 或 `policy_denied` | 检查磁盘空间、文件归属、目录写权限和内核限制 |
 
@@ -128,28 +128,28 @@ Agent 0.3.0 兼容内置摘要匹配的旧版 Media 0.1.0。若需离线首次�
 (
   set -eu
   case "$(uname -m)" in
-    x86_64|amd64) bin=nodepulse-media-linux-x86_64 ;;
-    aarch64|arm64) bin=nodepulse-media-linux-aarch64 ;;
+    x86_64|amd64) bin=featherprobe-media-linux-x86_64 ;;
+    aarch64|arm64) bin=featherprobe-media-linux-aarch64 ;;
     *) exit 1 ;;
   esac
   grep "  $bin$" SHA256SUMS | sha256sum -c -
-  test ! -e /usr/local/libexec/nodepulse/nodepulse-media
-  test ! -L /usr/local/libexec/nodepulse/nodepulse-media
-  sudo install -d -m 0755 /usr/local/libexec/nodepulse
-  sudo install -o root -g root -m 0644 "$bin" /usr/local/libexec/nodepulse/nodepulse-media
+  test ! -e /usr/local/libexec/featherprobe/featherprobe-media
+  test ! -L /usr/local/libexec/featherprobe/featherprobe-media
+  sudo install -d -m 0755 /usr/local/libexec/featherprobe
+  sudo install -o root -g root -m 0644 "$bin" /usr/local/libexec/featherprobe/featherprobe-media
 )
 ```
 
-- 启用插件可执行 `sudo chmod 0755 /usr/local/libexec/nodepulse/nodepulse-media`。
-- 停用插件可执行 `sudo chmod 0644 /usr/local/libexec/nodepulse/nodepulse-media`。停用会拒绝新任务，想中止当前任务可先点「取消检测」。
+- 启用插件可执行 `sudo chmod 0755 /usr/local/libexec/featherprobe/featherprobe-media`。
+- 停用插件可执行 `sudo chmod 0644 /usr/local/libexec/featherprobe/featherprobe-media`。停用会拒绝新任务，想中止当前任务可先点「取消检测」。
 - 本地预览的 127.0.0.1 指向访问者本机。远程 VPS 请使用部署后的 HTTPS 地址，或把已校验的文件拷到 VPS。
 
 ## 运行边界
 
 - 仅支持 Linux x86_64、aarch64。需要挂载 /proc，并允许 close_range 的 CLOEXEC 标志（通常为 Linux 5.11 或更新内核）。受限容器和旧内核可能返回 policy_denied。检查挂载、系统调用限制、文件归属、执行位和摘要。面板中的已启用表示文件具有执行位，实际启动前还会验证每个文件。
 - [Agent](../agent/src/plugins.rs) 只执行通过签名和身份校验的插件。通用参数限整数、枚举和枚举列表。按打开的文件描述符校验并执行，禁止替换路径、传入 URL、脚本或其他可执行程序。root Agent 清除附加组并降到 UID/GID 65534，非 root Agent 沿用服务身份。子进程关闭继承的描述符，清空环境，单独设置线程栈，启用 no_new_privs，按清单限制地址空间，最多 40 MiB。通用插件需内核支持 seccomp 过滤，无网络权限时禁止创建网络套接字。限制不涵盖所有文件读取路径或外部请求目标，仍须审核来源。断线、取消和超时立即结束进程组并回收。每次连接最多接受 4096 个不同的成功启动任务，超过后需重连。
-- 安装和更新使用[逐平台签名](plugin-standard.md)。Agent 用内置公钥验签，再从固定的 GitHub Releases 标签下载程序。Agent 0.8.0 起只允许一次到 GitHub 发布资源域名的 HTTPS 跳转。旧版通过面板原路径获取 Worker 转发的已批准文件。复核字节数和 SHA-256 后才在同一目录原子替换。后续同协议、同发布公钥且调用参数兼容的 Media 版本可通过商店更新。单个发布包上限为 4 MiB。通用插件同时验证描述签名，节点用同目录的 `.<插件 ID>-<sha256>.v11` 保存记录。Media 使用 `.media-<sha256>.json`。备份已安装的新版本时请同时保留该文件。
-- [ICMP 代测](../agent/src/plugins/icmp.rs) 只适用于 Agent 已审批的回程检测版本。正常节点继续使用非特权 ping。需要禁止代测时，将 `NODEPULSE_ICMP_BROKER=0` 加入 Agent 环境并重启。若要停止所有回程检测，请停用该插件。
+- 安装和更新使用[逐平台签名](plugin-standard.md)。Agent 用内置公钥验签，再从固定的 GitHub Releases 标签下载程序。Agent 只允许一次到 GitHub 发布资源域名的 HTTPS 跳转。复核字节数和 SHA-256 后才在同一目录原子替换。后续同协议、同发布公钥且调用参数兼容的 Media 版本可通过商店更新。单个发布包上限为 4 MiB。通用插件同时验证描述签名，节点用同目录的 `.<插件 ID>-<sha256>.v11` 保存记录。Media 使用 `.media-<sha256>.json`。备份已安装的新版本时请同时保留该文件。
+- [ICMP 代测](../agent/src/plugins/icmp.rs) 只适用于 Agent 已审批的回程检测版本。正常节点继续使用非特权 ping。需要禁止代测时，将 `FEATHERPROBE_ICMP_BROKER=0` 加入 Agent 环境并重启。若要停止所有回程检测，请停用该插件。
 - [Hub](../server/src/plugins.js) 的登录态和同源校验适用于任务写操作。使用单管理员身份记录审计。并发上限为每节点 1 个，按插件清单限制启动间隔。重复提交同一任务返回已有 ID。Media 正常报告缓存 24 小时，含 unknown 或 network_error 的报告缓存 5 分钟，重连或插件状态变更后缓存失效。失败时保留前一次成功报告，标注历史结果。任务与报告默认保留 7 天，删除服务器时一并清除。
 - 监控上报间隔不会触发检测。浏览器按请求 ID 查询管理任务状态。运行页仅轮询当前服务器和插件的活动任务，离开后已启动的检测继续运行。Hub 复用现有 alarm 处理超时和清理，未增加常驻计时器。协议与后续目标见[插件标准](plugin-standard.md)。
 

@@ -2,7 +2,7 @@
   "manifest": {
     "cache_ttl_sec": 60,
     "category": "system",
-    "id": "nodepulse-security",
+    "id": "featherprobe-security",
     "limits": {
       "memory_mib": 16,
       "min_interval_sec": 60,
@@ -35,14 +35,14 @@
     "version": "0.2.0",
     "artifacts": {
       "linux-aarch64": {
-        "bytes": 452800,
-        "sha256": "f9ae9b56346952916472c54c8ca1ddcda5869f805774e6f3d7dd53ad856ff98a",
-        "signature": "d85e5af0c84fde912d4843b25d3e157f8ad3da5b83e0e3d564cacecc50da4cef8012c90ae6ddf877b5cb629a6a7d026d9c5e4411580e857508ec0aea844a7b08"
+        "bytes": 452816,
+        "sha256": "567dc80a9828a0950e99420b36884dcc9d473bf5f1654c3e5d5d877eb2a95276",
+        "signature": "ccc7c8c7c1912d3305fb7f1cc81569720cec56f618c2c665f6d871dab3050bca7c021c566422be230401d44c5480ad1f80b0ff367c36acc72c4b31c805775e0e"
       },
       "linux-x86_64": {
-        "bytes": 512688,
-        "sha256": "9922d01a26c72ff4076829e80ed007b44bf8b089e03bf8dcae77a9aaf1299c9d",
-        "signature": "893eda02de9cb777f2c5a8c6ab98d2922406040fcdaf299b7d930e725120b2b30ddefd527bce047fb2f9e9b6f15713a722326995a39347ad2674b16dfcfa5c03"
+        "bytes": 509832,
+        "sha256": "4a767800608af49f1c7e92da81b6a96e33f4fa740664b656370ee5f43baab89f",
+        "signature": "2f32305092d009f01c232cf7a4a9d3e7013fab441a57c45baadb7ac10d8afff8beaa50bea6899bb5bb3d8187e0863a30c3393c16cd34fb9c41dba9a35b656c07"
       }
     }
   },

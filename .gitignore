@@ -19,7 +19,7 @@ __pycache__/
 *.tar.gz
 
 # Restore these fixtures from pinned GitHub Releases as needed.
-/agent/nodepulse-agent
+/agent/featherprobe-agent
 /plugins/*/dist/
 /server/public/agent/
-/server/public/plugins/**/nodepulse-*
+/server/public/plugins/**/featherprobe-*

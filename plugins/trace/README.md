@@ -1,6 +1,6 @@
 # 路由跟踪工具
 
-`nodepulse-trace` 从所选服务器出发，逐跳显示通往一个预设 HTTPS 端点的 IP 地址、往返延迟和响应状态。支持 IPv4 和 IPv6。每次只测一条路径，检测结束后退出。
+`featherprobe-trace` 从所选服务器出发，逐跳显示通往一个预设 HTTPS 端点的 IP 地址、往返延迟和响应状态。支持 IPv4 和 IPv6。每次只测一条路径，检测结束后退出。
 
 在[插件商店](../../docs/plugin-store.md)为节点安装「路由跟踪工具」。进入服务器页面，点插件图标，启动插件并确认网络权限。打开「检测与报告」，选好目标和协议，点击「开始检测」。表格按跳数排序，折线图在没有延迟数据的位置断开。
 
@@ -32,7 +32,7 @@
 在 Linux 节点上可直接运行已启用的程序。以下示例会从该节点探测 Google 的 IPv6 端点。
 
 ```sh
-/usr/local/libexec/nodepulse/nodepulse-trace --json --target google --ip 6 --max-hops 20 --timeout-ms 600
+/usr/local/libexec/featherprobe/featherprobe-trace --json --target google --ip 6 --max-hops 20 --timeout-ms 600
 ```
 
 ## 如何读报告
@@ -81,6 +81,6 @@ mkdir -p dist
 for arch in x86_64 aarch64; do
   target="$arch-unknown-linux-musl"
   cargo build --locked --release --target "$target" --target-dir target
-  cp "target/$target/release/nodepulse-trace" "dist/nodepulse-trace-linux-$arch"
+  cp "target/$target/release/featherprobe-trace" "dist/featherprobe-trace-linux-$arch"
 done
 ```

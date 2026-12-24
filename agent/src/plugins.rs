@@ -28,8 +28,8 @@ use std::os::unix::{
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-const PATH: &str = "/usr/local/libexec/nodepulse/nodepulse-media";
-const ID: &str = "nodepulse-media";
+const PATH: &str = "/usr/local/libexec/featherprobe/featherprobe-media";
+const ID: &str = "featherprobe-media";
 const VERSION: &str = "0.1.0";
 const SERVICES: &[&str] = &[
     "netflix",
@@ -379,10 +379,10 @@ impl Job {
                 }
                 let network = if matches!(plan, Some(Input::Icmp(_))) {
                     // Delegated ping passes rows, never an open socket.
-                    cmd.env("NODEPULSE_ICMP_INPUT", "1").stdin(Stdio::piped());
+                    cmd.env("FEATHERPROBE_ICMP_INPUT", "1").stdin(Stdio::piped());
                     restrict::Network::None
                 } else if matches!(plan, Some(Input::TcpRoute(_))) {
-                    cmd.env("NODEPULSE_TCP_ROUTE_INPUT", "1")
+                    cmd.env("FEATHERPROBE_TCP_ROUTE_INPUT", "1")
                         .stdin(Stdio::piped());
                     restrict::Network::None
                 } else {

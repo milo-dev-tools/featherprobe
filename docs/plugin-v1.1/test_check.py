@@ -62,7 +62,7 @@ class CheckTests(unittest.TestCase):
                        {"cpu_threads": 5}):
             self.check(*args, "--params", json.dumps(params), valid=False)
         doc = json.loads((folder / "plugin.draft.json").read_bytes())
-        doc["manifest"]["id"] = "nodepulse-other"
+        doc["manifest"]["id"] = "featherprobe-other"
         draft = self.tmp / "other.json"
         draft.write_text(json.dumps(doc))
         self.check("--draft", draft, valid=False)
@@ -133,7 +133,7 @@ class CheckTests(unittest.TestCase):
         for field in ("id", "parameters"):
             doc = json.loads((ROOT.parents[1] / "plugins/mailcheck/plugin.draft.json").read_bytes())
             if field == "id":
-                doc["manifest"]["id"] = "nodepulse-other"
+                doc["manifest"]["id"] = "featherprobe-other"
             else:
                 doc["manifest"]["parameters"]["checks"]["default"] = ["reputation"]
             path.write_text(json.dumps(doc))
@@ -214,9 +214,9 @@ class CheckTests(unittest.TestCase):
         (self.tmp / "dist").mkdir()
         for platform in ("linux-x86_64", "linux-aarch64"):
             data = platform.encode()
-            (self.tmp / "dist" / f"nodepulse-load-{platform}").write_bytes(data)
+            (self.tmp / "dist" / f"featherprobe-load-{platform}").write_bytes(data)
             digest = hashlib.sha256(data).hexdigest()
-            payload = (f"nodepulse-release-v1\n{manifest['id']}\n{manifest['version']}\n"
+            payload = (f"featherprobe-release-v1\n{manifest['id']}\n{manifest['version']}\n"
                        f"{manifest['schema_version']}\n{platform}\n{len(data)}\n{digest}\n")
             manifest["artifacts"][platform] = {
                 "bytes": len(data), "sha256": digest, "signature": key.sign(payload.encode()).hex()
@@ -224,12 +224,12 @@ class CheckTests(unittest.TestCase):
 
         def sign_descriptor():
             path.write_text(json.dumps(self.plugin) + "\n")
-            sig = key.sign(b"nodepulse-plugin-v1.1\n" + path.read_bytes())
+            sig = key.sign(b"featherprobe-plugin-v1.1\n" + path.read_bytes())
             (self.tmp / "plugin.json.sig").write_text(sig.hex() + "\n")
 
         sign_descriptor()
         self.check(*args)
-        binary = self.tmp / "dist/nodepulse-load-linux-aarch64"
+        binary = self.tmp / "dist/featherprobe-load-linux-aarch64"
         data = binary.read_bytes()
         binary.write_bytes(b"X" + data[1:])  # Same size, different digest.
         self.check(*args, valid=False)

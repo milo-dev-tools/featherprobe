@@ -3,7 +3,7 @@
 const targets = ["cloudflare","tokyo","frankfurt","los_angeles","cn_north","cn_east","cn_south"];
 const reasons = ["none","dns_failed","no_public_address","timeout","connection_failed","tls_error",
   "http_error","invalid_response","transfer_failed","unavailable"];
-export const regionSpeedID = "nodepulse-regionspeed";
+export const regionSpeedID = "featherprobe-regionspeed";
 const mib = 1048576;
 const directions = ["download","upload"];
 const profiles = {

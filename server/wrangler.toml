@@ -1,10 +1,10 @@
-name = "nodepulse"
+name = "featherprobe"
 main = "src/index.js"
 compatibility_date = "2025-04-01"
 
 # Static panel (public/) served same-origin by the Worker via the ASSETS binding.
 # Serve public UI files directly. Keep API/WS, protected share-page headers
-# and the pinned legacy download bridge under Worker control.
+# and the release file exclusions under Worker control.
 [assets]
 directory = "./public"
 binding = "ASSETS"
@@ -29,7 +29,7 @@ new_sqlite_classes = ["Hub"]
 # Only the test deployment uses this private bucket. The normal deployment and
 # local dev work without it. Bind a separate bucket for each environment.
 [env.test]
-name = "nodepulse-test"
+name = "featherprobe-test"
 # The test panel and its console use the same workers.dev subdomain.
 compatibility_flags = ["global_fetch_strictly_public"]
 
@@ -39,4 +39,4 @@ class_name = "Hub"
 
 [[env.test.r2_buckets]]
 binding = "AUDIT_ARCHIVE"
-bucket_name = "nodepulse-test-audit"
+bucket_name = "featherprobe-test-audit"

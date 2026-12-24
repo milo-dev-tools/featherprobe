@@ -1,6 +1,6 @@
 use std::process::{Command, Output};
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nodepulse-ipquality"))
+    Command::new(env!("CARGO_BIN_EXE_featherprobe-ipquality"))
         .env_clear()
         .args(args)
         .output()
@@ -9,7 +9,7 @@ fn run(args: &[&str]) -> Output {
 
 #[test]
 fn metadata_and_validation() {
-    assert_eq!(run(&["--version"]).stdout, b"nodepulse-ipquality 0.2.0\n");
+    assert_eq!(run(&["--version"]).stdout, b"featherprobe-ipquality 0.2.0\n");
     let help = String::from_utf8(run(&["--help"]).stdout).unwrap();
     assert!(help.contains("不接受 IP 输入"));
     for service in ["ScoreIP", "IP99", "FFraud", "ipto", "IPinfo", "ipify"] {

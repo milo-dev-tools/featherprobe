@@ -51,8 +51,8 @@ test("private and public diagnostic reports, sample selection and manual disk re
     await page.locator(".pd-summary").click();
   }
   await screenshot("desktop");
-  const latest=await (await context.request.get(origin+"/api/servers/hk/plugin-runs?plugin=nodepulse-load")).json();
-  const response=await context.request.post(origin+"/api/servers/hk/plugin-shares?plugin=nodepulse-load",{
+  const latest=await (await context.request.get(origin+"/api/servers/hk/plugin-runs?plugin=featherprobe-load")).json();
+  const response=await context.request.post(origin+"/api/servers/hk/plugin-shares?plugin=featherprobe-load",{
     headers:{origin},data:{run_id:latest.latest.run_id,hours:1,include_text:false},
   });
   assert.equal(response.status(),201);

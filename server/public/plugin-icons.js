@@ -7,7 +7,7 @@ const pluginArtwork = (() => {
   const symbols = new Set(["activity","network","globe","cpu","hard-drive","server","gauge","puzzle"]);
   const defaults = {network:"globe", system:"server", media:"play", tools:"puzzle", benchmark:"gauge"};
   function source(p) {
-    const slug = typeof p.id === "string" && p.id.startsWith("nodepulse-") && p.id.slice(10);
+    const slug = typeof p.id === "string" && p.id.startsWith("featherprobe-") && p.id.slice("featherprobe-".length);
     if (official.has(slug)) return "/plugins/"+slug+"/icon.svg";
     if (typeof p.icon_sha256 === "string" && /^[a-f0-9]{64}$/.test(p.icon_sha256))
       return "/api/plugin-icons/"+p.icon_sha256+".svg";

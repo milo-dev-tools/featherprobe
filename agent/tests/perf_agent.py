@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Linux loopback regression probe. Run in an isolated VM, once per fresh Agent.
 
-python3 tests/perf_agent.py --agent ./nodepulse-agent --case burst --pause 2
-python3 tests/perf_agent.py --agent ./nodepulse-agent --case fair --interval 2
-python3 tests/perf_agent.py --agent ./nodepulse-agent --case tcp --pairs 5000
-python3 tests/perf_agent.py --agent ./nodepulse-agent --case idle --seconds 86400
-python3 tests/perf_agent.py --agent ./nodepulse-agent --case idle --idle-ptys 4 --seconds 30
+python3 tests/perf_agent.py --agent ./featherprobe-agent --case burst --pause 2
+python3 tests/perf_agent.py --agent ./featherprobe-agent --case fair --interval 2
+python3 tests/perf_agent.py --agent ./featherprobe-agent --case tcp --pairs 5000
+python3 tests/perf_agent.py --agent ./featherprobe-agent --case idle --seconds 86400
+python3 tests/perf_agent.py --agent ./featherprobe-agent --case idle --idle-ptys 4 --seconds 30
 
 For WSS, supply --cert and --key for --host. Use a test binary that trusts
 the lab CA. This script never disables certificate validation. JSON on stdout.

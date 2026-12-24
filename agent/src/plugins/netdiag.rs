@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::iter::Peekable;
 use std::slice::Iter;
 
-pub(super) const ID: &str = "nodepulse-netdiag";
+pub(super) const ID: &str = "featherprobe-netdiag";
 
 pub(super) fn reviewed(doc: &Value) -> bool {
     let m = &doc["manifest"];

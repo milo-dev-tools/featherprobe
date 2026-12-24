@@ -49,7 +49,7 @@ fn only_the_reviewed_bulk_profile_and_fixed_choices() {
         assert_eq!(desc.arguments(&bad).unwrap_err(), "invalid_params", "{bad}");
     }
     for (path, value) in [
-        ("/manifest/id", json!("nodepulse-other")),
+        ("/manifest/id", json!("featherprobe-other")),
         ("/manifest/version", json!("0.2.0")),
         ("/manifest/name", json!("硬件测评")),
         ("/manifest/category", json!("benchmark")),

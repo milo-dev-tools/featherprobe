@@ -124,7 +124,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nodepulse-mailcheck"
+name = "featherprobe-mailcheck"
 version = "0.1.0"
 dependencies = [
  "rustls",

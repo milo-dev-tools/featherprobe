@@ -2,7 +2,7 @@
 // Actual bundled signatures are checked. No download or plugin is executed.
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {randomUUID} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 import {once} from "node:events";
 import {readFile} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
@@ -18,14 +18,15 @@ const cases=[
   ["load","0.2.0","0.2.1"],
   ["ipquality","0.1.0","0.2.0"],
   ["benchmark","0.2.0","0.4.0"],
-  ["media","0.1.0","0.2.0"],
+  ["media","0.1.0","0.2.1"],
+  ["media","0.2.0","0.2.1"],
 ];
 async function release(slug,version) {
   const path="../public/plugins/"+slug+"/"+version+"/plugin.json";
   const source=slug==="media"
-    ? {manifest:await json("../../plugins/media/"+(version==="0.1.0"?"previous/":"")+"manifest.json")}
+    ? {manifest:await json("../../plugins/media/"+(version==="0.1.0"?"previous/":version==="0.2.0"?"previous/0.2.0/":"")+"manifest.json")}
     : {descriptor_json:await read(path),descriptor_signature:(await read(path+".sig")).trim()};
-  return verifiedRelease(source,"nodepulse-"+slug+"-v"+version);
+  return verifiedRelease(source,"featherprobe-"+slug+"-v"+version);
 }
 const inventory=p=>({id:p.id,version:p.version,schema_version:1,enabled:true,
   ...(p.descriptor_sha256 && {descriptor_sha256:p.descriptor_sha256})});
@@ -38,7 +39,8 @@ async function until(check) {
 }
 
 test("installed bundled releases keep their reports and only update to the signed current release",async t=>{
-  const latest=await Promise.all(cases.map(([slug,,version])=>release(slug,version)));
+  const targets=new Map(cases.map(([slug,,version])=>[slug,version]));
+  const latest=await Promise.all([...targets].map(([slug,version])=>release(slug,version)));
   const feed=await snapshot(latest);
   const source=await serveFixture(path=>path==="/api/plugins" ? feed : null);
   const password=randomUUID(),sockets=[];
@@ -61,7 +63,7 @@ test("installed bundled releases keep their reports and only update to the signe
   await api("login",{password});
   const directory=await api("plugins?refresh=1");
   assert.equal(directory.project.status,"ok");
-  assert.equal(directory.project.entries.filter(p=>p.compatible).length,cases.length);
+  assert.equal(directory.project.entries.filter(p=>p.compatible).length,latest.length);
   const el={addEventListener(){}};
   const ui=vm.createContext({window:el,document:{...el,getElementById:()=>el},state:{loggedIn:true},
     scheduleRender(){},api:async()=>directory});
@@ -89,7 +91,12 @@ test("installed bundled releases keep their reports and only update to the signe
     return {send,next,row,runs:path+"/plugin-runs",manage:path+"/plugins/"+installed.id+"/manage"};
   }
   for(const [slug,version,to] of cases) await t.test(slug+" "+version+" → "+to,async()=>{
-    const prior=await release(slug,version),plugin=prior.id;
+    // Simulate a stored inventory, never import an unsigned historical catalog entry.
+    const plugin="featherprobe-"+slug;
+    const prior=slug==="media" && version==="0.2.0" ? await release(slug,version) : {
+      id:plugin,version,descriptor_sha256:slug==="media" ? null :
+        createHash("sha256").update(await read("../public/plugins/"+slug+"/"+version+"/plugin.json")).digest("hex")
+    };
     const target=latest.find(p=>p.id===plugin);
     const old=inventory(prior),fresh=inventory(target);
     const previous=directory.previous.find(p=>p.id===plugin&&p.version===version);
@@ -99,8 +106,14 @@ test("installed bundled releases keep their reports and only update to the signe
     const hardware=slug==="benchmark";
     const params=hardware?{items:["cpu","memory","disk","network"],network_mib:10,ip:"4"}:
       slug==="media"?{services:["netflix"]}:{};
-    const report=await json(slug==="media"?"../../docs/plugin-v1/media.report.example.json":
-      "../../plugins/"+slug+"/previous/report.example.json");
+    const report=await json(slug!=="media"?"../../plugins/"+slug+"/previous/report.example.json":
+      version==="0.1.0"?"../../docs/plugin-v1/media.report.example.json":"../../plugins/media/next/report.example.json");
+    if (slug==="media" && version==="0.2.0") {
+      assert.equal(prior.description,target.description);
+      assert.match(target.description,/Google 公共 DNS/);
+      report.version=version;
+      report.results=report.results.filter(r=>r.service==="netflix");
+    }
     const {send,next,row,runs,manage}=await connect(old);
     const before=await row();
     assert.equal(ui.nodePlugin(before,plugin),previous);
@@ -124,6 +137,17 @@ test("installed bundled releases keep their reports and only update to the signe
     const finished=await result();
     assert.equal(finished.status,"succeeded",finished.code);
     assert.deepEqual(finished.report,report);
+    if(slug==="media") {
+      const cached=await api(runs,body);
+      assert.equal(cached.cached,true);
+      assert.equal(cached.version,version);
+      assert.deepEqual(cached.report,report);
+      const sharePath=runs.replace(/plugin-runs$/,"plugin-shares?plugin="+plugin);
+      const {share}=await api(sharePath,{run_id,hours:1,include_text:false},201);
+      const snapshot=await api("public/plugin-report",{token:share.token});
+      assert.equal(snapshot.plugin.version,version);
+      assert.deepEqual(snapshot.results,report.results);
+    }
     const update={action:"update"};
     if(hardware) {
       assert.equal((await api(manage,update,403)).error,"confirmation_required");

@@ -2,7 +2,7 @@
 //! fixed in the binary. It runs with the ordinary HTTPS socket filter.
 use serde_json::{json, Value};
 
-pub(super) const ID: &str = "nodepulse-mailcheck";
+pub(super) const ID: &str = "featherprobe-mailcheck";
 
 pub(super) fn reviewed(doc: &Value) -> bool {
     let m = &doc["manifest"];

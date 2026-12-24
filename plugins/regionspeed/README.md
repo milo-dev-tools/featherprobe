@@ -48,7 +48,7 @@ Environment=FEATHERPROBE_SPEED_CN_EAST=east.example.org
 Environment=FEATHERPROBE_SPEED_CN_SOUTH=south.example.org
 ```
 
-使用本项目 systemd 安装器时，可将上述段落放入 `/etc/systemd/system/nodepulse-agent.service.d/regionspeed.conf`，在维护窗口重载 systemd 配置并重启 Agent。重启会短暂断开 Agent 和面板终端。只接受小写 ASCII 域名，不含协议、端口、路径、IP 字面量或登录凭据。Agent 清空子进程环境，仅为本插件传递选中的合规域名。面板不能传入或读取这些域名。更改配置后，请重新核实各地区名称与实际部署位置。
+使用本项目 systemd 安装器时，可将上述段落放入 `/etc/systemd/system/featherprobe-agent.service.d/regionspeed.conf`，在维护窗口重载 systemd 配置并重启 Agent。重启会短暂断开 Agent 和面板终端。只接受小写 ASCII 域名，不含协议、端口、路径、IP 字面量或登录凭据。Agent 清空子进程环境，仅为本插件传递选中的合规域名。面板不能传入或读取这些域名。更改配置后，请重新核实各地区名称与实际部署位置。
 
 ## 资源与校验
 

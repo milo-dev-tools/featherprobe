@@ -38,7 +38,7 @@ cargo run --offline --quiet --locked --manifest-path "$p/template/Cargo.toml" --
 "$py" -B -m unittest discover -s "$p"
 ```
 
-上面的[教学模板](plugin-v1.1/template/plugin.draft.json)保留 `nodepulse-load` 0.1.0 的 `windows` 列表参数，用来演示单列行键和 `coverage` 校验。它只读取一次 Linux 的 `/proc/loadavg`。这里应按顺序返回 15、5 分钟两行。非 Linux 或读不到数据时，`load` 为 `null`，`status` 为 `unavailable`。调换、漏掉或重复任意一行都会导致校验失败。草稿校验不授予发布、安装或执行权限。
+上面的[教学模板](plugin-v1.1/template/plugin.draft.json)保留 `featherprobe-load` 0.1.0 的 `windows` 列表参数，用来演示单列行键和 `coverage` 校验。它只读取一次 Linux 的 `/proc/loadavg`。这里应按顺序返回 15、5 分钟两行。非 Linux 或读不到数据时，`load` 为 `null`，`status` 为 `unavailable`。调换、漏掉或重复任意一行都会导致校验失败。草稿校验不授予发布、安装或执行权限。
 
 商店中的[系统性能诊断 0.2.0](../plugins/load/plugin.draft.json) 沿用此 ID，已改用 `seconds`（整数 1 或 2，默认 1）和 `processes`（默认 `top`，可选 `summary`）。旧参数 `windows` 只适用于模板和历史版本。新版只需 `system.read`，最低 Agent 版本为 0.5.0。
 
@@ -69,7 +69,7 @@ Hub 接收结果并按节点缓存，面板展示检测时间与结论
 以 Media 为例，用户选择 Netflix、IPv4 和 IPv6。Agent 最终只需执行以下命令。示例展示命令行，程序中必须分别传入可执行文件路径和参数数组。
 
 ```sh
-/usr/local/libexec/nodepulse/nodepulse-media --json --ip both --services netflix --timeout 8 --jobs 3
+/usr/local/libexec/featherprobe/featherprobe-media --json --ip both --services netflix --timeout 8 --jobs 3
 ```
 
 | 开发时需要的资料 | 用途 |
@@ -106,11 +106,11 @@ plugins/<slug>/
 ├── plugin.json               # 正式描述，含 manifest.artifacts
 ├── plugin.json.sig           # 对正式描述原始字节的分离签名
 └── dist/
-    ├── nodepulse-<slug>-linux-x86_64
-    └── nodepulse-<slug>-linux-aarch64
+    ├── featherprobe-<slug>-linux-x86_64
+    └── featherprobe-<slug>-linux-aarch64
 ```
 
-- 插件 ID 也是安装后的文件名，如 `nodepulse-media`。使用小写字母、数字和短横线，最长 48 字符。固定安装目录为 `/usr/local/libexec/nodepulse/`。目录和文件由管理员控制，执行用户不可写。
+- 插件 ID 也是安装后的文件名，如 `featherprobe-media`。使用小写字母、数字和短横线，最长 48 字符。固定安装目录为 `/usr/local/libexec/featherprobe/`。目录和文件由管理员控制，执行用户不可写。
 - 官方插件使用 Rust，提供 Linux x86_64、aarch64 静态二进制。macOS ARM64 可用于开发。运行时无需 Python、Node.js 或额外守护进程。测试工具不受此限制。
 - 发布版本使用 [语义化版本](https://semver.org/lang/zh-CN/) 的稳定格式 `主.次.修订`。同一 ID 和版本的描述、签名与二进制不可替换。新增结果字段要同步更新描述和插件版本。删除必填字段、改单位、重定义状态等破坏性变更需升级报告协议并保留旧解析器。遇到不支持的版本应明确拒绝。
 
@@ -186,13 +186,13 @@ plugins/<slug>/
 
 **非特权 ping**　`network.icmp` 仅允许创建 IPv4 ping 套接字（`AF_INET`、`SOCK_DGRAM`、`IPPROTO_ICMP`）。常规路径要求 Linux 的 `net.ipv4.ping_group_range` 覆盖插件运行组，root 启动的 Agent 会降权至 GID 65534。目标地址由插件限制，发布时需审核预设列表。回程插件按 `target` 和 `hop` 组成唯一行键，`line` 仅表示该中间跳识别出的网络，面板按目标汇总。
 
-**受限节点的 ICMP 代测**　Agent 0.7.0 为 `nodepulse-backtrace` 0.2.0 提供额外的本机策略。插件发布者不能仅凭 `network.icmp` 或一份有效签名取得该能力。
+**受限节点的 ICMP 代测**　Agent 0.7.0 为 `featherprobe-backtrace` 0.2.0 提供额外的本机策略。插件发布者不能仅凭 `network.icmp` 或一份有效签名取得该能力。
 
-1. 仅在内核组范围明确排除 65534、本机允许安装和管理插件、Agent 以 root 通过 WSS 连接时考虑代测。设置 `NODEPULSE_ICMP_BROKER=0` 可退出。常规启动检查照常执行，Agent 还要匹配插件 ID、版本、单独声明的 `network.icmp` 和[受审版本的描述摘要](../agent/src/plugins/icmp.rs)。每次更换发布版本都要复审可执行文件、固定目标表和预算，并更新 Agent 的允许列表。
+1. 仅在内核组范围明确排除 65534、本机允许安装和管理插件、Agent 以 root 通过 WSS 连接时考虑代测。设置 `FEATHERPROBE_ICMP_BROKER=0` 可退出。常规启动检查照常执行，Agent 还要匹配插件 ID、版本、单独声明的 `network.icmp` 和[受审版本的描述摘要](../agent/src/plugins/icmp.rs)。每次更换发布版本都要复审可执行文件、固定目标表和预算，并更新 Agent 的允许列表。
 2. Agent 从本机编译的[固定目标表](../plugins/backtrace/src/targets.rs)解析所选 ID，独立拒绝地址、重复目标和多余字段。每次限 13 个目标，每个最多 30 跳，每跳一次空载荷 IPv4 Echo，每跳超时 100–800 毫秒。同时最多 3 个目标，沿用 150 秒总超时与 60 秒启动间隔。断线、取消和超时均停止代测。Agent 缺少权限时返回 `unavailable`，不尝试修改系统设置。
-3. 代测时插件使用禁网过滤器，保留降权和 `no_new_privs`。Agent 不向插件交付套接字或命令接口。它设置 `NODEPULSE_ICMP_INPUT=1`，仅通过标准输入单向写入最多 64 KiB 的 JSON 数组，每项包含 `target`、`hop`、`address`、`rtt_ms`、`status`。插件核对目标、顺序、跳数与终止条件，离线补全 AS 和线路。对外任务协议和报告格式不变。
+3. 代测时插件使用禁网过滤器，保留降权和 `no_new_privs`。Agent 不向插件交付套接字或命令接口。它设置 `FEATHERPROBE_ICMP_INPUT=1`，仅通过标准输入单向写入最多 64 KiB 的 JSON 数组，每项包含 `target`、`hop`、`address`、`rtt_ms`、`status`。插件核对目标、顺序、跳数与终止条件，离线补全 AS 和线路。对外任务协议和报告格式不变。
 
-**高开销插件**　下列任一权限将任务升为高开销。仅允许官方签名的 `nodepulse-benchmark` 在 `benchmark` 分类采用审核过的配置。0.1.0 包含 `cpu.benchmark`、`disk.temporary`、`system.read`。0.2.0 额外包含 `network.bulk`，要求 Agent 0.12.0。该升级需要在更新时显式确认新增权限，面板向管理接口提交 `{"action":"update","approved_permissions":["network.bulk"]}`。Hub 与 Agent 同时校验。其他高开销组合和社区高开销投稿仍被拒绝。
+**高开销插件**　下列任一权限将任务升为高开销。仅允许官方签名的 `featherprobe-benchmark` 在 `benchmark` 分类采用审核过的配置。0.1.0 包含 `cpu.benchmark`、`disk.temporary`、`system.read`。0.2.0 额外包含 `network.bulk`，要求 Agent 0.12.0。该升级需要在更新时显式确认新增权限，面板向管理接口提交 `{"action":"update","approved_permissions":["network.bulk"]}`。Hub 与 Agent 同时校验。其他高开销组合和社区高开销投稿仍被拒绝。
 
 | 高开销权限 | 必填的 `cost` 字段 | 强制上限 |
 |---|---|---|
@@ -206,7 +206,7 @@ plugins/<slug>/
 
 | 调用 | 标准输出 |
 |---|---|
-| `--version` | 一行 `nodepulse-media 0.1.0`，替换为本插件 ID 与版本 |
+| `--version` | 一行 `featherprobe-media 0.1.0`，替换为本插件 ID 与版本 |
 | `--help` | 供人阅读的参数、默认值、限制、示例 |
 | `--json` | 一行 UTF-8 JSON 对象，以 LF 结束，无颜色、进度条、调试前缀或额外文档 |
 | `--list`、`--pretty` | 可选。前者输出子项 ID 数组，后者用于人工调试 |
@@ -285,7 +285,7 @@ plugins/<slug>/
 3. 使用现有 WSS 文本消息。以下示例中的 ID 仅用于说明。Hub 根据绑定的 Agent 连接确定服务器身份，不采信结果中的自报节点 ID。
 
 ```json
-{"type":"plugin_run","protocol_version":1,"run_id":"run_demo_001","plugin":"nodepulse-media","version":"0.1.0","params":{"ip":"both","services":["netflix"],"timeout":8,"jobs":3},"timeout_sec":23}
+{"type":"plugin_run","protocol_version":1,"run_id":"run_demo_001","plugin":"featherprobe-media","version":"0.1.0","params":{"ip":"both","services":["netflix"],"timeout":8,"jobs":3},"timeout_sec":23}
 ```
 
 | 消息 | 方向 | 必填内容（除 type、protocol_version、run_id） |
@@ -309,12 +309,12 @@ plugins/<slug>/
 |---|---|
 | `plugins_v1` | Agent 0.2.0 起支持上报清单、执行已启用的兼容插件 |
 | `plugin_manage_v1` | 依赖 `plugins_v1`。Agent 0.2.1 起支持启动、停用、卸载。旧 `.media-managed` 文件只授权这三项 |
-| `plugin_install_v1` | 同时依赖以上两项。Agent 0.3.0 起支持按签名安装或更新。需节点显式配置 `NODEPULSE_PLUGIN_INSTALL=1`、root 身份、安全目录及 WSS 连接 |
+| `plugin_install_v1` | 同时依赖以上两项。Agent 0.3.0 起支持按签名安装或更新。需节点显式配置 `FEATHERPROBE_PLUGIN_INSTALL=1`、root 身份、安全目录及 WSS 连接 |
 | `plugin_benchmark_v1` | Agent 0.10.0 起，须同时具备通用插件能力、root 服务用户及 WSS。仅接受本连接 hello 协商的能力 |
 
 Hub 只使用当前连接的 `hello.arch` 选择 `linux-x86_64` 或 `linux-aarch64`。重连后等待新清单，`plugins_updated` 不能改变下载架构。Hub 在返回给浏览器的非当前版本条目中补充 `update_available`。严格低于商店版本的有效三段版本号得到 `true`，高于商店版本或未知版本得到 `false`，无法解析的版本用空字符串表示。当前版保留原四个字段。
 
-登录后同源提交 `POST /api/servers/{id}/plugins/{plugin_id}/manage`，请求体为 JSON。内置 ID 包括 `nodepulse-media`、`nodepulse-load`、`nodepulse-trace` 和 `nodepulse-backtrace`。社区插件以面板验签登记的清单为准。每次只能管理一个节点。浏览器不能指定架构、下载地址、路径、目标版本、摘要、签名或命令。
+登录后同源提交 `POST /api/servers/{id}/plugins/{plugin_id}/manage`，请求体为 JSON。内置 ID 包括 `featherprobe-media`、`featherprobe-load`、`featherprobe-trace` 和 `featherprobe-backtrace`。社区插件以面板验签登记的清单为准。每次只能管理一个节点。浏览器不能指定架构、下载地址、路径、目标版本、摘要、签名或命令。
 
 | 请求体 | 条件及成功状态 | Hub 等待上限 |
 |---|---|---|
@@ -343,7 +343,7 @@ Hub 只使用当前连接的 `hello.arch` 选择 `linux-x86_64` 或 `linux-aarch
 
 仅在所选节点已安装、已启用、上报能力且版本和签名描述摘要一致时允许申请。每次都由登录后的浏览器同源调用 `POST /api/servers/{id}/plugin-runs`。下列步骤只适用于硬件测评。
 
-1. 发送 `{"plugin":"nodepulse-benchmark","params":{"items":["cpu","memory","disk"],"seconds":2,"disk_mib":64,"network_mib":10,"ip":"auto"},"confirmation":"prepare"}`。成功返回 HTTP 200，含 `server_id`、`server_name`、`plugin`、`version`、`descriptor_sha256`、规范化 `params`、实际 `budget`、随机 `confirmation_id` 和 Unix 秒 `expires_at`。此操作不会启动任务。
+1. 发送 `{"plugin":"featherprobe-benchmark","params":{"items":["cpu","memory","disk"],"seconds":2,"disk_mib":64,"network_mib":10,"ip":"auto"},"confirmation":"prepare"}`。成功返回 HTTP 200，含 `server_id`、`server_name`、`plugin`、`version`、`descriptor_sha256`、规范化 `params`、实际 `budget`、随机 `confirmation_id` 和 Unix 秒 `expires_at`。此操作不会启动任务。
 2. 面板核对返回值，展示节点、版本、CPU 和内存各自的高负载时长、磁盘写入与读回量、最低可用空间、网络测试负载与 IP 版本、超时与冷却。可用时间最多 60 秒。用户点击「仅运行这一次」后，提交 `plugin`、相同的 `params`、`confirmation_id` 和 `confirm:true`。用户取消时只提交 `plugin`、`confirmation_id` 和 `confirm:false`。
 3. Hub 重新核验会话、当前连接、清单、启停状态、节点名、版本、摘要、参数和预算，使用 SQLite 的 `DELETE … RETURNING` 一次性消费确认。重新申请、更新清单、断线或登出会使旧确认失效。禁止批量、后台自动运行、缓存复用和自动重试。任务被受理后返回 HTTP 202，按第 7 节查询或取消。只读历史保留 7 天。
 4. Hub 向 Agent 发送 `plugin_run`，除正常字段外增加 `benchmark` 对象，默认示例为 `{"confirmed":true,"cpu_threads":1,"temporary_bytes":67108864,"network_bytes":0,"expires_at":1800000000}`。实际有效期取自本次确认的 Unix 秒时间戳，运行 ID 为新 UUID。确认 ID 不进入 WSS、报告、审计或 URL。Agent 信任已配置的 WSS 面板做用户确认，同时独立复核启用状态、签名、规范参数、时限、实际字节数与冷却。请保持面板和节点时钟同步。
@@ -379,7 +379,7 @@ Media 成功报告最多缓存 24 小时。含 `unknown` 或 `network_error` 时
 
 - Hub 从 `plugin_runs` 读取报告，复查服务器、插件、版本、协议、描述摘要、参数和结果。浏览器只指定任务和分享选项，不能提交报告正文或替换视图。
 - 公开授权独立于 `views`。Media 采用固定公开列，未识别的原因码清空。通用插件按插件 ID、结果协议版本、列名全集及类型匹配[内置审核表](../server/src/report-shares.js)。系统性能诊断、路由跟踪和回程线路检测已完成字段审核。
-- `nodepulse-load` 的两个版本共用 `schema_version: 1`，分享时还须区分插件版本。0.2.0 的公开快照只保留固定的 22 行指标，Hub 在写入前移除两组进程排行，包括 PID、名称和占用量。允许显示文本也不会公开这些行。登录后导出的原始 JSON 仍包含本次实际采集的排行。
+- `featherprobe-load` 的两个版本共用 `schema_version: 1`，分享时还须区分插件版本。0.2.0 的公开快照只保留固定的 22 行指标，Hub 在写入前移除两组进程排行，包括 PID、名称和占用量。允许显示文本也不会公开这些行。登录后导出的原始 JSON 仍包含本次实际采集的排行。
 - 新插件或列集变更时，管理员须逐次核对字段。Hub 要求 `reviewed_fields` 与已验证的描述字段名集合完全一致。缺少确认、少列、多列或重复均拒绝。审核仅适用于本次分享，不能写入永久白名单。
 - 未授权显示文本时，Hub 在保存快照前将所有非空 `string` 值替换为「已隐藏」。已审核且经过格式验证的回程 AS 登记地两字母代码可展示。枚举、数值及布尔结果保留，首次接入应检查这些字段是否会暴露身份或内部信息。不要在公开结果或描述中放入密钥、路径、进程明细或原始错误。
 - 公开响应只保留展示所需的插件名称、ID、版本、通用结果定义和视图、审核后的结果行、时间及隐藏信息。排除节点元数据、任务号、执行参数值、连接、下载包、鉴权和审计数据。公开页将字段和值按纯文本处理。即使隐藏后的行键相同也按原顺序保留独立记录。
@@ -404,7 +404,7 @@ Media 成功报告最多缓存 24 小时。含 `unknown` 或 `network_error` 时
 [Media 清单](../plugins/media/manifest.json)包含两个 Linux 平台各自的 Ed25519 签名。v1.1 沿用以下制品签名格式。签名绑定发布物的身份和内容，覆盖范围限于下列字段。字段用 UTF-8 编码，各行以单个 LF 结束，最后一行也要有 LF。尖括号表示需替换的字段。
 
 ```text
-nodepulse-release-v1
+featherprobe-release-v1
 <插件 ID>
 <稳定版本>
 <报告 schema_version>
@@ -413,7 +413,7 @@ nodepulse-release-v1
 <小写十六进制 SHA-256>
 ```
 
-Media 的插件 ID 为 `nodepulse-media`，报告版本为整数 `1`，平台为 `linux-x86_64` 或 `linux-aarch64`。版本采用 `x.y.z`，每段 1 至 9 位十进制数字，除单个零外不得有前导零。Agent 0.3.0 接受的 Media 版本从 0.1.0 起，发布物最大 4 MiB。参数、权限和运行策略仍由节点白名单约束。
+Media 的插件 ID 为 `featherprobe-media`，报告版本为整数 `1`，平台为 `linux-x86_64` 或 `linux-aarch64`。版本采用 `x.y.z`，每段 1 至 9 位十进制数字，除单个零外不得有前导零。Agent 0.3.0 接受的 Media 版本从 0.1.0 起，发布物最大 4 MiB。参数、权限和运行策略仍由节点白名单约束。
 
 下载后按架构核对字节数、文件摘要，并使用 [Media 公钥](../plugins/media/release-key.hex)验证对应签名。详见 [Media 下载校验](../plugins/media/README.md#下载校验)。
 
@@ -421,7 +421,7 @@ Media 的插件 ID 为 `nodepulse-media`，报告版本为整数 `1`，平台为
 
 1. `manifest.artifacts` 包含 Linux x86_64 和 aarch64 两个架构的字节数、SHA-256 和逐平台签名。`macos-aarch64` 仅供开发。
 2. 描述文件 `plugin.json` 的原始字节必须与签名时一致。验签前不得重新格式化、排序或更改换行。文件内不含自身签名。
-3. 用[通用公钥](../plugins/generic-release-key.hex)验证 `UTF8("nodepulse-plugin-v1.1\n") || raw_bytes(plugin.json)` 的 Ed25519 签名。`\n` 表示一个 LF，`||` 表示字节拼接。同级 `plugin.json.sig` 为 128 个小写十六进制字符，可附一个 LF。描述签名覆盖权限、参数、预算、最低版本和视图等全部字段。
+3. 用[通用公钥](../plugins/generic-release-key.hex)验证 `UTF8("featherprobe-plugin-v1.1\n") || raw_bytes(plugin.json)` 的 Ed25519 签名。`\n` 表示一个 LF，`||` 表示字节拼接。同级 `plugin.json.sig` 为 128 个小写十六进制字符，可附一个 LF。描述签名覆盖权限、参数、预算、最低版本和视图等全部字段。
 4. 从独立的可信渠道读取预置公钥，格式为 64 个小写十六进制字符，可附一个 LF。禁止信任插件自带的公钥。校验描述签名、Schema 和语义关联，逐架构核对实际长度、摘要及制品签名。任一失败时不得安装或执行。
 
 ### 通用插件离线校验
@@ -437,9 +437,9 @@ Media 的插件 ID 为 `nodepulse-media`，报告版本为整数 `1`，平台为
 
 ### GitHub 下载约定
 
-- Agent 0.8.1 起使用固定路径 `https://github.com/milo-dev-tools/featherprobe/releases/download/<完整插件 ID>-v<版本>/<文件名>`。完整 ID 包含 `nodepulse-` 前缀，例如 `nodepulse-load-v0.2.0`。禁止使用 `latest`、浮动分支或面板下发的 URL。WSS 消息和签名格式保持不变。0.8.0 使用原仓库地址，遇到额外重定向请按[仓库迁移说明](github-releases.md#仓库迁移)处理。
+- Agent 使用固定路径 `https://github.com/milo-dev-tools/featherprobe/releases/download/<完整插件 ID>-v<版本>/<文件名>`。完整 ID 包含 `featherprobe-` 前缀，例如 `featherprobe-load-v0.2.1`。禁止使用 `latest`、浮动分支或面板下发的 URL。WSS 消息和签名格式保持不变。
 - 使用 HTTPS，接受直接返回的 200，或者一次 301、302、303、307、308 跳转后返回 200。跳转只允许 `release-assets.githubusercontent.com` 或 `objects.githubusercontent.com`，拒绝用户信息、自定义端口、片段和多重跳转。请求不携带节点令牌、面板地址或 Cookie。下载失败不得降级到其他来源。
-- `server/public/plugins/` 和 `server/public/agent/` 供本地构建校验和历史记录使用。`.assetsignore` 排除二进制。旧版 Agent 仍请求面板的 `/plugins/<slug>/<version>/` 或 `/plugins/media/`，Worker 只转发已批准的固定文件，不能指定任意上游地址。
+- `server/public/plugins/` 和 `server/public/agent/` 供本地构建校验和历史记录使用。`.assetsignore` 排除二进制。
 
 ### 通用插件安装
 
@@ -450,7 +450,7 @@ Media 的插件 ID 为 `nodepulse-media`，报告版本为整数 `1`，平台为
 以下为 Media v1 路径。
 
 1. Agent 使用构建时固定的公钥和本机架构验证签名，拒绝未知版本、错误架构、降级和超限文件。旧版 Media 0.1.0 可继续根据内置摘要识别。
-2. Agent 0.8.0 起直接从 `nodepulse-media-v<版本>` 标签下载 `nodepulse-media-linux-<架构>`，边下载边验证长度与 SHA-256。校验失败时不能执行或替换程序。
+2. Agent 直接从 `featherprobe-media-v<版本>` 标签下载 `featherprobe-media-linux-<架构>`，边下载边验证长度与 SHA-256。校验失败时不能执行或替换程序。
 3. 临时文件和目标文件在同一目录。提交前复查目录和旧文件状态，保存与摘要绑定的签名记录，再原子发布程序文件。首次安装禁止覆盖既有文件，更新保留启停状态。后续同协议更新仍需使用受信任发布公钥并满足本机参数约束。
 4. 卸载只清理 Media 程序、对应的签名记录及旧管理标记，保留 Agent 配置、节点级安装权限、其他插件和历史审计。完全撤销权限的操作见[商店使用说明](plugin-store.md)。
 

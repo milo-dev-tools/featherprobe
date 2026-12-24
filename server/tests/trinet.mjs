@@ -22,7 +22,7 @@ test("TCP connect is exclusive to this official, fixed budget and target set",as
   assert(officialPlugin(plugin));
   assert.equal((await verifiedRelease(signed())).min_agent_version,"0.13.0");
   for (const edit of [
-    d=>d.manifest.id="nodepulse-other", d=>d.manifest.version="0.2.0",
+    d=>d.manifest.id="featherprobe-other", d=>d.manifest.version="0.2.0",
     d=>d.metadata.min_agent_version="0.12.0", d=>d.metadata.author="@somebody",
     d=>d.manifest.permissions.push("network.https"), d=>d.manifest.permissions=[],
     d=>d.manifest.parameters.regions.choices.push("test"), d=>d.manifest.parameters.samples.maximum++,

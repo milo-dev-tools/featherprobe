@@ -1,4 +1,4 @@
-//! NodePulse IPv4 return paths to a fixed set of carrier endpoints.
+//! FeatherProbe IPv4 return paths to a fixed set of carrier endpoints.
 mod agent_input;
 mod networks;
 mod probe;
@@ -182,7 +182,7 @@ fn run(options: Options) -> Option<()> {
         .as_millis();
     let started = Instant::now();
     let networks = Networks::load()?;
-    let results = match env::var_os("NODEPULSE_ICMP_INPUT") {
+    let results = match env::var_os("FEATHERPROBE_ICMP_INPUT") {
         None => collect(&options, &networks, probe::probe)?,
         Some(mode) if mode == "1" => {
             agent_input::read(std::io::stdin().lock(), &options, &networks)?

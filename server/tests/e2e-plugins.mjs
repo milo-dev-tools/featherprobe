@@ -13,18 +13,19 @@ import previousMedia from "../../plugins/media/previous/manifest.json" with { ty
 import traceReport from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceReport from "../../plugins/backtrace/report.example.json" with { type:"json" };
 
-const mockFiles = {};
-for (const [path, {tag,name}] of Object.entries(lock.files)) {
-  if (!path.startsWith("/plugins/")) continue;
+function releaseFile(path) {
+  const {name,bytes,sha256} = lock.files[path];
   const slug = path.split("/")[2];
   const folder = name.startsWith("plugin.json") ? "" : "dist/";
-  mockFiles["https://github.com/milo-dev-tools/featherprobe/releases/download/" + tag + "/" + name] =
-    new URL("../../plugins/" + slug + "/" + folder + name, import.meta.url);
+  const raw = readFileSync(new URL("../../plugins/" + slug + "/" + folder + name, import.meta.url));
+  assert.equal(raw.byteLength,bytes);
+  assert.equal(createHash("sha256").update(raw).digest("hex"),sha256);
+  return raw;
 }
 const password = process.env.BASE_URL ? process.env.ADMIN_PASSWORD || "test-password-change-me" : randomUUID();
 const { base, close } = process.env.BASE_URL
   ? { base:process.env.BASE_URL, close:async () => {} }
-  : await startLocalWorker({ password, mockFiles });
+  : await startLocalWorker({ password });
 assert(["127.0.0.1", "localhost"].includes(new URL(base).hostname));
 async function login() {
   const response = await fetch(base + "/api/login", { method:"POST", redirect:"error",
@@ -336,14 +337,8 @@ async function checkGenericAssets(directory, pluginId) {
   const entry = directory.plugins.find(p => p.id === pluginId);
   const { id, version, descriptor_sha256 } = entry;
   assert(directory.supported.includes(id));
-  const prefix = base + "/plugins/" + id.slice("nodepulse-".length) + "/" + version + "/";
-  const file = async name => {
-    const res = await fetch(prefix + name, {redirect:"error"});
-    assert.equal(res.status, 200);
-    assert.equal(res.headers.get("x-content-type-options"), "nosniff");
-    assert.equal(res.headers.get("cache-control"), "no-store");
-    return Buffer.from(await res.arrayBuffer());
-  };
+  const prefix = "/plugins/" + id.slice("featherprobe-".length) + "/" + version + "/";
+  const file = name => releaseFile(prefix+name);
   const digest = bytes => createHash("sha256").update(bytes).digest("hex");
   const raw = await file("plugin.json");
   assert.equal(digest(raw), descriptor_sha256);
@@ -562,10 +557,11 @@ async function testGeneric() {
 
 try {
   if (!process.env.BASE_URL) {
-    // An unmocked GitHub URL must fail closed even if public/ has a local copy.
-    const agent = base + "/agent/nodepulse-agent-x86_64";
-    assert.equal((await fetch(agent, {method:"POST"})).status, 405);
-    assert.equal((await fetch(agent, {redirect:"error"})).status, 502);
+    for (const name of ["/agent/featherprobe-agent-x86_64","/plugins/media/featherprobe-media-linux-x86_64",
+      "/plugins/load/0.2.1/plugin.json"]) {
+      for (const method of ["GET","POST"])
+        assert.equal((await fetch(base + name,{method,redirect:"error"})).status,404);
+    }
   }
   cookie = await login();
   await request("plugins", undefined, 401, { cookie:"" });
@@ -574,10 +570,8 @@ try {
   assert.equal(media.id, plugin);
   assert.equal(media.version, manifest.version);
   for (const arch of ["x86_64", "aarch64"]) {
-    const file = "nodepulse-media-linux-" + arch;
-    const response = await fetch(base + "/plugins/media/" + file, { redirect:"error" });
-    assert.equal(response.status, 200);
-    const bytes = await response.arrayBuffer();
+    const file = "featherprobe-media-linux-" + arch;
+    const bytes = releaseFile("/plugins/media/" + file);
     const release = media.artifacts["linux-" + arch];
     assert.deepEqual(release, manifest.artifacts["linux-" + arch]);
     assert.match(release.signature, /^[0-9a-f]{128}$/);

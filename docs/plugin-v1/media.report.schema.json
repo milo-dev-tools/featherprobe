@@ -7,7 +7,7 @@
     {
       "type": "object",
       "properties": {
-        "plugin": { "const": "nodepulse-media" },
+        "plugin": { "const": "featherprobe-media" },
         "results": {
           "type": "array", "minItems": 1,
           "items": {

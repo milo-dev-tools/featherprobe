@@ -18,7 +18,7 @@ const snapshot = {...JSON.parse(snapshotRaw), descriptor_sha256:createHash("sha2
 
 // A second catalog entry has no runtime adapter or installable release.
 const sample = {
-  ...media, id:"nodepulse-sample", name:"Sample", version:"1.10.0", artifacts:{},
+  ...media, id:"featherprobe-sample", name:"Sample", version:"1.10.0", artifacts:{},
   parameters:{ mode:{ type:"enum", choices:["short","full"], default:"short" } },
 };
 const registry = createRegistry([sample, media]);
@@ -26,7 +26,7 @@ const capabilities = ["plugins_v1","plugin_manage_v1","plugin_install_v1"];
 const first = { id:media.id, version:media.version, schema_version:1, enabled:true };
 const second = { id:sample.id, version:"1.9.0", schema_version:1, enabled:false };
 const inventoryOf = plugins => inventory({capabilities, plugins}, registry);
-const load = reviewed.find(doc => doc.manifest.id === "nodepulse-load");
+const load = reviewed.find(doc => doc.manifest.id === "featherprobe-load");
 
 test("the shipping catalog is separate from test manifests and checks IDs and defaults", async () => {
   const shipped = (await catalog().json()).plugins;
@@ -35,7 +35,7 @@ test("the shipping catalog is separate from test manifests and checks IDs and de
   assert.deepEqual(await catalog(registry).json(), {plugins:[sample, media], supported:[media.id],
     permission_profiles:{[media.id]:{version:media.version,descriptor_sha256:null,tier:"normal",optional:[],high_cost:false}}});
   assert.throws(() => createRegistry([media, media]));
-  assert.throws(() => createRegistry([{ ...media, id:"nodepulse-../other" }]));
+  assert.throws(() => createRegistry([{ ...media, id:"featherprobe-../other" }]));
   assert.throws(() => createRegistry([{ ...sample, parameters:{ n:{type:"integer", minimum:1, maximum:2, default:3} } }]));
   assert.deepEqual(normalize({}, sample), {mode:"short"});
   assert.equal(normalize({services:["netflix"]}, sample), null);
@@ -97,7 +97,7 @@ test("latest, previous, cancellation and invalidation are scoped to server and p
   store.invalidate("A", [first, second], [first]);
   assert.equal((await history(sample.id)).previous.fresh, false);
   assert.equal((await history()).latest.fresh, true);
-  assert.equal((await store.route(request(undefined, "nodepulse-unknown"), "A")).status, 404);
+  assert.equal((await store.route(request(undefined, "featherprobe-unknown"), "A")).status, 404);
   add("5", sample, "pending");
   assert.equal((await store.route(request({}, media.id), "A", "5", true)).status, 404);
   assert.equal((await (await store.route(request({plugin:media.id}), "A")).json()).error, "busy");
@@ -108,7 +108,7 @@ test("adding a manifest does not grant dispatch permissions or confuse managemen
   const r = await store.route(request({plugin:sample.id}), "A");
   assert.equal((await r.json()).error, "unsupported_version");
   assert.equal((await store.manage(request({action:"install"}), "A", sample.id)).status, 409);
-  assert.equal((await store.manage(request({action:"install"}), "A", "nodepulse-unknown")).status, 404);
+  assert.equal((await store.manage(request({action:"install"}), "A", "featherprobe-unknown")).status, 404);
   add("1", media, "pending", "A", "disable");
   const ack = {protocol_version:1, request_id:"1", action:"disable", ok:true,
     capabilities, plugins:[second, {...first, enabled:false}]};

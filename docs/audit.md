@@ -17,7 +17,7 @@
 - 「登录设备」每行代表一次有效登录。同一浏览器共用 Cookie 的标签页属于同一登录，独立浏览器配置文件或重复登录可能有多行。登录有效期 7 天。在线表示有面板 WebSocket，离线会话在过期或被撤销前仍可使用。在线时展示当前时间，离线时展示最近一次记录的活动，写入间隔至少 60 秒。升级前缺失的信息会显示为未知。
 - 「下线」和「下线其他设备」都需要新的动态码或绑定的 Telegram 私聊授权。当前登录始终保留，退出本机请用侧栏「退出登录」。撤销会使目标会话、授权及待处理确认失效，断开它的全部面板连接和终端订阅。离线设备重连时无法继续访问。Agent 中已启动的 shell 和任务可以继续运行，需要结束时请单独关闭终端或停用该节点的终端权限。
 - 「Telegram 登录提醒」默认关闭。优先发给绑定的登录账号，未绑定时可复用已启用通知中的个人私聊。群组和频道不能接收登录提醒。切换 Bot 或接收人后，请核对并重新开启。发送失败写入操作日志，不阻塞登录。私聊通知本身不授予确认登录或终端操作的权限。
-- 成功登录时检查新浏览器、新地区及 Telegram 扫码申请和领取来源变化。浏览器用独立的随机 `np_device` Cookie 辅助识别，服务端只保留摘要，有效期 30 天，成功登录时续期。它不提供认证权限。浏览器族和操作系统、Cloudflare 提供的国家和地区也会与 30 天内的成功记录比较。首次建立基线一般不提醒，清除 Cookie、隐私模式、切换代理或升级后首次登录可能触发提醒。提醒只带时间、设备类型、地区和掩码 IP。
+- 成功登录时检查新浏览器、新地区及 Telegram 扫码申请和领取来源变化。浏览器用独立的随机 `fp_device` Cookie 辅助识别，服务端只保留摘要，有效期 30 天，成功登录时续期。它不提供认证权限。浏览器族和操作系统、Cloudflare 提供的国家和地区也会与 30 天内的成功记录比较。首次建立基线一般不提醒，清除 Cookie、隐私模式、切换代理或升级后首次登录可能触发提醒。提醒只带时间、设备类型、地区和掩码 IP。
 
 ## 访问和保留
 
@@ -51,8 +51,8 @@ bucket_name = "your-private-audit-bucket"
 
 ```sh
 umask 077
-mkdir -p "$HOME/.config/nodepulse"
-key="$HOME/.config/nodepulse/audit-key.b64"
+mkdir -p "$HOME/.config/featherprobe"
+key="$HOME/.config/featherprobe/audit-key.b64"
 node -e 'require("node:fs").writeFileSync(process.argv[1],require("node:crypto").randomBytes(32).toString("base64")+"\n",{flag:"wx",mode:0o600})' "$key" &&
   npx wrangler secret put AUDIT_ARCHIVE_KEY < "$key" &&
   npx wrangler deploy --keep-vars
@@ -62,7 +62,7 @@ node -e 'require("node:fs").writeFileSync(process.argv[1],require("node:crypto")
 
 ```sh
 AUDIT_ARCHIVE_KEY="$(cat "$key")" node scripts/decrypt-archive.mjs "$HOME/Downloads/archive.npag"
-AUDIT_ARCHIVE_KEY="$(cat "$key")" node scripts/decrypt-archive.mjs "$HOME/Downloads/archive.npag" "$HOME/.config/nodepulse/restored.json"
+AUDIT_ARCHIVE_KEY="$(cat "$key")" node scripts/decrypt-archive.mjs "$HOME/Downloads/archive.npag" "$HOME/.config/featherprobe/restored.json"
 ```
 
 解密后可读到版本、对象路径、时间范围和 `rows`。重复失败合并可能令同一条记录出现在多个批次，按同一个 Hub 的 `id` 去重，保留 `count` 较大、`last_ts` 较新的版本。恢复工具仅导出文件，不回写线上数据库。

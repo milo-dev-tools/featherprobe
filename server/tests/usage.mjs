@@ -25,7 +25,7 @@ test("usage requires login, supports an unconfigured Hub and rejects invalid day
 
 const env = {
   CF_ACCOUNT_ID: "a".repeat(32), CF_HUB_NAMESPACE_ID: "b".repeat(32),
-  CF_WORKER_NAME: "nodepulse-fixture", CF_ANALYTICS_TOKEN: "private-mock-analytics-token",
+  CF_WORKER_NAME: "featherprobe-fixture", CF_ANALYTICS_TOKEN: "private-mock-analytics-token",
 };
 const other = "c".repeat(32);
 const now = "2026-01-01T23:55:45Z";

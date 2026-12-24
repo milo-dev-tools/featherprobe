@@ -5,10 +5,10 @@
 function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,optionLabels}) {
   const endpoint = "/api/servers/"+encodeURIComponent(server)+"/plugins/"+encodeURIComponent(plugin.id)+"/automation";
   const {highCost,ssh} = pluginAccess(plugin);
-  const load = plugin.id === "nodepulse-load" && ["0.2.0","0.2.1"].includes(plugin.version);
-  const security = plugin.id === "nodepulse-security" && plugin.parameters.detail;
-  const tcp = plugin.id === "nodepulse-tcproute" && plugin.version === "0.1.0";
-  const routes = tcp || (plugin.id === "nodepulse-backtrace" && plugin.version === "0.2.0");
+  const load = plugin.id === "featherprobe-load" && ["0.2.0","0.2.1"].includes(plugin.version);
+  const security = plugin.id === "featherprobe-security" && plugin.parameters.detail;
+  const tcp = plugin.id === "featherprobe-tcproute" && plugin.version === "0.1.0";
+  const routes = tcp || (plugin.id === "featherprobe-backtrace" && plugin.version === "0.2.0");
   if (load) params.processes = "summary";
   if (security) params.detail = "summary";
   const dialog = document.createElement("dialog");
@@ -55,7 +55,7 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
   function optionName(key,value) {
     if (key === "kind") return reportKind(plugin,value);
     if (key === "service" || key === "services") return lookup(mediaLabels.names,value);
-    if ((key === "targets" || key === "target") && plugin.id === "nodepulse-backtrace")
+    if ((key === "targets" || key === "target") && plugin.id === "featherprobe-backtrace")
       return Object.hasOwn(returnDestinations,value) ? returnDestinations[value][0] : value;
     if (key === "ip") return value === "both" ? "双栈" : "IPv"+value;
     return lookup(Object.hasOwn(optionLabels,key) && optionLabels[key],value);
@@ -108,7 +108,7 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
     const metrics = selectors.flatMap(({key,label,choices,labels}) => choices.map(value=>({
       key,value,title:label+" · "+(labels && Object.hasOwn(labels,value) ? labels[value] : optionName(key,value)),
     })));
-    const ipMatrix = plugin.id === "nodepulse-ipquality" && plugin.version === "0.2.0";
+    const ipMatrix = plugin.id === "featherprobe-ipquality" && plugin.version === "0.2.0";
     const metricRequired = (load || highCost || ipMatrix) && selectors.some(s=>s.key==="kind");
     const rule = data.stale ? null : c.rule;
     const selected = metrics.findIndex(({key,value}) => key === rule?.match?.key && value === rule?.match?.value);

@@ -18,12 +18,12 @@ export function signedDraft(draft) {
   for (const platform of ["linux-x86_64","linux-aarch64"]) {
     const bytes = Buffer.byteLength(platform);
     const sha256 = createHash("sha256").update(platform).digest("hex");
-    const message = ["nodepulse-release-v1",m.id,m.version,m.schema_version,platform,bytes,sha256,""].join("\n");
+    const message = ["featherprobe-release-v1",m.id,m.version,m.schema_version,platform,bytes,sha256,""].join("\n");
     m.artifacts[platform] = {bytes,sha256,signature:signature(message)};
   }
   const descriptor_json = JSON.stringify(doc)+"\n";
   return {descriptor_json,
-    descriptor_signature:signature("nodepulse-plugin-v1.1\n"+descriptor_json)};
+    descriptor_signature:signature("featherprobe-plugin-v1.1\n"+descriptor_json)};
 }
 export const testManifest = draft => restoreDescriptor(signedDraft(draft));
 

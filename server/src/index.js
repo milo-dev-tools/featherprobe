@@ -32,7 +32,6 @@
 
 import { PluginStore, inventory, catalog, currentPlugins } from "./plugins.js";
 import { AdvancedPlugins } from "./plugin-advanced.js";
-import { legacyDownload } from "./legacy-downloads.js";
 import { agentRelease, installCommand } from "./releases.js";
 import { ReportShares } from "./report-shares.js";
 import { strictTokens, sshSummary, benchmark } from "./plugin-contract.js";
@@ -161,28 +160,29 @@ export default {
     const path = url.pathname;
     if (path.startsWith("/api/") || path === "/ws/agent" || path === "/ws/browser") {
       const stub = env.HUB.get(env.HUB.idFromName("hub"));
-      // x-np-net is set only here, from request.cf; strip any client-sent
+      // x-fp-net is set only here, from request.cf; strip any client-sent
       // copy so agents cannot spoof their region/IP/ASN.
       const headers = new Headers(request.headers);
-      headers.delete("x-np-net");
-      headers.delete("x-np-audit");
+      headers.delete("x-fp-net");
+      headers.delete("x-fp-audit");
       if (path === PUBLIC_REPORT || PUBLIC_PLUGIN_ICON.test(path)) {
         // A report token grants read access to its own snapshot only.
         headers.delete("cookie");
         headers.delete("authorization");
       } else if (path === "/ws/browser" || path === "/api/audit/export.csv" || path === "/api/devices" ||
           (path.startsWith("/api/") && request.method !== "GET")) {
-        headers.set("x-np-audit", edgeAuditSource(request));
+        headers.set("x-fp-audit", edgeAuditSource(request));
       }
       if (path === "/ws/agent") {
         const net = netInfoFromRequest(request, env);
-        if (net) headers.set("x-np-net", JSON.stringify(net).replace(/[^\x20-\x7e]/g,
+        if (net) headers.set("x-fp-net", JSON.stringify(net).replace(/[^\x20-\x7e]/g,
           c => "\\u" + c.charCodeAt(0).toString(16).padStart(4,"0")));
       }
       return stub.fetch(new Request(request, { headers }));
     }
-    const legacy = await legacyDownload(request, path);
-    if (legacy) return legacy;
+    // Keep release files private even when the local assets server ignores .assetsignore.
+    if (path.startsWith("/agent/") || /^\/plugins\/.*\/(?:featherprobe-[^/]+|plugin\.json(?:\.sig)?)$/.test(path))
+      return new Response(null,{status:404});
     if (env.ASSETS) {
       const asset = await env.ASSETS.fetch(request);
       if (!/^\/share(?:\/|\.html)?$/.test(path)) return asset;
@@ -1015,7 +1015,7 @@ export class Hub {
     if (!name) return reject("name is required");
     const group = typeof body.group === "string" ? body.group.trim().slice(0, 64) : "";
     const id = "srv_" + randomToken(9).replace(/[^A-Za-z0-9]/g, "").slice(0, 12).toLowerCase();
-    const token = "np_" + randomToken(32);
+    const token = "fp_" + randomToken(32);
     const tokenHash = await sha256Hex(token);
     const report = reportStatus({ report_interval }, null, this.reportingSeconds());
     const now = Date.now();
@@ -1040,7 +1040,7 @@ export class Hub {
       created_at: now,
       install_command: installCommand(origin,id,token,report.report_effective,allowInstall),
       manual_command:
-        `FEATHERPROBE_SERVER=${origin} FEATHERPROBE_SERVER_ID=${id} FEATHERPROBE_TOKEN=${token} FEATHERPROBE_INTERVAL=${report.report_effective} ${allowInstall ? "FEATHERPROBE_PLUGIN_INSTALL=1 " : ""}./nodepulse-agent`,
+        `FEATHERPROBE_SERVER=${origin} FEATHERPROBE_SERVER_ID=${id} FEATHERPROBE_TOKEN=${token} FEATHERPROBE_INTERVAL=${report.report_effective} ${allowInstall ? "FEATHERPROBE_PLUGIN_INSTALL=1 " : ""}./featherprobe-agent`,
     }, 201);
   }
 
@@ -1151,7 +1151,7 @@ export class Hub {
     // Network identity injected by the Worker from request.cf (trusted
     // header; client-sent copies are stripped at the edge entry).
     let net = null;
-    try { net = JSON.parse(request.headers.get("x-np-net") || "null"); } catch { net = null; }
+    try { net = JSON.parse(request.headers.get("x-fp-net") || "null"); } catch { net = null; }
     if (net && typeof net === "object") {
       const str = (v, n = 80) => (typeof v === "string" && v ? v.slice(0, n) : "");
       net = {

@@ -7,11 +7,8 @@ import {benchmark, trinet, tcpRoute, genericManifest, isDigest, sameStructure, s
 import {version, compareVersions} from "./project-contract.js";
 
 export const REPO = "milo-dev-tools/featherprobe";
-// Only accept the previous repository name in saved metadata. All links
-// and network requests go directly to the current repository.
-export const LEGACY_REPO = "milo-dev-tools/nodepulse";
-export const MEDIA = "nodepulse-media";
-const official = new Set([MEDIA,"nodepulse-load","nodepulse-trace","nodepulse-backtrace","nodepulse-docker","nodepulse-security","nodepulse-ipquality",benchmark.id,trinet.id,tcpRoute.id,mailcheckID,netdiagID,regionSpeedID]);
+export const MEDIA = "featherprobe-media";
+const official = new Set([MEDIA,"featherprobe-load","featherprobe-trace","featherprobe-backtrace","featherprobe-docker","featherprobe-security","featherprobe-ipquality",benchmark.id,trinet.id,tcpRoute.id,mailcheckID,netdiagID,regionSpeedID]);
 export const officialPlugin = id => official.has(id);
 export const COMMUNITY = "milo-dev-tools/featherprobe-plugins";
 export const ICON_LIMIT = 16 * 1024;
@@ -27,8 +24,8 @@ export const releaseTag = p => p.id + "-v" + p.version;
 export const releasePage = (p,repo=REPO) => "https://github.com/"+repo+"/releases/tag/"+releaseTag(p);
 export function parseTag(tag) {
   if (typeof tag !== "string" || tag.length > 78) return null;
-  const m = /^(nodepulse-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)-v([0-9.]+)$/.exec(tag);
-  if (!m || m[1].length > 48 || m[1] === "nodepulse-agent" || !version(m[2])) return null;
+  const m = /^(featherprobe-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)-v([0-9.]+)$/.exec(tag);
+  if (!m || m[1].length > 48 || m[1] === "featherprobe-agent" || !version(m[2])) return null;
   return {id:m[1], version:m[2]};
 }
 
@@ -76,7 +73,7 @@ async function provenance(source, plugin, author) {
       proof.repo !== COMMUNITY || !positive(proof.number) || !positive(proof.run_id) ||
       !hash(proof.sha) || !hash(proof.base_sha) || !positive(proof.author_id) ||
       typeof proof.author !== "string" || !/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(proof.author) ||
-      author !== "@"+proof.author || proof.id !== plugin.id || "nodepulse-"+proof.slug !== plugin.id ||
+      author !== "@"+proof.author || proof.id !== plugin.id || "featherprobe-"+proof.slug !== plugin.id ||
       typeof proof.slug !== "string" || proof.version !== plugin.version ||
       proof.descriptor_sha256 !== plugin.descriptor_sha256 || typeof proof.reviewed_at !== "string" ||
       new Date(proof.reviewed_at).toISOString() !== proof.reviewed_at) throw Error("社区审核凭证不匹配");
@@ -115,7 +112,7 @@ export async function verifiedRelease(source, tag) {
   let manifest, meta, descriptor_json = null, descriptor_sha256 = null, descriptor_signature = null;
   if (media) {
     manifest = mediaManifest(source.manifest);
-    meta = {description:manifest.version === "0.2.0"
+    meta = {description:["0.2.0","0.2.1"].includes(manifest.version)
       ? "按 IPv4 和 IPv6 检测公开页面、地区依据及访问范围。向 Google 公共 DNS 查询所选域名，不验证订阅、播放或对话权限。"
       : "检测流媒体与 AI 服务在当前网络的可用性，支持 IPv4 和 IPv6。",icon:"media",min_agent_version:"0.3.0"};
   } else {
@@ -123,7 +120,7 @@ export async function verifiedRelease(source, tag) {
     descriptor_signature = source.descriptor_signature;
     if (typeof descriptor_json !== "string" || encoder.encode(descriptor_json).length > 32768)
       throw Error("插件描述超出限制");
-    await verify("generic","nodepulse-plugin-v1.1\n"+descriptor_json, descriptor_signature);
+    await verify("generic","featherprobe-plugin-v1.1\n"+descriptor_json, descriptor_signature);
     descriptor_sha256 = await sha256(descriptor_json);
     const doc = JSON.parse(descriptor_json);
     if (Object.hasOwn(doc,"descriptor_sha256") || !strictTokens(descriptor_json))
@@ -144,7 +141,7 @@ export async function verifiedRelease(source, tag) {
     if (!a || !Number.isSafeInteger(a.bytes) || a.bytes < 1 || a.bytes > 4194304 ||
         typeof a.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(a.sha256))
       throw Error("缺少有效 Linux 产物");
-    await verify(media ? "media" : "generic", ["nodepulse-release-v1",id,manifest.version,"1",platform,a.bytes,a.sha256,""].join("\n"), a.signature);
+    await verify(media ? "media" : "generic", ["featherprobe-release-v1",id,manifest.version,"1",platform,a.bytes,a.sha256,""].join("\n"), a.signature);
   }
   const plugin = {id, version:manifest.version, standard_version:media ? "1.0" : "1.1",
     name, description:meta.description, icon:meta.icon, category:media ? "media" : manifest.category,

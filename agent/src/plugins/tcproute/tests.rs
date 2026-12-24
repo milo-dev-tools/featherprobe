@@ -27,7 +27,7 @@ fn fixed_profile_has_no_network_in_child() {
         .unwrap();
     assert!(rows["results"].as_array().unwrap().len() > 5);
     for (path, value) in [
-        ("/manifest/id", json!("nodepulse-test")),
+        ("/manifest/id", json!("featherprobe-test")),
         ("/manifest/version", json!("0.1.1")),
         ("/manifest/name", json!("Other")),
         ("/manifest/permissions", json!(["network.tcp_connect"])),

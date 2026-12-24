@@ -83,7 +83,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Value> {
 }
 
 pub(super) fn valid_id(id: &str) -> bool {
-    let Some(slug) = id.strip_prefix("nodepulse-") else {
+    let Some(slug) = id.strip_prefix("featherprobe-") else {
         return false;
     };
     id != super::ID

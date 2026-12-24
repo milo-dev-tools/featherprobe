@@ -102,8 +102,8 @@ async function api(path,body,cookie = admin,status = 200,method = body ? "POST" 
   assert.equal(cookies.length,2);
   assert(cookies.every(c => /HttpOnly/.test(c)));
   const [session,device] = cookies.map(c => c.split(";")[0]);
-  assert.match(session,/^np_session=[a-zA-Z0-9_-]{43}$/);
-  assert.match(device,/^np_device=[a-zA-Z0-9_-]{32}$/);
+  assert.match(session,/^fp_session=[a-zA-Z0-9_-]{43}$/);
+  assert.match(device,/^fp_device=[a-zA-Z0-9_-]{32}$/);
   secrets.push(session.split("=")[1],device.split("=")[1]);
   return {session,device};
 }
@@ -205,7 +205,7 @@ async function revokeSessions(victim,bystander) {
   const selfId = (await list()).devices[0].id;
   const id = (await list(victim)).devices[0].id;
   const otherId = (await list(bystander)).devices[0].id;
-  await api("devices",undefined,"np_session=" + id,401);
+  await api("devices",undefined,"fp_session=" + id,401);
   await revoke("invalid",{},400);
   await revoke(selfId,{},400);
   await revoke(randomUUID(),{},404);

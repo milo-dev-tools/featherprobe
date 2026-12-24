@@ -1,6 +1,6 @@
 use std::process::{Command, Output};
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nodepulse-docker"))
+    Command::new(env!("CARGO_BIN_EXE_featherprobe-docker"))
         .env_clear()
         .args(args)
         .output()
@@ -9,7 +9,7 @@ fn run(args: &[&str]) -> Output {
 
 #[test]
 fn metadata_and_validation() {
-    assert_eq!(run(&["--version"]).stdout, b"nodepulse-docker 0.1.0\n");
+    assert_eq!(run(&["--version"]).stdout, b"featherprobe-docker 0.1.0\n");
     let help = String::from_utf8(run(&["--help"]).stdout).unwrap();
     assert!(help.contains("--detail") && help.contains("--seconds"));
     for args in [

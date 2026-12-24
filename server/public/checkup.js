@@ -14,7 +14,7 @@ const checkup = (() => {
     ["security","安全巡检","shield-check","安全配置与风险统计，仅摘要",0,["0.1.0","0.2.0"]],
     ["docker","Docker 容器监控","boxes","容器数量与资源使用摘要",0,["0.1.0"]],
     ["ipquality","IP 质量","globe","各来源评分与风险证据",1,["0.1.0","0.2.0"]],
-    ["media","流媒体与 AI","monitor","平台公开页与服务证据，双栈检测",1,["0.1.0","0.2.0"]],
+    ["media","流媒体与 AI","monitor","平台公开页与服务证据，双栈检测",1,["0.1.0","0.2.0","0.2.1"]],
     ["mailcheck","邮件可用性","arrow-up-from-line","SMTP 出站、反向解析与一般信誉",1,["0.1.0"]],
     ["trinet","全国三网质量","chart-no-axes-combined","京沪粤 · 三网 TCP 建连",1,["0.1.0"]],
     ["tcproute","TCP 回程线路检测","route","北京三网 · 需节点授权 TCP 代测",1,["0.1.0"]],
@@ -45,7 +45,7 @@ const checkup = (() => {
   ]));
   function inventory(node) {
     return specs.flatMap(([key,title,symbol,desc,group,versions])=>{
-      const plugin = nodePlugin(node,"nodepulse-"+key);
+      const plugin = nodePlugin(node,"featherprobe-"+key);
       if (!plugin) return [];
       const info=pluginInfo(node,plugin);
       const cost=benchmarkPlugin(plugin) || regionSpeedPlugin(plugin);
@@ -244,7 +244,7 @@ const checkup = (() => {
           notices.push("BGP 使用 ipify 和 RIPEstat，NAT 使用 Cloudflare 和 Google STUN。");
         const mail=selected.find(r=>r.key==="mailcheck")?.params;
         if (mail) notices.push(mailcheckExposure(new Set(mail.checks),mail.ip==="both"));
-        if (has("media")) notices.push("媒体检测会访问所选平台"+(selected.find(r=>r.key==="media").plugin.version==="0.2.0"?"及 Google 公共 DNS":"")+"。");
+        if (has("media")) notices.push("媒体检测会访问所选平台"+(mediaLabels.hasEvidence(selected.find(r=>r.key==="media").plugin.version)?"及 Google 公共 DNS":"")+"。");
       } else if (selected.length) notices.push(budget.cost ? "硬件测评会增加本机负载，本次不发起外部探测。" : "所选项目只读取本机信息，不发起外部探测。");
       if (budget.cost) notices.push("每项高消耗任务开始前单独确认，取消确认只跳过该项。");
       $id("aside").innerHTML=`<section class="cu-box cu-summary">

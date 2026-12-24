@@ -41,7 +41,7 @@ test("only the reviewed high-cost release can be installed on benchmark-capable 
     assert.equal(info([entry],stale).ready,false);
   }
   assert.equal(info([{...entry,descriptor_sha256:"c".repeat(64)}]).ready,false);
-  for (const bad of [{id:"nodepulse-other"},{category:"system"},{version:"0.1.1"},{cost:null},
+  for (const bad of [{id:"featherprobe-other"},{category:"system"},{version:"0.1.1"},{cost:null},
     {cost:{...item.cost,cpu_threads:2}},{cost:{...item.cost,network_bytes:0}},
     {parameters:{...item.parameters,items:{...item.parameters.items,default:["network"]}}},
     {permissions:item.permissions.filter(k=>k!=="network.bulk")},{cache_ttl_sec:1},{permissions:["system.read"]},
@@ -179,7 +179,7 @@ test("manual benchmark shows one bound review per run, aborts stale reviews and 
   });
   await page.goto(origin);
   await page.locator("#ps-list article").first().waitFor();
-  await page.click('[data-ps=detail][data-id="nodepulse-benchmark"]');
+  await page.click('[data-ps=detail][data-id="featherprobe-benchmark"]');
   assert.match(await page.locator(".ps-hero").innerText(),/高消耗/);
   await page.click("[data-ps=about]");
   assert.match(await page.locator("#ps-dialog").innerText(),/每次运行前单独确认[\s\S]*256 MiB/);

@@ -9,7 +9,7 @@ test -f "$repo/plugins/backtrace/src/targets.rs"
 [[ $(zig version) == 0.14.1 ]]
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$repo/agent/target}"
-export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$CARGO_TARGET_DIR=/target --remap-path-prefix=$repo=/nodepulse"
+export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$CARGO_TARGET_DIR=/target --remap-path-prefix=$repo=/featherprobe"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 tmp=$(mktemp -d)
@@ -28,5 +28,5 @@ export AR_x86_64_unknown_linux_musl="$tmp/zig-ar" AR_aarch64_unknown_linux_musl=
 cargo build --manifest-path agent/Cargo.toml --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
 cargo build --manifest-path collectors/ssh-summary/Cargo.toml --release --locked --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl
 for arch in x86_64 aarch64; do
-  shasum -a 256 "$CARGO_TARGET_DIR/$arch-unknown-linux-musl/release/nodepulse-agent" "$CARGO_TARGET_DIR/$arch-unknown-linux-musl/release/featherprobe-ssh-summary"
+  shasum -a 256 "$CARGO_TARGET_DIR/$arch-unknown-linux-musl/release/featherprobe-agent" "$CARGO_TARGET_DIR/$arch-unknown-linux-musl/release/featherprobe-ssh-summary"
 done

@@ -26,7 +26,7 @@ test("only the pinned parallel profile may request extra threads",async t=>{
     assert.equal(normalize({cpu_threads:1},from),null);
   }
   for (const change of [
-    d=>d.manifest.id="nodepulse-other", d=>d.manifest.version="0.3.0",
+    d=>d.manifest.id="featherprobe-other", d=>d.manifest.version="0.3.0",
     d=>d.metadata.min_agent_version="0.12.0", d=>d.manifest.permissions.pop(),
     d=>d.manifest.permissions.push("network.https"), d=>d.cost.cpu_threads=5, d=>d.manifest.limits.timeout_sec++,
     d=>d.manifest.parameters.cpu_threads.default=2, d=>d.manifest.parameters.cpu_threads.maximum=5,

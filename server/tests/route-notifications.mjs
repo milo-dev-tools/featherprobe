@@ -67,8 +67,8 @@ test("route changes require an explicit supported subscription and never authori
   assert.equal(initial.can_schedule,false);
   assert.deepEqual(initial.rule_options,{fields:[],selectors:[],status:false});
   await finish(tcp,[transition]);
-  await settings("nodepulse-media",subscribe,400);
-  await settings("nodepulse-trace",subscribe,400);
+  await settings("featherprobe-media",subscribe,400);
+  await settings("featherprobe-trace",subscribe,400);
   await settings(tcp,{...subscribe,rule},400);
   for (const key of ["failed","completed","abnormal","recovered","changed","route_changed"])
     await settings(tcp,{...subscribe,events:["route_changed",key]},400);

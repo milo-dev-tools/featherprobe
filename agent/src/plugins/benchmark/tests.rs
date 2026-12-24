@@ -294,7 +294,7 @@ fn network_upgrade_needs_a_specific_permission_grant() {
     req["approved_permissions"] = json!(["network.bulk"]);
     assert_eq!(response(&req), "install_disabled");
     for (field, value) in [
-        ("plugin", "nodepulse-load"),
+        ("plugin", "featherprobe-load"),
         ("action", "install"),
         ("action", "enable"),
         ("version", LEGACY),
@@ -355,7 +355,7 @@ fn only_the_reviewed_profile_is_accepted() {
     )
     .unwrap();
     for (key, bad) in [
-        ("/manifest/id", json!("nodepulse-fake")),
+        ("/manifest/id", json!("featherprobe-fake")),
         ("/manifest/name", json!("other")),
         ("/manifest/version", json!("0.1.1")),
         ("/manifest/category", json!("system")),
@@ -513,7 +513,7 @@ fn require_a_secure_fresh_budget_for_every_run() {
         runner.handle(&req, &mut guard).unwrap()["code"],
         "policy_denied"
     );
-    no_disk["plugin"] = json!("nodepulse-media");
+    no_disk["plugin"] = json!("featherprobe-media");
     assert_eq!(
         runner.handle(&no_disk, &mut guard).unwrap()["code"],
         "invalid_params"

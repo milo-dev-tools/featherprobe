@@ -76,7 +76,7 @@ test("Telegram separates collector management and private reads, reporting only 
     return {proof,latest:() => edits.findLast(e => e.message_id === message_id)?.text || ""};
   }
   const {action,capability,id:plugin,version,descriptor_sha256,installAction,removeAction} = policy;
-  const security = policy.releases.find(r=>r.id==="nodepulse-security");
+  const security = policy.releases.find(r=>r.id==="featherprobe-security");
   async function connect(name,store=false) {
     const {id,token} = await api("servers",{name},201);
     secrets.push(token);

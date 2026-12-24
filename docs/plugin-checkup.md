@@ -52,4 +52,4 @@ npm --prefix server run preview:checkup
 npm --prefix server run test:checkup
 ```
 
-访问 [本地模拟面板](http://127.0.0.1:8812/)。模拟东京节点启用了全部 13 种插件，其他节点包括部分可用、旧版和离线场景。可在预览启动前设置 `CHECKUP_FAIL=nodepulse-media` 模拟单项失败。测试用临时签名、本地 Worker、模拟 Agent 和浏览器下载，不向真实节点发起探测。浏览器用例需安装 Chrome，并保证 Node 能加载 `playwright-core`。本地开发版尚未部署。
+访问 [本地模拟面板](http://127.0.0.1:8812/)。模拟东京节点启用了全部 13 种插件，其他节点包括部分可用、旧版和离线场景。可在预览启动前设置 `CHECKUP_FAIL=featherprobe-media` 模拟单项失败。测试用临时签名、本地 Worker、模拟 Agent 和浏览器下载，不向真实节点发起探测。浏览器用例需安装 Chrome，并保证 Node 能加载 `playwright-core`。本地开发版尚未部署。

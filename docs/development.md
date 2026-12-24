@@ -30,7 +30,7 @@ cp -n .dev.vars.example .dev.vars
 cd agent
 cargo build --release
 FEATHERPROBE_SERVER=http://127.0.0.1:8787 FEATHERPROBE_SERVER_ID='<节点 ID>' \
-FEATHERPROBE_TOKEN='<节点令牌>' ./target/release/nodepulse-agent
+FEATHERPROBE_TOKEN='<节点令牌>' ./target/release/featherprobe-agent
 ```
 
 跨机器接入请使用 HTTPS 面板。开发插件可先用 `npm run preview:plugins` 在 `server/` 目录启动[模拟商店](plugin-store.md#本地体验与接入范围)。社区投稿见[审核说明](community-plugins.md)和 [Rust 模板](https://github.com/milo-dev-tools/featherprobe-plugins)。

@@ -22,12 +22,12 @@ export const isDigest = value => typeof value === "string" && /^[0-9a-f]{64}$/.t
 // This is a separate policy over verified releases. Display metadata, a
 // community signature or an Agent announcement cannot opt a release in.
 const summaryReleases = Object.freeze([
-  Object.freeze({id:"nodepulse-load", version:"0.2.0",
-    descriptor_sha256:"2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa"}),
-  Object.freeze({id:"nodepulse-security", version:"0.2.0",
-    descriptor_sha256:"82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e"}),
-  Object.freeze({id:"nodepulse-load", version:"0.2.1",
-    descriptor_sha256:"9f3523fd6454d31c60b0661363865c0da7e9817ff6b3de4047133ed57a9307db"}),
+  Object.freeze({id:"featherprobe-load", version:"0.2.0",
+    descriptor_sha256:"09a273568566b7fbf3959a41771a069e5758df19f765d5bc37ef8a1c85af93e4"}),
+  Object.freeze({id:"featherprobe-security", version:"0.2.0",
+    descriptor_sha256:"257dd3347eee01d56d3adf8e0ff16f8824e45d6f0432bf4a076cc6918c7b8d6a"}),
+  Object.freeze({id:"featherprobe-load", version:"0.2.1",
+    descriptor_sha256:"c0bc8e8004180b13a88ce50aecb3769de83a75fda6a0235a7f6463a158f351de"}),
 ]);
 export const sshSummary = Object.freeze({
   // Legacy clients omit the plugin id and can only target the diagnostic.
@@ -68,7 +68,7 @@ export function allowsSummary(item) {
 // A review covers exactly this execution profile. A signed community
 // descriptor, display override or new version cannot extend the budget.
 export const benchmark = Object.freeze({
-  id:"nodepulse-benchmark", version:"0.2.0", advancedVersion:"0.3.0", deepVersion:"0.4.0", capability:"plugin_benchmark_v1",
+  id:"featherprobe-benchmark", version:"0.2.0", advancedVersion:"0.3.0", deepVersion:"0.4.0", capability:"plugin_benchmark_v1",
 });
 export function benchmarkHasNetwork(item) {
   return item?.id === benchmark.id && (item.version === benchmark.version || benchmarkHasRandomIO(item));
@@ -152,7 +152,7 @@ function reviewedBenchmark(item) {
 
 // This is a separate, opt-in local broker. An ICMP grant or a TCP
 // connectivity test must never qualify a plugin to request hop data.
-export const tcpRoute = Object.freeze({id:"nodepulse-tcproute",permission:"network.tcp_route"});
+export const tcpRoute = Object.freeze({id:"featherprobe-tcproute",permission:"network.tcp_route"});
 function reviewedTcpRoute(m) {
   const regions = ["bj","sh","gd","sc"], carriers = ["ct","cu","cm"], ip = ["4","6"];
   const targets = regions.flatMap(r=>carriers.map(c=>r+"_"+c));
@@ -185,7 +185,7 @@ function reviewedTcpRoute(m) {
     });
 }
 
-export const trinet = Object.freeze({id:"nodepulse-trinet", permission:"network.tcp_connect"});
+export const trinet = Object.freeze({id:"featherprobe-trinet", permission:"network.tcp_connect"});
 // A signed package cannot change the address families, test set, request
 // budget or shape of the matrix. Keep this review independent of the draft.
 function reviewedTrinet(item) {

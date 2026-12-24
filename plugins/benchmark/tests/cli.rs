@@ -1,6 +1,6 @@
 use std::process::{Command, Output};
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nodepulse-benchmark"))
+    Command::new(env!("CARGO_BIN_EXE_featherprobe-benchmark"))
         .env_clear()
         .args(args)
         .output()
@@ -9,7 +9,7 @@ fn run(args: &[&str]) -> Output {
 
 #[test]
 fn metadata_and_validation() {
-    assert_eq!(run(&["--version"]).stdout, b"nodepulse-benchmark 0.4.0\n");
+    assert_eq!(run(&["--version"]).stdout, b"featherprobe-benchmark 0.4.0\n");
     let help = String::from_utf8(run(&["--help"]).stdout).unwrap();
     assert!(help.contains("--disk-mib") && help.contains("--items"));
     assert!(help.contains("--cpu-threads 1-4") && help.contains("--memory-mode copy|deep"));
@@ -126,7 +126,7 @@ mod agent {
     use std::process::Command;
 
     fn invoke(fd: &str, stdin: &File, items: &str) -> serde_json::Value {
-        let out = Command::new(env!("CARGO_BIN_EXE_nodepulse-benchmark"))
+        let out = Command::new(env!("CARGO_BIN_EXE_featherprobe-benchmark"))
             .env_clear()
             .env("FEATHERPROBE_BENCHMARK_FD", fd)
             .env("TMPDIR", "/dev/null/unusable")
@@ -156,7 +156,7 @@ mod agent {
     #[test]
     fn only_write_to_an_empty_unlinked_file_on_stdin_when_disk_selected() {
         let path = std::env::temp_dir().join(format!(
-            "nodepulse-benchmark-{}-cli.tmp",
+            "featherprobe-benchmark-{}-cli.tmp",
             std::process::id()
         ));
         let file = OpenOptions::new()
@@ -188,7 +188,7 @@ mod agent {
     fn random_modes_use_the_same_unlinked_file_and_never_exceed_the_write_budget() {
         for mode in ["random4k", "both"] {
             let path = std::env::temp_dir().join(format!(
-                "nodepulse-benchmark-{}-{mode}.tmp",
+                "featherprobe-benchmark-{}-{mode}.tmp",
                 std::process::id()
             ));
             let file = OpenOptions::new()
@@ -207,7 +207,7 @@ mod agent {
             };
             #[cfg(target_os = "linux")]
             let original = flags();
-            let out = Command::new(env!("CARGO_BIN_EXE_nodepulse-benchmark"))
+            let out = Command::new(env!("CARGO_BIN_EXE_featherprobe-benchmark"))
                 .env_clear()
                 .env("FEATHERPROBE_BENCHMARK_FD", "0")
                 .env("TMPDIR", "/dev/null/unusable")

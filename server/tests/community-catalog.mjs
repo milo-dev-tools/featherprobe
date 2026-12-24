@@ -21,7 +21,7 @@ const {publicKey,privateKey} = generateKeyPairSync("ed25519");
 KEYS.generic = Buffer.from(publicKey.export({format:"jwk"}).x,"base64url").toString("hex");
 const digest = s => createHash("sha256").update(s).digest("hex");
 const signature = s => sign(null,Buffer.from(s),privateKey).toString("hex");
-const slug = "window-sample", id = "nodepulse-"+slug;
+const slug = "window-sample", id = "featherprobe-"+slug;
 const icon = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="30" fill="#abc"/></svg>';
 function withIcon(entry) {
   return {...entry,icon_sha256:digest(icon),
@@ -33,7 +33,7 @@ async function release(version,edit = () => {},author_id = 123) {
   Object.assign(doc.manifest,{id,version,artifacts:{}});
   for (const platform of ["linux-x86_64","linux-aarch64"]) {
     const sha256 = digest(platform);
-    const sig = signature(["nodepulse-release-v1",id,version,"1",platform,10,sha256,""].join("\n"));
+    const sig = signature(["featherprobe-release-v1",id,version,"1",platform,10,sha256,""].join("\n"));
     doc.manifest.artifacts[platform] = {bytes:10,sha256,signature:sig};
   }
   edit(doc);
@@ -41,7 +41,7 @@ async function release(version,edit = () => {},author_id = 123) {
   const community_json = JSON.stringify({repo:COMMUNITY,number:1,sha:"a".repeat(40),base_sha:"b".repeat(40),
     author:"alice",author_id,slug,id,version,reviewed_at:"2026-12-22T01:02:03.000Z",run_id:1,
     descriptor_sha256:digest(descriptor_json)});
-  return verifiedRelease({descriptor_json,descriptor_signature:signature("nodepulse-plugin-v1.1\n"+descriptor_json),
+  return verifiedRelease({descriptor_json,descriptor_signature:signature("featherprobe-plugin-v1.1\n"+descriptor_json),
     community_json,community_signature:signature("featherprobe-community-v1\n"+community_json)});
 }
 
@@ -110,7 +110,7 @@ test("enrollment is atomic and only signed descriptors and community provenance 
     assert(!hub.plugins.registry.has(id));
   }
   const good = {...first,community:{author:"mallory"},download_url:"https://malicious.invalid"};
-  const bad = {...first,id:"nodepulse-fake"};
+  const bad = {...first,id:"featherprobe-fake"};
   assert.equal((await refresh([good,bad])).project.status,"failed");
   assert.equal(db.prepare("SELECT count(*) AS n FROM plugin_pins").get().n,0);
   assert(!hub.plugins.registry.has(id));

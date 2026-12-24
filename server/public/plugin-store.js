@@ -4,7 +4,7 @@ const pluginServersPerPage = 8;
 const githubReleases = "https://github.com/milo-dev-tools/featherprobe/releases";
 const pluginCommunityURL = "https://github.com/milo-dev-tools/featherprobe-plugins";
 function pluginReleaseTag(plugin) {
-  if (!/^nodepulse-[a-z][a-z0-9-]*$/.test(plugin.id) || !/^\d+\.\d+\.\d+$/.test(plugin.version)) return null;
+  if (!/^featherprobe-[a-z][a-z0-9-]*$/.test(plugin.id) || !/^\d+\.\d+\.\d+$/.test(plugin.version)) return null;
   return plugin.id + "-v" + plugin.version;
 }
 
@@ -47,7 +47,7 @@ const pluginStore = (() => {
   const displayVersion = p => listing(p)?.version || p.version;
   const origin = p => {
     if (!available(p) || !signed(p)) return null;
-    if (benchmarkPlugin(p) || regionSpeedPlugin(p) || mailcheckPlugin(p) || netdiagPlugin(p) || trinetPlugin(p) || tcpRoutePlugin(p) || ["nodepulse-media","nodepulse-load","nodepulse-backtrace","nodepulse-trace","nodepulse-docker","nodepulse-security","nodepulse-ipquality"].includes(p.id))
+    if (benchmarkPlugin(p) || regionSpeedPlugin(p) || mailcheckPlugin(p) || netdiagPlugin(p) || trinetPlugin(p) || tcpRoutePlugin(p) || ["featherprobe-media","featherprobe-load","featherprobe-backtrace","featherprobe-trace","featherprobe-docker","featherprobe-security","featherprobe-ipquality"].includes(p.id))
       return {label:"官方插件",tone:"info"};
     const proof = listing(p)?.community;
     if (!proof || proof.id !== p.id || proof.version !== p.version ||
@@ -60,9 +60,9 @@ const pluginStore = (() => {
     const key = listing(p)?.category || p.category;
     return Object.hasOwn(categories,key) && key !== "all" ? key : "tools";
   };
-  const intro = p => listing(p)?.description || (p.id === "nodepulse-media" && p.version === "0.2.0"
+  const intro = p => listing(p)?.description || (p.id === "featherprobe-media" && mediaLabels.hasEvidence(p.version)
     ? "按 IPv4 和 IPv6 检测公开页面、地区依据及访问范围。向 Google 公共 DNS 查询所选域名，不验证订阅、播放或对话权限。"
-    : p.id === "nodepulse-media" && p.parameters?.services?.choices
+    : p.id === "featherprobe-media" && p.parameters?.services?.choices
     ? `检测 ${p.parameters.services.choices.length} 个流媒体与 AI 服务的可达性及地区提示。`
     : p.metadata?.description || p.name);
   const minimum = p => pluginMinimum(p) ? `<span>Agent ≥ v${esc(pluginMinimum(p))}</span>` : "";
@@ -434,7 +434,6 @@ const pluginStore = (() => {
     const blocked = (title,hint) => ({stage:"安装条件",title,hint});
     if (info.badArch) return blocked(n.hello.arch ? "没有适配该架构的安装包" : "无法确认节点架构",
       "此插件提供 Linux "+linux(product).map(k=>platforms[k]).join(" 和 ")+" 安装包。请核对节点架构，勿强制安装其他架构的程序。");
-    if (info.oldOrigin) return blocked("Agent 使用旧仓库地址",pluginOriginHint);
     if (info.needsUpgrade) {
       const minimum = pluginMinimum(product);
       const required = minimum && !pluginAgentAtLeast(n.hello.agent_version,minimum);
@@ -493,7 +492,6 @@ const pluginStore = (() => {
     if (!node.online) return "服务器已离线。请等待重新连接，或切换到其他服务器。";
     if (task?.pending) return "正在等待该服务器确认操作结果。";
     if (info.waiting) return "正在等待 Agent 上报插件清单。";
-    if (info.oldOrigin) return pluginOriginHint;
     if (info.needsUpgrade && (benchmarkPlugin(product) || regionSpeedPlugin(product))) return benchmarkUpgradeHint(product);
     if (info.action === "install") return "仅安装到这台服务器。安装后默认停用，可在服务器页面启动。";
     if (info.action === "update") return "仅更新这台服务器上的插件，保留当前启停状态。";
@@ -612,7 +610,7 @@ const pluginStore = (() => {
   }
 
   function canOpenRunner(info) {
-    return info.current && (info.ready || info.managed || product.id === "nodepulse-media");
+    return info.current && (info.ready || info.managed || product.id === "featherprobe-media");
   }
 
   function nodeAction(n, info, task) {
@@ -628,7 +626,6 @@ const pluginStore = (() => {
         : button("install", icon("download",15)+(retry ? "重试安装" : "确认安装"), "ps-primary");
     }
     if (info.badArch || info.mismatch) return button("help","查看详情","ps-link");
-    if (info.oldOrigin) return button("help","查看升级命令"+icon("chevron-right",14),"ps-link");
     if (info.needsUpgrade) return button("help","升级授权"+icon("chevron-right",14),"ps-link");
     if (canOpenRunner(info))
       return button("server", "进入插件页"+icon("arrow-up-right",15), "ps-link");
@@ -757,8 +754,8 @@ const pluginStore = (() => {
     const link = (href,name) => `<a href="${esc(href)}" rel="noopener noreferrer" target="_blank">${esc(name)} ↗</a>`;
     const author = proof ? `<dt>社区作者</dt><dd><span class="ps-author-avatar" aria-hidden="true">${esc(proof.author[0].toUpperCase())}</span>${link("https://github.com/"+proof.author,pluginAuthor(p))}</dd>
       <dt>审核记录</dt><dd>${link(pluginCommunityURL+"/pull/"+proof.number,"PR #"+proof.number)} · ${esc(proof.reviewed_at.slice(0,10))} UTC</dd>
-      <dt>审核源码</dt><dd>${link(pluginCommunityURL+"/tree/"+proof.sha+"/plugins/"+p.id.slice(10),proof.sha.slice(0,10))}</dd>
-      <dt>更新记录</dt><dd>${link(pluginCommunityURL+"/commits/main/plugins/"+p.id.slice(10),"查看提交历史")}</dd>` : "";
+      <dt>审核源码</dt><dd>${link(pluginCommunityURL+"/tree/"+proof.sha+"/plugins/"+p.id.slice("featherprobe-".length),proof.sha.slice(0,10))}</dd>
+      <dt>更新记录</dt><dd>${link(pluginCommunityURL+"/commits/main/plugins/"+p.id.slice("featherprobe-".length),"查看提交历史")}</dd>` : "";
     const row = (k,v) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`;
     dialog(displayName(p)+" · v"+p.version,`${pluginDescriptionHtml(p)}<dl>
       ${displayName(p) !== pluginName(p) ? row("原始名称",pluginName(p)) : ""}
@@ -804,15 +801,6 @@ const pluginStore = (() => {
     } else if (info.needsUpgrade && (benchmarkPlugin(product) || regionSpeedPlugin(product)) &&
                !pluginAgentAtLeast(state.agentRelease?.version,pluginMinimum(product))) {
       infoOnly(benchmarkUpgradeHint(product)+" 当前面板提供的 Agent 安装版本过低。");
-    } else if (info.oldOrigin) {
-      const release = state.agentRelease;
-      const command = pluginAgentAtLeast(release?.version,"0.8.1") && release.upgrade;
-      if (location.protocol !== "https:") return infoOnly(pluginOriginHint+" 请通过 HTTPS 打开面板获取升级命令。");
-      if (!command) return infoOnly(pluginOriginHint+" 请刷新面板获取新版 Agent 的发布信息。");
-      dialog(n.name+" · 升级 Agent",`<p>${pluginOriginHint}</p>
-        <p>适用于通过安装脚本部署的节点。请先结束检测和面板终端会话，再通过 SSH 在目标 VPS 执行。命令会校验安装脚本，保留连接配置和现有授权，重启 Agent。</p>
-        <pre id="ps-upgrade">${esc(command)}</pre>${button("upgrade","复制升级命令","ps-primary")}
-        <p>等待节点重新上线，确认 Agent 版本已更新，再回到商店${info.entry ? "更新" : "安装"}插件。</p>`,n);
     } else if (info.entry && !info.needsUpgrade && !info.current && !info.entry.update_available) {
       infoOnly("此节点的插件版本不兼容，请核对本地文件与版本。面板不会覆盖未知文件或安装较低版本。");
     } else if (info.authorized && !info.needsUpgrade) {
@@ -823,7 +811,7 @@ const pluginStore = (() => {
     } else {
       dialog(n.name+" · 升级并授权",upgradeInstructions(),n);
       // The original local fallback is specific to the Media release layout.
-      if (product.id === "nodepulse-media" && info.reported && !info.needsUpgrade && !info.entry && artifact &&
+      if (product.id === "featherprobe-media" && info.reported && !info.needsUpgrade && !info.entry && artifact &&
           ["x86_64","aarch64"].includes(arch) && /^[0-9a-f]{64}$/.test(artifact.sha256)) manualInstall(n,artifact);
     }
   }
@@ -831,11 +819,11 @@ const pluginStore = (() => {
   // A legacy node can still be provisioned locally. Link a checked staging
   // file without replacing an existing target, including a dangling symlink.
   function manualInstall(node, artifact) {
-    const dir = "/usr/local/libexec/nodepulse";
+    const dir = "/usr/local/libexec/featherprobe";
     const arch = node.hello.arch;
     const tag = pluginReleaseTag(product);
-    if (product.id !== "nodepulse-media" || !tag) return;
-    const url = githubReleases + "/download/" + tag + "/nodepulse-media-linux-" + arch;
+    if (product.id !== "featherprobe-media" || !tag) return;
+    const url = githubReleases + "/download/" + tag + "/featherprobe-media-linux-" + arch;
     const managed = node.hello.capabilities.includes("plugin_manage_v1");
     const install = allow => `(
   set -eu
@@ -847,7 +835,7 @@ const pluginStore = (() => {
   sudo install -d -m 0755 ${dir}
   stage=$(sudo mktemp ${dir}/.media.XXXXXXXX)
   sudo install -o root -g root -m 0644 "$tmp" "$stage"
-  sudo ln -T "$stage" ${dir}/nodepulse-media${allow ? "\n  " + grantManagement : ""}
+  sudo ln -T "$stage" ${dir}/featherprobe-media${allow ? "\n  " + grantManagement : ""}
 )`;
     $("ps-dialog").querySelector(".ps-dialog-body").insertAdjacentHTML("beforeend", `<details>
       <summary>手动安装 Media</summary>
@@ -864,7 +852,7 @@ const pluginStore = (() => {
   }
 
   function illustration(p) {
-    const services = p.id === "nodepulse-media" ? ["netflix","youtube_premium","spotify","chatgpt"] : [];
+    const services = p.id === "featherprobe-media" ? ["netflix","youtube_premium","spotify","chatgpt"] : [];
     const item = listing(p);
     const logo = item && item.version !== p.version ? pluginArtwork.render(item,72) : pluginLogo(p,72);
     return `<div class="ps-orbit" aria-hidden="true"><i></i>${logo}

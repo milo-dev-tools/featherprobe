@@ -61,7 +61,7 @@ npx wrangler deploy --name "$CF_WORKER_NAME" --keep-vars \
 
 ### 额度变化的原因
 
-- 公开面板由 [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) 直接响应。在本地逐个请求首页及其 38 个脚本、样式和图标链接，Worker 调用从 39 次降至 0 次。这个测试不包括动态 API、登录或 WebSocket。分享页仍由 Worker 设置隐私响应头，旧版下载仍须匹配发布清单。
+- 公开面板由 [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) 直接响应。在本地逐个请求首页及其 38 个脚本、样式和图标链接，Worker 调用从 39 次降至 0 次。这个测试不包括动态 API、登录或 WebSocket。分享页仍由 Worker 设置隐私响应头，安装包由 GitHub Releases 直接分发。
 - 当前 10 分钟内，每个 30 秒历史样本立即与 `last_seen` 一起写入 SQLite。进入下一时段时，在一次同步事务中归档上一组并保存新样本。每组最多 20 个点，共用一条时间索引。查询只返回时间范围内的点，离线间隙不插值。
 - 总览仍缓存 5 分钟，重新加载时复用完整分钟，重算窗口两端。Hub 休眠后从 SQLite 重建缓存。告警配置变更会立即清除旧配置缓存，健康节点不再逐帧查询三类告警。
 - 旧版单点记录继续可读，随 7 天保留期逐步清理。升级无需批量重写历史。旧版服务端无法解读新样本组，回退服务端前应保留新格式读取逻辑。Agent 无需升级。

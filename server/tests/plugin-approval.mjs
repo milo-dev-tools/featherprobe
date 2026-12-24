@@ -89,7 +89,7 @@ function fixture(t) {
 test("Telegram approval binds exactly the verified action, session, node and current connection", async t => {
   const {auth,request,session,other,messages,edits,events,live,settle,api,decide,verify,target} = fixture(t);
   for (const bad of [{action:"other"},{action:[installAction]},{action:"constructor"},{target:live.A},{params:{}},
-    {grant_hours:24},{plugin:"unknown"},{plugin:null},{plugin:["nodepulse-security"]}])
+    {grant_hours:24},{plugin:"unknown"},{plugin:null},{plugin:["featherprobe-security"]}])
     assert.equal((await api("start",{...start,...bad},session,400)).error,"invalid_target");
   assert.equal((await api("start",start,null,401)).error,"unauthorized");
   const initial = live.A, original = target("A",action);
@@ -101,7 +101,7 @@ test("Telegram approval binds exactly the verified action, session, node and cur
   const {proof} = await decide();
   assert.ok(proof);
   assert.deepEqual(events[0].slice(1,4),["operation","plugin.authorize","pending"]);
-  assert.equal(events[0][4].detail.plugin,"nodepulse-load");
+  assert.equal(events[0][4].detail.plugin,"featherprobe-load");
   assert.equal(events[0][4].detail.scope,action);
   for (const part of ["SSH","节点 A","v0.2.0","1 MiB","仅本次","Failed publickey","Failed password"])
     assert.ok(messages[0].text.includes(part),part);
@@ -112,7 +112,7 @@ test("Telegram approval binds exactly the verified action, session, node and cur
   assert.equal(await verify({...body,params:{}}),false);
   assert.equal(await verify({...body,totp:"000000"}),false);
   assert.equal(await verify({...body,action:"new_action"}),false);
-  assert.equal(await verify({...body,plugin:"nodepulse-security"}),false);
+  assert.equal(await verify({...body,plugin:"featherprobe-security"}),false);
   assert.equal((await auth.authorize(session,"A","terminal",{proof},request)).status,403);
   live.A = "new-"+randomUUID();
   assert.equal(await verify(body,"A",original),false);
@@ -173,7 +173,7 @@ for (const [op,verb] of [[installAction,"安装"],[removeAction,"卸载"]]) {
 
 test("shared collector proofs, audit and deferred Telegram edits retain the initiating plugin",async t => {
   const {auth,request,messages,edits,events,live,settle,decide,verify,target} = fixture(t);
-  const release = summaryRelease("nodepulse-security");
+  const release = summaryRelease("featherprobe-security");
   for (const op of [installAction,action,removeAction]) {
     const {proof} = await decide(true,{...start,action:op,plugin:release.id});
     const prompt = messages.at(-1);
@@ -206,7 +206,7 @@ test("TOTP for installing the collector cannot be replayed for a read or removal
   assert.equal(await verify({action:installAction,totp}),true);
   assert.equal(await verify({action,totp}),false);
   assert.equal(await verify({action:removeAction,totp}),false);
-  assert.equal(await verify({action:removeAction,plugin:"nodepulse-security",totp:await next()}),true);
+  assert.equal(await verify({action:removeAction,plugin:"featherprobe-security",totp:await next()}),true);
 });
 
 test("deferred receipts keep legacy reads separate from unconfirmed collector changes",async t => {

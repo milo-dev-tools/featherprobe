@@ -13,7 +13,7 @@ const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const require = createRequire(path.join(root, "server", "package.json"));
 const WebSocket = require("ws");
 
-if (process.env.NODEPULSE_TEST_BASE) process.env.BASE_URL = process.env.NODEPULSE_TEST_BASE;
+if (process.env.FEATHERPROBE_TEST_BASE) process.env.BASE_URL = process.env.FEATHERPROBE_TEST_BASE;
 const net = { ip:"203.0.113.7", country:"JP", city:"Tokyo", asn:64500, asOrganization:"Example ISP" };
 const {base:BASE, password, close} = await testTarget({vars:{NP_SIMULATE_NET:JSON.stringify(net)}});
 let nextCode, enrolled = false;
@@ -105,13 +105,13 @@ class Browser {
 const agents = [];
 const serverIds = [];
 function startAgent(serverId, token) {
-  const proc = spawn(path.join(root, "agent", "nodepulse-agent"), [], {
+  const proc = spawn(path.join(root, "agent", "featherprobe-agent"), [], {
     env: {
       ...process.env,
-      NODEPULSE_SERVER: BASE,
-      NODEPULSE_SERVER_ID: serverId,
-      NODEPULSE_TOKEN: token,
-      NODEPULSE_INTERVAL: "2",
+      FEATHERPROBE_SERVER: BASE,
+      FEATHERPROBE_SERVER_ID: serverId,
+      FEATHERPROBE_TOKEN: token,
+      FEATHERPROBE_INTERVAL: "2",
     },
     stdio: ["ignore", "pipe", "pipe"],
   });

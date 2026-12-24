@@ -1,6 +1,6 @@
 use std::process::{Command, Output};
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nodepulse-load"))
+    Command::new(env!("CARGO_BIN_EXE_featherprobe-load"))
         .env_clear()
         .args(args)
         .output()
@@ -9,7 +9,7 @@ fn run(args: &[&str]) -> Output {
 
 #[test]
 fn metadata_and_validation() {
-    assert_eq!(run(&["--version"]).stdout, b"nodepulse-load 0.2.1\n");
+    assert_eq!(run(&["--version"]).stdout, b"featherprobe-load 0.2.1\n");
     assert!(String::from_utf8(run(&["--help"]).stdout)
         .unwrap()
         .contains("--processes"));

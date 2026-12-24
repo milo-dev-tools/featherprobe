@@ -9,7 +9,7 @@ const categories = ["residential","mobile","hosting","business","education","gov
 const noEvidence = ["stale","no_evidence"];
 const statuses = ["ok","notice","risk","info","unavailable"];
 
-export const ipMatrix = m => m.id === "nodepulse-ipquality" && m.version === "0.2.0";
+export const ipMatrix = m => m.id === "featherprobe-ipquality" && m.version === "0.2.0";
 export const ipScoreLabels = Object.fromEntries(["4","6"].flatMap(f =>
   ["ScoreIP","IP99","FFraud"].map(s=>[s.toLowerCase()+"_v"+f,s+" · IPv"+f])));
 

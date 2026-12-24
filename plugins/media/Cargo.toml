@@ -1,9 +1,9 @@
 [package]
-name = "nodepulse-media"
-version = "0.2.0"
+name = "featherprobe-media"
+version = "0.2.1"
 edition = "2021"
 publish = false
-description = "On-demand dual-stack media and AI service checks for NodePulse"
+description = "On-demand dual-stack media and AI service checks for FeatherProbe"
 
 [dependencies]
 base64 = "0.23"

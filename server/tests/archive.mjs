@@ -61,7 +61,7 @@ function fixture(t) {
   const handle = (action,auth = { totp:"123456" }) => hub.archive.handle(new Request(url,{
     method:action ? "POST" : "GET",
     body:action ? JSON.stringify({action,...auth}) : null,
-    headers:{ "x-np-audit":encodeURIComponent(JSON.stringify({ ip })) },
+    headers:{ "x-fp-audit":encodeURIComponent(JSON.stringify({ ip })) },
   }),session);
   const status = async () => (await handle()).json();
   const step = async () => {
@@ -262,7 +262,7 @@ test("offline tool verifies before writing, rejects tampering, and never overwri
     changed[offset] ^= 1;
     await assert.rejects(decryptArchive(changed,secret));
   }
-  const dir = mkdtempSync(join(tmpdir(),"nodepulse-archive-"));
+  const dir = mkdtempSync(join(tmpdir(),"featherprobe-archive-"));
   t.after(() => rmSync(dir,{ recursive:true, force:true }));
   const input = join(dir,"archive.npag"), output = join(dir,"private.json");
   writeFileSync(input,file);

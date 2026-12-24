@@ -31,7 +31,7 @@ test("only the approved trinet permission and a compatible Agent allow the ordin
   await ui.pluginCatalog();
   assert.ok(info().ready);
   assert.ok(info("0.12.0").needsUpgrade && !info("0.12.0").ready);
-  for (const change of [{id:"nodepulse-other"},{version:"0.1.1"},{permissions:["network.https"]},
+  for (const change of [{id:"featherprobe-other"},{version:"0.1.1"},{permissions:["network.https"]},
     {permissions:[...plugin.permissions,"network.https"]},{parameters:{...plugin.parameters,samples:{minimum:3,maximum:6}}}]) {
     item = {...plugin,...change};
     profile = permissionProfile(item);

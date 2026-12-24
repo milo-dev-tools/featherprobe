@@ -169,7 +169,7 @@ window.auditUI = (() => {
     const reason = label(reasons,d.reason,"");
     const change = Object.hasOwn(d,"from") && Object.hasOwn(d,"to")
       ? fieldValue(event,"from",d.from) + " → " + fieldValue(event,"to",d.to) : "";
-    const summary = reason || novelty || change || (d.plugin ? d.plugin.replace(/^nodepulse-/,"")
+    const summary = reason || novelty || change || (d.plugin ? d.plugin.replace(/^featherprobe-/,"")
       : d.revoked != null ? "已下线 " + d.revoked + " 台设备"
       : d.rows != null ? d.rows + " 条日志" + (d.files != null ? " · " + d.files + " 个文件" : "")
       : event.action === "security.notifications" && d.tg_enabled != null ? (d.tg_enabled ? "已开启" : "已关闭")
@@ -452,7 +452,7 @@ window.auditUI = (() => {
     const detail = record.detail || {};
     const details = Object.keys(fields).filter(key => Object.hasOwn(detail,key) &&
       (detail[key] !== "" || key === "from" || key === "to")).map(key => pair(
-        key === "seconds" && detail.plugin === "nodepulse-benchmark" ? "单项时长" : fields[key],
+        key === "seconds" && detail.plugin === "featherprobe-benchmark" ? "单项时长" : fields[key],
         fieldValue(record,key,detail[key])));
     if (record.trace) details.push(pair("登录关联码",record.trace));
     if (record.ref) details.push(pair(record.action === "session.revoke" ? "设备编号"

@@ -33,7 +33,7 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
   const dialog = page.locator("#report-sharing");
   const share = async (node,plugin,width) => {
     await page.setViewportSize({width,height:820});
-    await page.evaluate(([id,pid]) => openPluginRunner(id,"nodepulse-"+pid),[node,plugin]);
+    await page.evaluate(([id,pid]) => openPluginRunner(id,"featherprobe-"+pid),[node,plugin]);
     await page.waitForSelector("#pr-share",{state:"attached"});
     if (await page.locator("#pr-report-tab").isVisible()) await page.click("#pr-report-tab");
     await page.waitForSelector("#pr-origin");
@@ -141,7 +141,7 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
   }
   // An unfamiliar field set requires explicit review. Changing the scope
   // must clear that decision, including the optional raw text fields.
-  await page.route("**/plugin-shares?plugin=nodepulse-trace",async route=>{
+  await page.route("**/plugin-shares?plugin=featherprobe-trace",async route=>{
     if (route.request().method() !== "GET") return route.continue();
     const response = await route.fetch();
     await route.fulfill({response,json:{...await response.json(),needs_review:true}});
@@ -165,7 +165,7 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
   await page.click("#rs-close");
   await page.click("#pr-share");
   await dialog.locator("form").waitFor();
-  await page.evaluate(()=>openPluginRunner("sg","nodepulse-trace"));
+  await page.evaluate(()=>openPluginRunner("sg","featherprobe-trace"));
   await dialog.waitFor({state:"detached"});
   await page.click("#pr-report-tab");
   await page.waitForSelector("#pr-output .pr-empty");

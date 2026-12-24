@@ -2,7 +2,7 @@
   "manifest": {
     "cache_ttl_sec": 15,
     "category": "system",
-    "id": "nodepulse-docker",
+    "id": "featherprobe-docker",
     "limits": {
       "memory_mib": 16,
       "min_interval_sec": 60,
@@ -35,14 +35,14 @@
     "version": "0.1.0",
     "artifacts": {
       "linux-aarch64": {
-        "bytes": 416832,
-        "sha256": "680f99dd17e0ed6e74bf23f08ed32545e075abd52b74575e3adc16b050ca37b5",
-        "signature": "1a79cb3bed0dfb4213fb3f6b8cfa51d99de689e8aa02d909abd9834fd731775b00c7ba291b666013cc7367a04dfcb1d40d926e3dad1bd2402c57a71c410f8e06"
+        "bytes": 416848,
+        "sha256": "250913fd74ee45eaf343403cd29028edbc9b2ec34024fe372e95723baaa71a00",
+        "signature": "cb2e5e3a9686dd2a518113e22c422234a3c451903301de988afa9af6e9520ce17e9cdf7c5f8fa9c09f942e37051f1ac85e594d2b0e322796d5f2575266677609"
       },
       "linux-x86_64": {
-        "bytes": 469080,
-        "sha256": "089b171ff1fce4181fcd3521d9b0bd3a0a927076dbfd8e534858ad7b733136f3",
-        "signature": "353825f7cb8c6839a7fb106ee5fe9e6a15cbd9d219a1a9f414c6818ab861827a2bd9d9d06e3aff076336842f19f3f69f1d46e470337b8a9c469868ebc4d66d0c"
+        "bytes": 469096,
+        "sha256": "d331146a0c5aef0b5bd0a134a1f1dc0c5a96c508f92af580fa6af39f0df71326",
+        "signature": "266b3b07f6b38e9afed7af0f930618252cb7d48644ede30ceb4531e5072478bca121cb086e5b4e95e01b559bca51b023519b881a415e4c21c042df9f89b9450e"
       }
     }
   },

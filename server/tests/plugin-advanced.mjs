@@ -51,7 +51,7 @@ function fixture(t) {
 test("a profile cannot be selected by a plugin author, and resource cost is independent",()=>{
   const m={...policy,permissions:["system.read"]};
   assert.deepEqual(permissionProfile(m).optional,[action]);
-  for (const change of [{id:"nodepulse-community"},{version:"0.2.1"},{descriptor_sha256:"0".repeat(64)}]) {
+  for (const change of [{id:"featherprobe-community"},{version:"0.2.1"},{descriptor_sha256:"0".repeat(64)}]) {
     const p=permissionProfile({...m,...change,tier:"advanced",optional:[action]});
     assert.equal(p.tier,"normal");
     assert.deepEqual(p.optional,[]);
@@ -268,12 +268,12 @@ test("upgrading an existing private job preserves its read cooldown and old rece
 
 test("security 0.2.0 is a second reviewed entry; either plugin can start, unknown or cross-paired cannot",async t=>{
   const security = policy.releases[1];
-  assert.equal(security.id,"nodepulse-security");
+  assert.equal(security.id,"featherprobe-security");
   assert.deepEqual(permissionProfile({...security,permissions:["system.read"]}).optional,[action]);
   assert.deepEqual(permissionProfile({...security,version:"0.1.0",permissions:["system.read"]}).optional,[]);
   const {state,hub,commands,start,send,read} = fixture(t);
   // Unknown plugin id is rejected before any verification is spent.
-  assert.equal((await start(action,{plugin:"nodepulse-docker"})).status,400);
+  assert.equal((await start(action,{plugin:"featherprobe-docker"})).status,400);
   assert.equal((await (await start(action,{plugin:security.id})).json()).error,"unsupported_version");
   state.agent_version="0.11.0";
   // Security not installed yet: its entry is closed, load entry unaffected.

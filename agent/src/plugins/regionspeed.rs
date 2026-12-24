@@ -4,7 +4,7 @@ use super::Result;
 use serde_json::{json, Value};
 use std::process::Command;
 
-pub(super) const ID: &str = "nodepulse-regionspeed";
+pub(super) const ID: &str = "featherprobe-regionspeed";
 pub(super) const VERSION: &str = "0.1.0";
 const TARGETS: [&str; 7] = [
     "cloudflare",

@@ -1,6 +1,6 @@
 // STUN is reserved for this specific reviewed release. Never accept a
 // caller-supplied host, port, URL, local pathname or free-form error.
-export const netdiagID="nodepulse-netdiag";
+export const netdiagID="featherprobe-netdiag";
 const localKeys=["congestion","available","qdisc"];
 const localErrors=["missing","denied","invalid_data","unsupported","deadline"];
 const common=["dns_failed","no_public_address","timeout","connection_failed","invalid_response","deadline"];

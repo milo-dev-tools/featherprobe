@@ -9,8 +9,9 @@ const mediaLabels = (() => {
     reachable:["页面可达","circle-check"], restricted:["访问受限","circle-minus"],
     unknown:["未知","circle-help"], network_error:["网络异常","circle-alert"],
   };
+  const hasEvidence = version => ["0.2.0","0.2.1"].includes(version);
   const note = version => "匿名检测仅访问公开页面。实际播放、Premium 订阅、登录后功能和 AI 对话权限均未知。" +
-    (version === "0.2.0" ? "展开查看 DNS 比对。" : "");
+    (hasEvidence(version) ? "展开查看 DNS 比对。" : "");
   const reasons = {
     title_metadata:"识别到影片信息", premium_page:"识别到 Premium 页", login_page:"登录页", public_page:"公开页面",
     originals_only:"非自制片未找到，自制片页面可见", region_supported:"服务明确支持当前地区",
@@ -70,11 +71,12 @@ const mediaLabels = (() => {
   // Only matching evidence can establish page access, a market or a restriction.
   function interpret(r,version) {
     const {service,reason,http_status:code,truncated,elapsed_ms:ms} = r;
-    const modern = version === "0.2.0";
+    const modern = hasEvidence(version);
     const http = Number.isInteger(code) && code >= 100 && code <= 599;
     const elapsed = Number.isSafeInteger(ms) && ms >= 0 ? ms+" ms" : "";
-    const result = {service,ip_version:r.ip_version,status:"unknown",label:"页面未知",reason:"证据不足",
+    const result = {service,ip_version:r.ip_version,modern,status:"unknown",label:"页面未知",reason:"证据不足",
       elapsed,http:http ? "HTTP "+code : "无响应",region:"",access:"",dns:modern ? "" : null,truncated:truncated===true};
+    if (!modern && version !== "0.1.0") return result;
     if (!Object.hasOwn(names,service) || !Object.hasOwn(reasons,reason) || typeof truncated !== "boolean" ||
         modern && r.dns_evidence === "non_public" && (r.status !== "network_error" || reason !== "no_address" || code !== null) ||
         ![4,6].includes(r.ip_version) || !elapsed || !http && code !== null) return result;
@@ -112,13 +114,19 @@ const mediaLabels = (() => {
       result.label = "网络异常";
     } else if (r.status !== "unknown" || claim !== "unknown" || !http || !unknownReason(reason,code)) return result;
     result.status = r.status;
+    result.reasonKey = reason;
     result.reason = reasons[reason];
     if (modern && Object.hasOwn(dns,r.dns_evidence)) result.dns = dns[r.dns_evidence];
     return result;
   }
   function summary(r,escape) {
-    const hint = r.truncated ? "响应已截断" : r.status === "reachable" ? r.access :
+    let hint = r.truncated ? "响应已截断" : r.status === "reachable" ? r.access :
       r.status === "restricted" ? "" : r.reason;
+    if (r.modern && r.status === "unknown" && r.reasonKey) {
+      // A concrete HTTP error or challenge is more useful than the body limit.
+      const why = r.truncated && r.reasonKey === "unrecognized_page" ? "响应已截断" : r.reason;
+      hint = r.http+" · "+why;
+    } else if (r.modern && r.reasonKey === "premium_page") hint = r.reason;
     const attention = r.dns === dns.different ? "解析差异" : r.dns === dns.non_public ? r.dns : "";
     return (r.elapsed ? `<small>${escape(r.elapsed)}</small>` : "") +
       (hint ? `<span class="me-hint">${escape(hint)}</span>` : "") +
@@ -126,14 +134,15 @@ const mediaLabels = (() => {
       (attention ? `<span class="me-dns">DNS ${attention}</span>` : "");
   }
   function details(r,escape) {
-    const why = [r.reason,r.truncated ? "响应已截断，仅分析前缀" : ""].filter(Boolean).join(" · ");
+    const limit = r.modern ? "响应超过插件读取上限，未完成页面识别" : "响应已截断，仅分析前缀";
+    const why = [r.reason,r.truncated ? limit : ""].filter(Boolean).join(" · ");
     const missing = [!r.region && "地区",!r.access && "访问范围",r.dns === "" && "DNS 比对"].filter(Boolean);
     const parts = [r.truncated || r.status === "reachable" || r.status === "restricted" ? why : "",
       r.dns && "DNS "+r.dns,missing.length && missing.join("、")+"未知"].filter(Boolean);
     return `<div><b>IPv${escape(r.ip_version)}</b><span>${parts.map(escape).join("<br>")}</span>`+
       `<small>${escape([r.http,r.elapsed].filter(Boolean).join(" · "))}</small></div>`;
   }
-  return { names, statuses, note, interpret, summary, details };
+  return { names, statuses, hasEvidence, note, interpret, summary, details };
 })();
 
 const pluginUnits = {ms:"ms",s:"秒",min:"分钟",bytes:"B",pct:"%",count:"次"};
@@ -156,17 +165,17 @@ function reportStatus(value,view) {
 }
 
 const reportKinds = {
-  "nodepulse-ipquality":{
+  "featherprobe-ipquality":{
     summary:"IP 质量综合评估", ip_v4:"IPv4 出口", ip_v6:"IPv6 出口",
     scoreip_v4:"ScoreIP · IPv4", scoreip_v6:"ScoreIP · IPv6",
     ip99_v4:"IP99 · IPv4", ip99_v6:"IP99 · IPv6",
     ffraud_v4:"FFraud · IPv4", ffraud_v6:"FFraud · IPv6", ipto_v4:"ipto · IPv4", ipto_v6:"ipto · IPv6",
   },
-  "nodepulse-docker":{
+  "featherprobe-docker":{
     summary:"容器概况", containers:"容器总数", running:"运行中", empty:"无进程容器",
     memory_total_mib:"内存用量", dockerd:"Docker 服务", alert:"告警", container:"容器",
   },
-  "nodepulse-security":{
+  "featherprobe-security":{
     overall:"安全巡检概况", ssh_failed:"SSH 登录失败", ssh_sources:"失败登录来源", ssh_top:"失败登录来源排名",
     listen_total:"监听总数", listen_any:"全接口监听", listen_truncated:"监听列表截断", listen_port:"监听端口",
     root_processes:"root 进程", proc_total:"进程总数", proc_truncated:"进程列表截断",
@@ -192,18 +201,18 @@ function reportKeys(plugin,rows) {
 
 function reportCellLabel(plugin,row,key) {
   const field = plugin.report.fields[key], value = row[key];
-  if (plugin.id === "nodepulse-ipquality" && key === "value" && value == null &&
+  if (plugin.id === "featherprobe-ipquality" && key === "value" && value == null &&
       /^(ip|ipto)_v[46]$/.test(row.kind)) return "—";
   if (key === "kind" && field.type === "enum") return reportKind(plugin,value);
   if ((key === "status" && field.type === "enum" ||
-       key === "label" && plugin.id === "nodepulse-security" && row.kind === "overall" && value === row.status) &&
+       key === "label" && plugin.id === "featherprobe-security" && row.kind === "overall" && value === row.status) &&
       Object.hasOwn(pluginStatusLabels,value)) return pluginStatusLabels[value];
 }
 
 // Explain the published 0.1.0 decision, never recompute a verdict from
 // unrelated provider scores. A shared snapshot may omit both text fields.
 function ipQualityDisplay(plugin,rows,hidden=[]) {
-  if (plugin.id !== "nodepulse-ipquality" || plugin.version !== "0.1.0") return;
+  if (plugin.id !== "featherprobe-ipquality" || plugin.version !== "0.1.0") return;
   const kinds = Object.keys(reportKinds[plugin.id]);
   const byKind = new Map(rows.map(r=>[r.kind,r]));
   if (rows.length !== kinds.length || !kinds.every(k=>byKind.get(k)?.rank===0) ||
@@ -338,7 +347,7 @@ function ipQualityReport(rows,hidden,escape) {
 function benchmarkDisplay(plugin,rows,hidden = [],items,diskMode) {
   const deep = plugin.version === "0.4.0", advanced = deep || plugin.version === "0.3.0";
   const legacy = plugin.version === "0.1.0";
-  if (plugin.id !== "nodepulse-benchmark" || (!legacy && !advanced && plugin.version !== "0.2.0") || hidden.some(k => k !== "note")) return;
+  if (plugin.id !== "featherprobe-benchmark" || (!legacy && !advanced && plugin.version !== "0.2.0") || hidden.some(k => k !== "note")) return;
   const hardware = {
     total_score:["综合分","分","gauge"], cpu_score:["CPU 单核","分","cpu"], cpu_ops:["CPU 运算","ops/s"],
     memory_mib_s:["内存带宽","MiB/s","activity"], disk_write_mib_s:["磁盘写入","MiB/s","hard-drive"],
@@ -938,15 +947,15 @@ function pluginReportViews(plugin, run) {
     if (seen.has(id)) fail();
     seen.add(id);
   }
-  if (plugin.id === "nodepulse-load" && ["0.2.0","0.2.1"].includes(plugin.version)) return diagnosticReport(rows,run.params);
-  if (plugin.id === "nodepulse-ipquality" && plugin.version === "0.2.0") return ipQualityReport(rows,[],esc);
-  if (plugin.id === "nodepulse-mailcheck" && plugin.version === "0.1.0") return mailcheckReport(rows,run.params,run.report.duration_ms,fail);
-  if (plugin.id === "nodepulse-netdiag" && plugin.version === "0.1.0") return netdiagReport(rows,run.params,fail);
-  if (plugin.id === "nodepulse-regionspeed" && plugin.version === "0.1.0") return regionSpeedReport(rows,run.params,fail);
-  if (plugin.id === "nodepulse-trinet" && plugin.version === "0.1.0") return trinetReport(rows,run.params,fail);
-  if (plugin.id === "nodepulse-backtrace")
+  if (plugin.id === "featherprobe-load" && ["0.2.0","0.2.1"].includes(plugin.version)) return diagnosticReport(rows,run.params);
+  if (plugin.id === "featherprobe-ipquality" && plugin.version === "0.2.0") return ipQualityReport(rows,[],esc);
+  if (plugin.id === "featherprobe-mailcheck" && plugin.version === "0.1.0") return mailcheckReport(rows,run.params,run.report.duration_ms,fail);
+  if (plugin.id === "featherprobe-netdiag" && plugin.version === "0.1.0") return netdiagReport(rows,run.params,fail);
+  if (plugin.id === "featherprobe-regionspeed" && plugin.version === "0.1.0") return regionSpeedReport(rows,run.params,fail);
+  if (plugin.id === "featherprobe-trinet" && plugin.version === "0.1.0") return trinetReport(rows,run.params,fail);
+  if (plugin.id === "featherprobe-backtrace")
     return returnPathReport(rows,run.params,fail,plugin.version === "0.2.0" ? run.route_changes : null);
-  if (plugin.id === "nodepulse-tcproute" && plugin.version === "0.1.0")
+  if (plugin.id === "featherprobe-tcproute" && plugin.version === "0.1.0")
     return tcpRouteReport(rows,run.params,fail,run.route_changes);
   if (!rows.length) return '<div class="pr-empty">检测完成，没有符合条件的记录。</div>';
   const benchmark = benchmarkDisplay(plugin,rows,[],run.params?.items,run.params?.disk_mode);

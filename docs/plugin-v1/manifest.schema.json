@@ -7,7 +7,7 @@
   "required": ["manifest_version", "id", "name", "version", "schema_version", "category", "permissions", "parameters", "limits", "cache_ttl_sec", "artifacts"],
   "properties": {
     "manifest_version": { "const": 1 },
-    "id": { "type": "string", "pattern": "^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 48 },
+    "id": { "type": "string", "pattern": "^featherprobe-[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 48 },
     "name": { "type": "string", "minLength": 1, "maxLength": 64 },
     "version": { "$ref": "#/$defs/version" },
     "schema_version": { "const": 1 },

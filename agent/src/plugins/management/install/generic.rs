@@ -19,7 +19,7 @@ use std::os::unix::{
 };
 
 const KEY: &str = include_str!("../../../../../plugins/generic-release-key.hex");
-const PREFIX: &[u8] = b"nodepulse-plugin-v1.1\n";
+const PREFIX: &[u8] = b"featherprobe-plugin-v1.1\n";
 
 fn filename(id: &str) -> Result<CString> {
     if !valid_id(id) {
@@ -399,10 +399,10 @@ mod tests {
     const SIG: &[u8] = include_bytes!("../../../../../plugins/load/plugin.json.sig");
     #[cfg(target_arch = "aarch64")]
     const BINARY: &[u8] =
-        include_bytes!("../../../../../plugins/load/dist/nodepulse-load-linux-aarch64");
+        include_bytes!("../../../../../plugins/load/dist/featherprobe-load-linux-aarch64");
     #[cfg(target_arch = "x86_64")]
     const BINARY: &[u8] =
-        include_bytes!("../../../../../plugins/load/dist/nodepulse-load-linux-x86_64");
+        include_bytes!("../../../../../plugins/load/dist/featherprobe-load-linux-x86_64");
 
     fn request() -> Value {
         let doc = parse(RAW).unwrap();
@@ -440,12 +440,12 @@ mod tests {
             Err(InstallError::Verification("signature_invalid"))
         );
         for id in [
-            "nodepulse-media",
-            "nodepulse-../bin",
-            "nodepulse-name%20",
-            "nodepulse--bad",
-            "nodepulse-Test",
-            "nodepulse-test-",
+            "featherprobe-media",
+            "featherprobe-../bin",
+            "featherprobe-name%20",
+            "featherprobe--bad",
+            "featherprobe-Test",
+            "featherprobe-test-",
         ] {
             assert!(filename(id).is_err());
         }

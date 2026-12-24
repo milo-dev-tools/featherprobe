@@ -1,7 +1,7 @@
 import {mailcheckID} from "./mailcheck.js";
 import {netdiagID} from "./netdiag.js";
 import {regionSpeedID} from "./regionspeed.js";
-import {mediaColumns,evidenceColumns,legacyReasons,mediaReasons} from "./media-report.js";
+import {mediaColumns,evidenceColumns,legacyReasons,mediaReasons,mediaEvidenceVersion} from "./media-report.js";
 // Snapshots are detached from the run cache. No Agent connection or panel
 // session is involved in resolving a link, even if a visitor has a cookie.
 import { json, randomToken, reportShareToken, safeEqual } from "./auth.js";
@@ -12,16 +12,16 @@ import { descriptorProof } from "./project-catalog.js";
 const HOUR = 3_600_000;
 const MAX_PER_PLUGIN = 10;
 const MAX_TOTAL = 200;
-const MEDIA = "nodepulse-media";
-const LOAD = "nodepulse-load";
+const MEDIA = "featherprobe-media";
+const LOAD = "featherprobe-load";
 // A reviewed display schema is not by itself permission to publish it.
 // Keep the allowlist independent of views. A changed set of names or types
 // requires explicit approval for that snapshot, including a removed column.
 const reviewed = new Map([
-  ["nodepulse-load@1", {window_min:"integer",load:"number",status:"enum"}],
-  ["nodepulse-load@1:diagnostics", {kind:"enum",rank:"integer",pid:"integer",name:"string",value:"number"}],
-  ["nodepulse-trace@1", {hop:"integer",address:"string",rtt_ms:"number",status:"enum",destination:"string"}],
-  ["nodepulse-backtrace@1", {target:"enum",hop:"integer",address:"string",rtt_ms:"number",asn:"integer",
+  ["featherprobe-load@1", {window_min:"integer",load:"number",status:"enum"}],
+  ["featherprobe-load@1:diagnostics", {kind:"enum",rank:"integer",pid:"integer",name:"string",value:"number"}],
+  ["featherprobe-trace@1", {hop:"integer",address:"string",rtt_ms:"number",status:"enum",destination:"string"}],
+  ["featherprobe-backtrace@1", {target:"enum",hop:"integer",address:"string",rtt_ms:"number",asn:"integer",
     country:"string",status:"enum",line:"enum"}],
 ]);
 
@@ -44,7 +44,7 @@ export function sharePolicy(manifest) {
   if (systemOnly) return { needs_review:!approved, text_fields:[], system_only:true };
   // validReturnPaths also enforces the two-letter AS registration country.
   const text_fields = columns.filter(k => fields[k].type === "string" &&
-    !(approved && key === "nodepulse-backtrace@1" && k === "country"));
+    !(approved && key === "featherprobe-backtrace@1" && k === "country"));
   return { needs_review:!approved, text_fields };
 }
 
@@ -61,8 +61,8 @@ export function shareSnapshot(manifest, report, includeText, reviewedFields) {
     if (proof.icon_sha256) plugin.icon_sha256 = proof.icon_sha256;
   }
   const media = id === MEDIA;
-  if (media && manifest.schema_version !== 1) return null;
-  const evidence = media && version === "0.2.0";
+  const evidence = media && mediaEvidenceVersion(version);
+  if (media && (manifest.schema_version !== 1 || (!evidence && version !== "0.1.0"))) return null;
   const reasonCodes = evidence ? mediaReasons : legacyReasons;
   const columns = evidence ? evidenceColumns : media ? mediaColumns : Object.keys(manifest.report.fields);
   const { text_fields, needs_review, system_only } = sharePolicy(manifest);
@@ -150,7 +150,7 @@ export class ReportShares {
     if (!list && request.method !== (id ? "DELETE" : "POST")) return fail("method_not_allowed",405);
     if (!list && request.headers.get("origin") !== url.origin) return fail("forbidden",403);
     if ((!list && !plugin) || url.searchParams.getAll("plugin").length > 1 ||
-        (plugin !== null && (plugin.length > 48 || !/^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(plugin))))
+        (plugin !== null && (plugin.length > 48 || !/^featherprobe-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(plugin))))
       return fail("invalid_params",400);
     const body = request.method === "POST" ? await readPluginBody(request) : null;
     const node = this.hub.serverRow(server);

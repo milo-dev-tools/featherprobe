@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-backtrace",
+    "id": "featherprobe-backtrace",
     "name": "回程线路检测",
     "version": "0.1.0",
     "schema_version": 1,
@@ -79,7 +79,7 @@
     }
   },
   "metadata": {
-    "author": "NodePulse",
+    "author": "FeatherProbe",
     "description": "从本机检测到北京、上海、广州、成都三网和成都教育网的回程，按途经 AS 识别骨干线路。仅向所选固定目标发送 IPv4 ICMP，每跳一次，目标可见出口 IP。跳点 IP（可能含内网地址）和延迟只回传面板，离线匹配 AS。需要 Linux 允许非特权 ping。",
     "icon": "network",
     "min_agent_version": "0.6.0"

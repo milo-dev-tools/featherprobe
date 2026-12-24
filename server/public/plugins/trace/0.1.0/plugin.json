@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-trace",
+    "id": "featherprobe-trace",
     "name": "路由跟踪工具",
     "version": "0.1.0",
     "schema_version": 1,
@@ -51,19 +51,19 @@
     "cache_ttl_sec": 60,
     "artifacts": {
       "linux-aarch64": {
-        "bytes": 378856,
-        "sha256": "095209aba354bd96b3025002046a643cb81476c2f00797f54afbe82e9199df65",
-        "signature": "e5e470a6a586807c734b79ed69f00569679dca56fded1a7d2c12a4ce12f341bf2c96d5f713d168cff59dba8abd4acfcc2921bae2ca2cd56bed135d78be1ecb0b"
+        "bytes": 378728,
+        "sha256": "fb51fd127cbb8b32d044d30eaf145ccd0917c43d8ab2352a60e7a7c2882917dd",
+        "signature": "b3be8b5fc1666168eabfa3aef722a1f11afea185960455c21a016a8722a0e19360d738d2ae0cadd116d325dcc57ae53c98d1761f34bf8efa30cd7e57c457860c"
       },
       "linux-x86_64": {
-        "bytes": 424264,
-        "sha256": "061f1c177bacc4f8eb4e45af11e2aa1e861fb604e79e336a19b16bd751d9e95d",
-        "signature": "8e6ca2df90d5deeb35010f20ec9b18e41d402b1323e12de6eeacd74071dfbf36e94735b2b17f6b948bf7c1d1d81c032bdbe958fd903de509b3561c0de047990c"
+        "bytes": 424072,
+        "sha256": "04b0742f3e8cd4c9519720a1477abb54703615245874b3a741436c36bad16683",
+        "signature": "298c616f75ce98f4ec1679bbc72a3f6db8f07b5f4b0fa0011b78beb789b254e3db642d1c816a1432b090a973d6a0df08b758bbba94cef346a28ee8659309b10b"
       }
     }
   },
   "metadata": {
-    "author": "NodePulse",
+    "author": "FeatherProbe",
     "description": "查看每一跳的 IP 和往返延迟。仅向所选的公共 DNS 服务（Cloudflare、Google 或阿里云）的 HTTPS 端口（TCP 443）发起握手。目标可见出口 IP，插件不发送应用数据。路由 IP（可能含内网地址）和延迟仅回传面板。建议使用 Linux 5.11 及以上。",
     "icon": "network",
     "min_agent_version": "0.5.0"

@@ -30,7 +30,7 @@ test("TCP route requires a dedicated permission, approved profile and compatible
   assert(info("0.12.0").needsUpgrade && !info("0.12.0").ready);
   assert.match(ui.pluginPermissionText(plugin),/Agent 代测 TCP 回程/);
   for (const edit of [
-    p=>p.id="nodepulse-alt",p=>p.version="0.1.1",p=>p.permissions=["network.icmp"],
+    p=>p.id="featherprobe-alt",p=>p.version="0.1.1",p=>p.permissions=["network.icmp"],
     p=>p.permissions=["network.tcp_connect"],p=>p.permissions.push("network.icmp"),
     p=>p.parameters.ip.choices.push("both"),p=>p.parameters.region.choices.push("dynamic"),
     p=>p.parameters.rounds.maximum++,p=>p.parameters.max_hops.maximum++,

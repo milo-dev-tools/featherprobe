@@ -218,9 +218,9 @@ fn build_report(
 }
 
 const HELP: &str = "用法
-  nodepulse-ipquality --json     输出 JSON 报告（无参数，不接受 IP 输入）
-  nodepulse-ipquality --version  输出版本
-  nodepulse-ipquality --help     输出本帮助
+  featherprobe-ipquality --json     输出 JSON 报告（无参数，不接受 IP 输入）
+  featherprobe-ipquality --version  输出版本
+  featherprobe-ipquality --help     输出本帮助
 
 按 IPv4 和 IPv6 分别查询 ScoreIP、IP99、FFraud、ipto。免费 IPinfo 只查本机归属，
 无需令牌，仅保留国家代码、ASN 和机构。出口地址依次使用 ScoreIP、IPinfo、ipify。

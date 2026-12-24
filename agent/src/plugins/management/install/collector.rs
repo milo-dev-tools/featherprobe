@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 pub(in crate::plugins) const NAME: &CStr = c".featherprobe-ssh-summary-v1";
 const RELEASE: GitHubRelease = GitHubRelease {
-    id: "nodepulse-agent",
-    tag: "0.10.0",
+    id: "featherprobe-agent",
+    tag: "0.14.0",
 };
 
 pub(in crate::plugins) fn pin() -> Result<(u64, &'static str)> {
@@ -147,7 +147,7 @@ fn remove(expected: &File) -> Result<()> {
 #[test]
 fn fixed_helper_release() {
     let base =
-        "https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v0.10.0";
+        "https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.14.0";
     assert_eq!(
         RELEASE.url(Asset::SshCollector),
         format!("{base}/featherprobe-ssh-summary-{ARCH}")

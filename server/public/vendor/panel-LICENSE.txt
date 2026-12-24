@@ -1,5 +1,5 @@
-NodePulse 面板 · 图标与字体
-Media 图标来自当前 NodePulse 项目。服务图标用于标识检测目标，商标归各品牌所有。
+FeatherProbe 面板 · 图标与字体
+Media 图标来自当前 FeatherProbe 项目。服务图标用于标识检测目标，商标归各品牌所有。
 
 Lucide (https://lucide.dev)
 ISC License

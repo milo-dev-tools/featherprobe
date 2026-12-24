@@ -90,7 +90,7 @@ export class Audit {
 
   context(request, session) {
     let source = {};
-    try { source = JSON.parse(decodeURIComponent(request?.headers?.get("x-np-audit") || "{}")); }
+    try { source = JSON.parse(decodeURIComponent(request?.headers?.get("x-fp-audit") || "{}")); }
     catch { /* older requests have no source metadata */ }
     return { ip: ipAddress(source.ip), country: clean(source.country, 8), region: clean(source.region),
       device: clean(source.device), actor: session ? "admin" : "anonymous",

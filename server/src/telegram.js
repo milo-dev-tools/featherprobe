@@ -137,7 +137,7 @@ function approvalTarget({ purpose, server, server_name, audit_id, action_target,
     if (purpose === "plugin") {
       const release = summaryRelease(plugin);
       if (release) {
-        const name = release.id === "nodepulse-security" ? "安全巡检" : "系统性能诊断";
+        const name = release.id === "featherprobe-security" ? "安全巡检" : "系统性能诊断";
         const scope = action_target === sshSummary.action ? "仅本次只读" : "共享 SSH 统计采集器";
         lines.push(`插件  ${name} v${release.version} · ${scope}`);
       }

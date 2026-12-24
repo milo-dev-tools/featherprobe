@@ -34,7 +34,7 @@ test("runner scopes alerts, rules, scheduled snapshots and notification reports 
   page.on("pageerror",e=>errors.push(e.message));
   await page.route(origin+"/api/servers/*/plugins/*/automation",async route=>{
     const req = route.request(), url = req.url(), id = url.split("/").at(-2);
-    const p = plugins.find(m=>m.id === id), costly = id === "nodepulse-benchmark";
+    const p = plugins.find(m=>m.id === id), costly = id === "featherprobe-benchmark";
     if (mode === "late") {
       started();
       await new Promise(resolve=>release=resolve);
@@ -128,7 +128,7 @@ test("runner scopes alerts, rules, scheduled snapshots and notification reports 
   assert.equal(first.events.length,5);
   assert.deepEqual(first.rule,{field:"elapsed_ms",op:"gte",value:210.5,match:{key:"service",value:"netflix"}});
   assert.deepEqual([first.cooldown_min,first.interval_min],[40,15]);
-  assert.equal(writes[0].url,origin+"/api/servers/jp/plugins/nodepulse-media/automation");
+  assert.equal(writes[0].url,origin+"/api/servers/jp/plugins/featherprobe-media/automation");
   assert.equal(writes[0].body.version,media.version);
   assert.equal(writes[0].body.descriptor_sha256,null);
   await page.uncheck('#pr-param-services input[value="netflix"]');
@@ -146,7 +146,7 @@ test("runner scopes alerts, rules, scheduled snapshots and notification reports 
   assert.deepEqual(updated.events,[]);
   assert.equal(updated.rule,null);
 
-  await runner("hk","nodepulse-load");
+  await runner("hk","featherprobe-load");
   rules.telegram = false;
   await open();
   await page.check("#pa-enabled");
@@ -164,7 +164,7 @@ test("runner scopes alerts, rules, scheduled snapshots and notification reports 
   assert.equal(load.params.processes,"summary");
   assert.equal(load.rule.match.value,"cpu_busy");
   assert.equal(await page.inputValue("#pr-param-processes"),"top");
-  await runner("de","nodepulse-benchmark");
+  await runner("de","featherprobe-benchmark");
   await open();
   assert.equal(await page.locator("#pa-schedule").count(),0);
   await page.check("#pa-enabled");
@@ -192,7 +192,7 @@ test("runner scopes alerts, rules, scheduled snapshots and notification reports 
   const pending = new Promise(resolve=>started=resolve);
   await page.click("#pr-automation");
   await pending;
-  await runner("de","nodepulse-benchmark");
+  await runner("de","featherprobe-benchmark");
   mode = "ok";
   release();
   await open();

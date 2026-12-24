@@ -59,7 +59,7 @@ npm ci
 
 ## Agent 有多大，Cloudflare 免费版够用吗？
 
-[Agent 0.13.0](server/src/release-lock.json) 是独立的 Rust 程序。Linux x86_64 下载约 **2.32 MiB**，ARM64 约 **1.97 MiB**。这是文件大小，运行时内存会随终端会话和检测任务变化。
+[Agent 0.14.0](server/src/release-lock.json) 是独立的 Rust 程序。Linux x86_64 下载约 **2.32 MiB**，ARM64 约 **1.97 MiB**。这是文件大小，运行时内存会随终端会话和检测任务变化。
 
 建议先用默认的 **5 秒上报间隔**。面板实时接收指标，每台服务器每 30 秒最多保留一个历史采样点，保存 7 天。切到 2 秒后指标消息量变为 2.5 倍，历史采样频率不变。
 
@@ -73,7 +73,7 @@ npm ci
 
 准备一个 Cloudflare 账号。按[本地体验](#不装-agent能先试用吗)中的代码块安装依赖，留在 `featherprobe/server` 目录。已完成这一步的用户可直接继续。
 
-以下步骤用于**首次部署**。确认账号中没有要保留的同名 Worker（默认 `nodepulse`）。分别运行两次 `openssl rand -hex 32` 生成两个不同的随机值，按提示将第一个填入 `SESSION_SECRET`，第二个填入 `SETUP_TOKEN`。
+以下步骤用于**首次部署**。确认账号中没有要保留的同名 Worker（默认 `featherprobe`）。分别运行两次 `openssl rand -hex 32` 生成两个不同的随机值，按提示将第一个填入 `SESSION_SECRET`，第二个填入 `SETUP_TOKEN`。
 
 ```bash
 npx wrangler login
@@ -90,7 +90,7 @@ npm run deploy
 2. 在面板点「添加服务器」，填写名称，按需选择[插件管理权限](#只做监控需要给面板哪些权限)，再点「创建并生成安装命令」。**命令包含只显示一次的节点令牌，请勿转发或截图。**
 3. 在目标 VPS 执行命令。安装命令先校验脚本，脚本再校验对应架构的 Agent 并启动服务。回到面板，确认节点显示「在线」且指标持续刷新。
 
-如果没有上线，在 VPS 执行 `sudo systemctl status nodepulse-agent.service`，再对照[安装排查与离线安装](docs/operations.md#安装与排查)检查网络、配置和版本。
+如果没有上线，在 VPS 执行 `sudo systemctl status featherprobe-agent.service`，再对照[安装排查与离线安装](docs/operations.md#安装与排查)检查网络、配置和版本。
 
 ## 如何升级或停用？
 
@@ -98,13 +98,13 @@ npm run deploy
 
 新版本发布后由管理员决定何时更新。先结束该节点的终端和检测任务，在「服务器详情 → 设置」复制升级命令到 VPS 执行。升级会重启 Agent。重连后核对版本、上报间隔和插件清单。[手动升级与权限调整](docs/operations.md#更新-agent)
 
-### 旧版兼容
+### 从测试版重新安装
 
-从 NodePulse 迁移时可以沿用原面板地址、节点 ID、令牌和 `nodepulse-agent.service`。若 Agent 0.8.0 下载失败，请从更新后的面板重新复制升级命令。[仓库迁移说明](docs/github-releases.md#仓库迁移)
+FeatherProbe Agent 从 0.14.0 起使用独立的服务、配置目录和插件签名标识。请先更新面板，结束测试节点上的终端会话和检测任务，停止并禁用旧服务。再从新版面板复制首次安装命令，在 VPS 上执行，按需重新授权并安装插件。旧测试版不能使用 `--upgrade` 原地切换。
 
 ### 停止监控
 
-标准安装可在 VPS 上执行 `sudo systemctl disable --now nodepulse-agent.service`，停止服务并取消开机自启。配置和面板历史仍会保留。删除面板节点会使令牌失效并删除历史指标。需要彻底移除时请先看[卸载顺序](docs/operations.md#停用和移除节点)。
+标准安装可在 VPS 上执行 `sudo systemctl disable --now featherprobe-agent.service`，停止服务并取消开机自启。配置和面板历史仍会保留。删除面板节点会使令牌失效并删除历史指标。需要彻底移除时请先看[卸载顺序](docs/operations.md#停用和移除节点)。
 
 <a name="目录"></a>
 <a name="插件商店"></a>

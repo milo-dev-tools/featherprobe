@@ -12,9 +12,9 @@ import lock from "../src/release-lock.json" with {type:"json"};
 const installer = fileURLToPath(new URL("../../install.sh",import.meta.url));
 const script = readFileSync(installer);
 const base = "https://github.com/milo-dev-tools/featherprobe/releases/";
-const tag = "nodepulse-agent-v" + lock.agent.version;
+const tag = "featherprobe-agent-v" + lock.agent.version;
 const panel = "https://example.invalid:1234";
-const token = "np_Test-ABC_12";
+const token = "fp_Test-ABC_12";
 const id = "srv_abc123";
 
 test("panel and installer point to the same version, script digest and architectures",()=>{
@@ -26,9 +26,9 @@ test("panel and installer point to the same version, script digest and architect
   assert.deepEqual(script,readFileSync(new URL("../public/install.sh",import.meta.url)));
   assert.equal(createHash("sha256").update(script).digest("hex"),lock.agent.installer_sha256);
   assert.ok(script.includes("\nAGENT_VERSION="+lock.agent.version+"\n"));
-  assert.ok(script.includes(base+"download/nodepulse-agent-v$AGENT_VERSION/nodepulse-agent-$ASSET_ARCH"));
+  assert.ok(script.includes(base+"download/featherprobe-agent-v$AGENT_VERSION/featherprobe-agent-$ASSET_ARCH"));
   for (const arch of ["aarch64","x86_64"]) {
-    const file = lock.files["/agent/nodepulse-agent-"+arch];
+    const file = lock.files["/agent/featherprobe-agent-"+arch];
     assert.equal(file.tag,tag);
     assert.ok(script.includes("\nSHA256_"+arch.toUpperCase()+"="+file.sha256+"\n"));
   }
@@ -58,7 +58,7 @@ test("enrollment inputs are validated before shell command generation",()=>{
 
 // Use shell functions so the commands cannot contact GitHub or invoke sudo.
 function simulate(command,corrupt=false) {
-  const dir = mkdtempSync(join(tmpdir(),"nodepulse-release-"));
+  const dir = mkdtempSync(join(tmpdir(),"featherprobe-release-"));
   try {
     const mock = `
       curl() {

@@ -31,16 +31,16 @@ function fixture(t) {
 test("trusted request metadata, no raw UA, IP search oracle or credentials", async t => {
   const {audit,db} = fixture(t);
   const context = (ip,ua,region) => {
-    const request = new Request(panel,{headers:{"CF-Connecting-IP":ip,"User-Agent":ua,"x-np-audit":"forged"}});
+    const request = new Request(panel,{headers:{"CF-Connecting-IP":ip,"User-Agent":ua,"x-fp-audit":"forged"}});
     request.cf = { country:"US",region };
-    const forwarded = new Request(panel,{headers:{"x-np-audit":edgeAuditSource(request)}});
+    const forwarded = new Request(panel,{headers:{"x-fp-audit":edgeAuditSource(request)}});
     return audit.context(forwarded,{method:"password",trace:randomUUID()});
   };
   const first = context("192.0.2.135","Mozilla/5.0 Chrome/125.0 Linux secret-raw-agent","California");
   assert.equal(first.device,"Chrome / Linux");
   const id = audit.record(first,"login","login","success",{
     detail:{password:"sensitive",ticket:"sensitive",code:"sensitive",url:"sensitive",from:{nested:"sensitive"}},
-    ref:"np_sensitive_not_an_audit_reference",
+    ref:"fp_sensitive_not_an_audit_reference",
   });
   const second = context("2001:db8::cafe","Mozilla/5.0 (Macintosh) Safari/605","New York");
   const changed = audit.record(second,"login","login","success");
@@ -113,7 +113,7 @@ test("authenticated filters, stable cursors, deleted server names and allowliste
   let cookie = "";
   async function api(path,method="GET",body,status=200) {
     const res = await fetch(base + "/api/" + path,{
-      method,headers:{origin:base,cookie,"content-type":"application/json","x-np-audit":"forged-identity"},
+      method,headers:{origin:base,cookie,"content-type":"application/json","x-fp-audit":"forged-identity"},
       body:JSON.stringify(body),redirect:"error",signal:AbortSignal.timeout(10_000),
     });
     assert.equal(res.status,status,path);

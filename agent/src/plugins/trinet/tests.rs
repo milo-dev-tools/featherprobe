@@ -38,7 +38,7 @@ fn fixed_program_and_parameters_only() {
         assert_eq!(desc.arguments(&bad).unwrap_err(), "invalid_params");
     }
     for (path, value) in [
-        ("/manifest/id", json!("nodepulse-other")),
+        ("/manifest/id", json!("featherprobe-other")),
         ("/manifest/permissions", json!(["network.https"])),
         (
             "/manifest/permissions",

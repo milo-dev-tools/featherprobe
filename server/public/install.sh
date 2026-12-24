@@ -3,7 +3,7 @@
 #   FEATHERPROBE_SERVER=wss://panel.example.com FEATHERPROBE_ID=<id> FEATHERPROBE_TOKEN=<token> sh install.sh
 #   可选 FEATHERPROBE_INTERVAL（默认 5）、FEATHERPROBE_USER（默认 root）、
 #   FEATHERPROBE_BINARY（首次离线安装的本地发布包）、FEATHERPROBE_SHA256（附加校验）。
-#   兼容 NODEPULSE_*。保留原服务、路径和落盘配置键，便于原地升级。
+#   仅支持 FeatherProbe 配置。--upgrade 用于已安装的 featherprobe-agent.service。
 # 通过 GitHub Releases 下载固定版本。在线、离线均使用本脚本内置的架构摘要。
 # 升级时沿用已有系统服务和配置。
 #   sh install.sh --upgrade
@@ -19,28 +19,28 @@ die() { echo "错误：$*" >&2; exit 1; }
 info() { echo "==> $*"; }
 
 # 由发布工具同步，不读取同站的可变校验文件。
-AGENT_VERSION=0.13.0
-SHA256_X86_64=678c089b3a968748d7dbace68d3563e131f57ba7ba7cb107e0b08bbf67a4f687
-SHA256_AARCH64=736b4f615f1bf6e06f7894f33d2de7b7989b2fa9140e271a3c0e3ec19474ef8f
+AGENT_VERSION=0.14.0
+SHA256_X86_64=9bc843ec5a7f5eb5303904697ac14a5de769a39f893d55dc792ec526561ee6d0
+SHA256_AARCH64=edb937822f8a98dda1c086c904a92185f9a50ec1ec70ec837110a582a02811f9
 
 BIN_DIR=/usr/local/bin
-BIN_PATH="$BIN_DIR/nodepulse-agent"
-CONF_DIR=/etc/nodepulse
+BIN_PATH="$BIN_DIR/featherprobe-agent"
+CONF_DIR=/etc/featherprobe
 CONF_FILE="$CONF_DIR/agent.env"
 SERVICE_DIR=/etc/systemd/system
-SERVICE_FILE="$SERVICE_DIR/nodepulse-agent.service"
-SERVICE=nodepulse-agent
+SERVICE_FILE="$SERVICE_DIR/featherprobe-agent.service"
+SERVICE=featherprobe-agent
 UPGRADE=0
 NEW_ARGS=0
 PERMISSION=
-SERVER="${FEATHERPROBE_SERVER:-${NODEPULSE_SERVER:-}}"
-SERVER_ID="${FEATHERPROBE_ID:-${FEATHERPROBE_SERVER_ID:-${NODEPULSE_ID:-${NODEPULSE_SERVER_ID:-}}}}"
-TOKEN="${FEATHERPROBE_TOKEN:-${NODEPULSE_TOKEN:-}}"
-unset FEATHERPROBE_TOKEN NODEPULSE_TOKEN
-INTERVAL="${FEATHERPROBE_INTERVAL:-${NODEPULSE_INTERVAL:-5}}"
-RUN_USER="${FEATHERPROBE_USER:-${NODEPULSE_USER:-root}}"
-LOCAL_BINARY="${FEATHERPROBE_BINARY:-${NODEPULSE_BINARY:-}}"
-EXTRA_SHA256="${FEATHERPROBE_SHA256:-${NODEPULSE_SHA256:-}}"
+SERVER="${FEATHERPROBE_SERVER:-}"
+SERVER_ID="${FEATHERPROBE_ID:-${FEATHERPROBE_SERVER_ID:-}}"
+TOKEN="${FEATHERPROBE_TOKEN:-}"
+unset FEATHERPROBE_TOKEN
+INTERVAL="${FEATHERPROBE_INTERVAL:-5}"
+RUN_USER="${FEATHERPROBE_USER:-root}"
+LOCAL_BINARY="${FEATHERPROBE_BINARY:-}"
+EXTRA_SHA256="${FEATHERPROBE_SHA256:-}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -95,7 +95,7 @@ done
 # 只读原安装器写入的单行值。绝不 source 或 eval 服务的 EnvironmentFile。
 read_setting() {
   awk -v key="$1" '
-    $0 ~ ("^[[:space:]]*(FEATHERPROBE|NODEPULSE)_" key "[[:space:]]*=") {
+    $0 ~ ("^[[:space:]]*FEATHERPROBE_" key "[[:space:]]*=") {
       sub(/^[^=]*=[[:space:]]*/, ""); sub(/[[:space:]]+$/, "")
       if (/^".*"$/ || /^\047.*\047$/) $0=substr($0,2,length($0)-2)
       value=$0
@@ -105,7 +105,7 @@ read_setting() {
   ' "$CONF_FILE"
 }
 
-[ -z "${FEATHERPROBE_DOWNLOAD_URL:-}${NODEPULSE_DOWNLOAD_URL:-}" ] || die "不支持自定义下载地址，请使用 GitHub 发布包"
+[ -z "${FEATHERPROBE_DOWNLOAD_URL:-}" ] || die "不支持自定义下载地址，请使用 GitHub 发布包"
 if [ "$UPGRADE" = 1 ]; then
   [ "$NEW_ARGS" = 0 ] || die "升级时不能覆盖服务器、令牌或上报间隔"
   [ -z "$LOCAL_BINARY" ] || die "升级只允许通过 GitHub Releases 下载"
@@ -150,8 +150,8 @@ check_service_user() {
 if [ "$ALLOW" = 1 ]; then
   if [ "$UPGRADE" = 1 ]; then check_service_user; fi
   trusted_dir /usr/local/libexec
-  trusted_dir /usr/local/libexec/nodepulse
-  chmod 0755 /usr/local/libexec/nodepulse
+  trusted_dir /usr/local/libexec/featherprobe
+  chmod 0755 /usr/local/libexec/featherprobe
 fi
 
 case "$(uname -m)" in
@@ -191,7 +191,7 @@ get_asset() {
 }
 
 download() (
-  unset TOKEN SERVER SERVER_ID HOST NODEPULSE_SERVER NODEPULSE_ID NODEPULSE_SERVER_ID
+  unset TOKEN SERVER SERVER_ID HOST
   unset FEATHERPROBE_SERVER FEATHERPROBE_ID FEATHERPROBE_SERVER_ID
   # 限制临时响应体积。不同 shell 的文件块大小为 512 或 1024 字节。
   ulimit -f 16384 || exit 1
@@ -259,12 +259,12 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-BIN_STAGE="$(mktemp -d "$BIN_DIR/.nodepulse.XXXXXXXX")"
+BIN_STAGE="$(mktemp -d "$BIN_DIR/.featherprobe.XXXXXXXX")"
 TMP_BIN="$BIN_STAGE/new"
 if [ "$UPGRADE" = 0 ] && [ -n "$LOCAL_BINARY" ]; then
   cp "$LOCAL_BINARY" "$TMP_BIN"
 else
-  URL="https://github.com/milo-dev-tools/featherprobe/releases/download/nodepulse-agent-v$AGENT_VERSION/nodepulse-agent-$ASSET_ARCH"
+  URL="https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v$AGENT_VERSION/featherprobe-agent-$ASSET_ARCH"
   info "正在从 GitHub Releases 下载 Agent v$AGENT_VERSION（$ASSET_ARCH）"
   download "$URL" "$TMP_BIN" || die "下载 Agent 失败"
 fi
@@ -274,30 +274,30 @@ chmod 0755 "$TMP_BIN"
 "$TMP_BIN" --help >/dev/null 2>&1 || die "二进制无法运行，请检查架构和文件完整性"
 
 if [ "$UPGRADE" = 0 ] || [ -n "$PERMISSION" ]; then
-  CONF_STAGE="$(mktemp -d "$CONF_DIR/.nodepulse.XXXXXXXX")"
+  CONF_STAGE="$(mktemp -d "$CONF_DIR/.featherprobe.XXXXXXXX")"
   if [ "$UPGRADE" = 1 ]; then
     awk -v value="$ALLOW" '
-      /^[[:space:]]*(FEATHERPROBE|NODEPULSE)_PLUGIN_INSTALL[[:space:]]*=/ {
+      /^[[:space:]]*FEATHERPROBE_PLUGIN_INSTALL[[:space:]]*=/ {
         if (!done++) { sub(/=.*/, "=" value); print }
         next
       }
       { print }
-      END { if (!done) print "NODEPULSE_PLUGIN_INSTALL=" value }
+      END { if (!done) print "FEATHERPROBE_PLUGIN_INSTALL=" value }
     ' "$CONF_FILE" > "$CONF_STAGE/new"
   else
     cat > "$CONF_STAGE/new" <<EOF
-NODEPULSE_SERVER=$SERVER
-NODEPULSE_ID=$SERVER_ID
-NODEPULSE_TOKEN=$TOKEN
-NODEPULSE_INTERVAL=$INTERVAL
-NODEPULSE_PLUGIN_INSTALL=$ALLOW
+FEATHERPROBE_SERVER=$SERVER
+FEATHERPROBE_ID=$SERVER_ID
+FEATHERPROBE_TOKEN=$TOKEN
+FEATHERPROBE_INTERVAL=$INTERVAL
+FEATHERPROBE_PLUGIN_INSTALL=$ALLOW
 EOF
   fi
   chmod 0600 "$CONF_STAGE/new"
 fi
 
 if [ "$UPGRADE" = 0 ]; then
-  UNIT_STAGE="$(mktemp -d "$SERVICE_DIR/.nodepulse.XXXXXXXX")"
+  UNIT_STAGE="$(mktemp -d "$SERVICE_DIR/.featherprobe.XXXXXXXX")"
   cat > "$UNIT_STAGE/new" <<EOF
 [Unit]
 Description=FeatherProbe Agent
@@ -336,9 +336,4 @@ systemctl restart "$SERVICE"
 sleep 2
 systemctl is-active --quiet "$SERVICE" || die "Agent 未能启动，请在本机查看服务日志"
 ROLLBACK=0
-# 原子替换仍针对 nodepulse-agent。别名只在服务启动后创建，不覆盖已有文件。
-alias_path="$BIN_DIR/featherprobe-agent"
-if [ ! -e "$alias_path" ] && [ ! -L "$alias_path" ]; then
-  ln -s nodepulse-agent "$alias_path" || info "未能创建命令别名，仍可使用 nodepulse-agent"
-fi
 info "FeatherProbe Agent 已启动，插件安装授权为 $ALLOW。请回到面板检查连接。"

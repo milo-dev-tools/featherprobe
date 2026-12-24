@@ -70,10 +70,10 @@ test("exact task identity is checked on cache, dispatch, and every poll",async()
     server_id:"jp",run_id:token,report:{plugin,version,schema_version,results:[]}};
   assert.equal(validate(record,"jp",row),record);
   assert.equal(validate(record,"jp",row,token),record);
-  for (const change of [{server_id:"sg"},{plugin:"nodepulse-media"},{schema_version:9},{descriptor_sha256:"b".repeat(64)},
+  for (const change of [{server_id:"sg"},{plugin:"featherprobe-media"},{schema_version:9},{descriptor_sha256:"b".repeat(64)},
     {run_id:randomUUID()},{run_id:"../"},{run_id:[token]},{version:"2.0.0"},{params:{}},{params:{...row.params,ip:"4"}},
     {params:{...row.params,checks:["local","nat"]}},{params:{...row.params,raw:true}},
-    {report:{...record.report,plugin:"nodepulse-load"}},{report:{...record.report,results:{}}}])
+    {report:{...record.report,plugin:"featherprobe-load"}},{report:{...record.report,results:{}}}])
     assert.throws(()=>validate({...record,...change},"jp",row,token),/invalid_report/);
   const ip=await entry("ipquality/next");
   assert.throws(()=>validate({...record,plugin:ip.plugin.id,version:ip.plugin.version,

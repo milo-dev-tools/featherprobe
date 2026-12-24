@@ -1,5 +1,5 @@
 [package]
-name = "nodepulse-load"
+name = "featherprobe-load"
 version = "0.1.0"
 edition = "2021"
 publish = false

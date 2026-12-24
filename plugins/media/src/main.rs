@@ -26,7 +26,7 @@ const SERVICES: &[Service] = &[
 ];
 
 const HELP: &str =
-    "nodepulse-media [--ip 4|6|both] [--services ID,ID] [--timeout 1..15] [--jobs 1..3] [--json|--pretty]
+    "featherprobe-media [--ip 4|6|both] [--services ID,ID] [--timeout 1..15] [--jobs 1..3] [--json|--pretty]
   --list       Print supported service IDs and exit
   --ip         IPv4, IPv6, or both (default)
   --services   Comma-separated IDs, default all
@@ -148,7 +148,7 @@ fn run(opt: &Options, check: impl Fn(Service, u8, Duration) -> probe::ResultRow 
     rows.sort_unstable_by_key(|item| item.0);
     Report {
         schema_version: 1,
-        plugin: "nodepulse-media",
+        plugin: "featherprobe-media",
         version: env!("CARGO_PKG_VERSION"),
         checked_at_ms,
         duration_ms: start.elapsed().as_millis(),
@@ -165,7 +165,7 @@ fn main() {
                 return;
             }
             "--version" => {
-                println!("nodepulse-media {}", env!("CARGO_PKG_VERSION"));
+                println!("featherprobe-media {}", env!("CARGO_PKG_VERSION"));
                 return;
             }
             "--list" => {

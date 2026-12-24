@@ -19,7 +19,7 @@ test("only the reviewed manual diagnostics release can request STUN",async()=>{
   assert.equal(permissionProfile(manifest).tier,"normal");
   assert(!permissionProfile(manifest).high_cost);
   for (const edit of [
-    d=>d.manifest.id="nodepulse-other",d=>d.manifest.version="0.2.0",d=>d.manifest.category="system",
+    d=>d.manifest.id="featherprobe-other",d=>d.manifest.version="0.2.0",d=>d.manifest.category="system",
     d=>d.metadata.min_agent_version="0.12.0",d=>d.metadata.author="@other",
     d=>d.manifest.permissions.pop(),d=>d.manifest.permissions.push("network.tcp_route"),
     d=>d.manifest.parameters.checks.default=["local","nat"],d=>d.manifest.parameters.ip.choices.push("auto"),

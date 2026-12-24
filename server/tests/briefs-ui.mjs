@@ -34,7 +34,7 @@ test("inspection and handoff previews stay read-only, scoped and private by defa
   await page.goto("http://127.0.0.1:" + port);
   const preview = page.locator("#brief-text");
   const copy = page.locator("#brief-copy");
-  const check = name => page.locator('[data-brief-plugin="nodepulse-'+name+'"]');
+  const check = name => page.locator('[data-brief-plugin="featherprobe-'+name+'"]');
   async function inspect(id) {
     await page.evaluate(id => openDetail(id,"plugins"),id);
     await page.click("#brief-preview");
@@ -68,12 +68,12 @@ test("inspection and handoff previews stay read-only, scoped and private by defa
   await check("media").waitFor();
 
   // A failed run must not silently fall back to the preceding good report.
-  const reroute = "**/hk/plugin-runs?plugin=nodepulse-*";
+  const reroute = "**/hk/plugin-runs?plugin=featherprobe-*";
   await page.route(reroute,async route => {
     if (route.request().url().endsWith("-media")) return route.fulfill({status:500,json:{}});
     const response = await route.fetch();
     const {latest} = await response.json();
-    const data = latest.plugin === "nodepulse-ipquality"
+    const data = latest.plugin === "featherprobe-ipquality"
       ? {latest:{...latest,status:"failed",report:null},previous:latest}
       : {latest:{...latest,server_id:"other-node"}};
     await route.fulfill({json:data});
@@ -96,8 +96,8 @@ test("inspection and handoff previews stay read-only, scoped and private by defa
   assert.match(await page.innerText("#plugins-panel"),/IP 质量/);
 
   let mismatch = false;
-  await page.route("**/de/plugin-runs?plugin=nodepulse-benchmark",async route => {
-    const digest = await page.evaluate(() => pluginDirectory.get("nodepulse-benchmark").descriptor_sha256);
+  await page.route("**/de/plugin-runs?plugin=featherprobe-benchmark",async route => {
+    const digest = await page.evaluate(() => pluginDirectory.get("featherprobe-benchmark").descriptor_sha256);
     await route.fulfill({json:{latest:{...sample,server_id:"de",report:sample,finished_at:sample.checked_at_ms+5900,
       descriptor_sha256:mismatch ? "0".repeat(64) : digest,status:"succeeded",fresh:false}}});
   });

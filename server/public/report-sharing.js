@@ -27,7 +27,7 @@ const reportSharing = (() => {
     const fields = plugin.report?.fields || {};
     const labels = keys => keys.map(key => fields[key].label).join("、");
     const text = policy.text_fields;
-    const textNotice = plugin.id === "nodepulse-ipquality"
+    const textNotice = plugin.id === "featherprobe-ipquality"
       ? "公网 IP 默认隐藏。勾选后，持有链接的人可以看到该地址。"
       : "默认隐藏。勾选前请确认内容可以对外展示。";
     const scope = policy.system_only
@@ -88,7 +88,7 @@ const reportSharing = (() => {
     current = close;
     const shareable = run?.status === "succeeded" && run.server_id === id && run.plugin === plugin.id &&
       run.report?.version === plugin.version && run.report.schema_version === plugin.schema_version &&
-      run.descriptor_sha256 === plugin.descriptor_sha256 && (!!plugin.report || plugin.id === "nodepulse-media");
+      run.descriptor_sha256 === plugin.descriptor_sha256 && (!!plugin.report || plugin.id === "featherprobe-media");
     const heading = plugin ? pluginName(plugin) : "全部插件";
     const duplicate = [...state.servers.values()].some(n => n.name === node.name && n.id !== id);
     const context = shareable ? fmtDateTime(run.finished_at) + " 完成 · 原报告 " + run.report.results.length + " 项"

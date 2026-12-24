@@ -8,13 +8,13 @@
 
 | 现象 | 先检查什么 |
 | --- | --- |
-| 下载脚本或程序失败 | 确认 VPS 可以通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载请求不携带节点令牌。0.8.0 遇到额外跳转时请看[仓库迁移](github-releases.md#仓库迁移)。 |
+| 下载脚本或程序失败 | 确认 VPS 可以通过 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。下载请求不携带节点令牌。 |
 | SHA-256 不匹配 | 核对脚本和程序的版本、架构及[发布清单](../server/src/release-lock.json)，重新下载对应文件。校验失败时不要继续执行。 |
-| 服务启动失败 | 在 VPS 本机运行 `sudo systemctl status nodepulse-agent.service` 和 `sudo journalctl -u nodepulse-agent.service -n 50 --no-pager`，查看最近一次错误。 |
+| 服务启动失败 | 在 VPS 本机运行 `sudo systemctl status featherprobe-agent.service` 和 `sudo journalctl -u featherprobe-agent.service -n 50 --no-pager`，查看最近一次错误。 |
 | 服务运行中，面板显示离线 | 检查面板 HTTPS 地址、出站 WSS 连接和节点 ID。代理环境参阅 [HTTP CONNECT 配置](../agent/README.md#代理)。 |
 | 节点在线，无法安装插件 | 核对节点授权、Agent 版本和目标目录权限。参阅[插件清单和故障排查](plugin-store.md#清单和故障排查)。 |
 
-标准安装将连接配置写入 `/etc/nodepulse/agent.env`，文件权限为 `600`。服务端仅保存节点令牌的 SHA-256 摘要。不要公开原始配置、安装命令或未经检查的日志。若令牌泄露，删除对应节点以撤销令牌，重新添加并安装。删除节点也会删除其历史指标。
+标准安装将连接配置写入 `/etc/featherprobe/agent.env`，文件权限为 `600`。服务端仅保存节点令牌的 SHA-256 摘要。不要公开原始配置、安装命令或未经检查的日志。若令牌泄露，删除对应节点以撤销令牌，重新添加并安装。删除节点也会删除其历史指标。
 
 ### 首次离线安装
 
@@ -23,7 +23,7 @@ VPS 无法直接访问 GitHub 时，可在另一台电脑从[同一版本](githu
 以 root 身份运行下面的示例，将路径、地址、节点 ID 和令牌替换为本机值。示例使用 x86_64，默认不授予插件管理权限。
 
 ```bash
-FEATHERPROBE_BINARY=/root/nodepulse-agent-x86_64 \
+FEATHERPROBE_BINARY=/root/featherprobe-agent-x86_64 \
 FEATHERPROBE_SERVER=https://panel.example.com \
 FEATHERPROBE_ID='<节点 ID>' FEATHERPROBE_TOKEN='<节点令牌>' \
 bash /root/install.sh
@@ -58,19 +58,19 @@ npm run deploy -- --name '已部署的脚本名' --keep-vars
 
 1. 先结束该节点上的检测任务和终端会话。在「服务器详情 → 设置」复制升级命令，核对目标 VPS。
 2. 在原脚本安装的节点执行命令。命令校验安装脚本，脚本再校验程序并重启服务。只用 `--upgrade` 时保留原连接配置、上报间隔和插件授权，不能同时传 `--interval`。
-3. 节点重连后检查版本、上报间隔和插件清单。已手动部署的节点需自行下载同一版本的 `nodepulse-agent-x86_64` 或 `nodepulse-agent-aarch64`，核对摘要后替换程序并按原配置重启。
+3. 节点重连后检查版本、上报间隔和插件清单。已手动部署的节点需自行下载同一版本的 `featherprobe-agent-x86_64` 或 `featherprobe-agent-aarch64`，核对摘要后替换程序并按原配置重启。
 
 若需同时调整插件管理权限，可在安装脚本的 `--upgrade` 参数后追加 `--allow-plugin-install` 或 `--disable-plugin-install`。旧版 Media 可能保留独立标记 `.media-managed`。请按[授权范围和撤销](plugin-store.md#授权范围和撤销)检查已有插件。
 
-Agent 0.8.1 起支持 `FEATHERPROBE_*` 变量，现有 `NODEPULSE_*` 配置仍然有效。程序名、systemd 服务名、插件 ID 和版本标签保留 `nodepulse-` 前缀。
+FeatherProbe Agent 从 0.14.0 起使用独立的服务、配置目录和插件签名标识。请先更新面板，结束测试节点上的终端会话和检测任务，停止并禁用旧服务。再从新版面板复制首次安装命令，在 VPS 上执行，按需重新授权并安装插件。旧测试版不能使用 `--upgrade` 原地切换。
 
 ## 停用和移除节点
 
-**临时停用**时在 VPS 执行 `sudo systemctl disable --now nodepulse-agent.service`。需要恢复时执行 `sudo systemctl enable --now nodepulse-agent.service`。这两条命令适用于标准安装，保留本机配置和面板记录。
+**临时停用**时在 VPS 执行 `sudo systemctl disable --now featherprobe-agent.service`。需要恢复时执行 `sudo systemctl enable --now featherprobe-agent.service`。这两条命令适用于标准安装，保留本机配置和面板记录。
 
 **永久移除**时，建议按以下顺序操作。
 
 1. 先保存需要的报告和历史数据。趁节点在线，关闭终端，按需卸载已安装的[采集器](../collectors/ssh-summary/README.md)和[插件](plugin-store.md#安装更新和运行)。
-2. 在 VPS 停用服务，确认 `systemctl is-active nodepulse-agent.service` 返回 `inactive`。在面板删除节点，使令牌失效并清除该节点的历史指标。此操作不会删除 VPS 上的文件。
-3. 核对并移除标准安装创建的 `/etc/systemd/system/nodepulse-agent.service`、`/usr/local/bin/nodepulse-agent` 和 `/etc/nodepulse/agent.env`，然后运行 `sudo systemctl daemon-reload`。
-4. 若 `/usr/local/bin/featherprobe-agent` 是指向上述程序的符号链接，可一并移除。检查 `/usr/local/libexec/nodepulse/` 是否残留自行安装的组件，逐项确认归属再清理。
+2. 在 VPS 停用服务，确认 `systemctl is-active featherprobe-agent.service` 返回 `inactive`。在面板删除节点，使令牌失效并清除该节点的历史指标。此操作不会删除 VPS 上的文件。
+3. 核对并移除标准安装创建的 `/etc/systemd/system/featherprobe-agent.service`、`/usr/local/bin/featherprobe-agent` 和 `/etc/featherprobe/agent.env`，然后运行 `sudo systemctl daemon-reload`。
+4. 若 `/usr/local/bin/featherprobe-agent` 是指向上述程序的符号链接，可一并移除。检查 `/usr/local/libexec/featherprobe/` 是否残留自行安装的组件，逐项确认归属再清理。

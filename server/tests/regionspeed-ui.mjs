@@ -38,7 +38,7 @@ test("only the reviewed network-only release and Agent capability can run this p
   assert.equal(info([entry],{capabilities:base}).needsUpgrade,true);
   assert.equal(info([entry],{agent_version:"0.12.0"}).ready,false);
   assert.equal(info([{...entry,descriptor_sha256:"a".repeat(64)}]).ready,false);
-  for (const change of [{version:"0.1.1"},{id:"nodepulse-other"},{cache_ttl_sec:30},{category:"system"},
+  for (const change of [{version:"0.1.1"},{id:"featherprobe-other"},{cache_ttl_sec:30},{category:"system"},
     {permissions:["network.bulk","network.https"]},{permissions:["network.https"]},{cost:null},
     {cost:{network_bytes:500*1048576}},{limits:{...manifest.limits,min_interval_sec:60}},
     {parameters:{...manifest.parameters,targets:{...manifest.parameters.targets,default:["tokyo"]}}},

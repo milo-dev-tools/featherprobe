@@ -121,7 +121,7 @@ impl Artifact {
         }
         hex::<32>(sha256)?;
         let payload =
-            format!("nodepulse-release-v1\n{id}\n{version}\n1\n{platform}\n{bytes}\n{sha256}\n");
+            format!("featherprobe-release-v1\n{id}\n{version}\n1\n{platform}\n{bytes}\n{sha256}\n");
         verify_signature(key, payload.as_bytes(), signature)
     }
 }
@@ -553,9 +553,9 @@ mod tests {
         let media = GitHubRelease::new(ID, "0.1.0").unwrap();
         assert_eq!(
             media.url(Asset::Binary),
-            format!("{base}/nodepulse-media-v0.1.0/nodepulse-media-linux-{ARCH}")
+            format!("{base}/featherprobe-media-v0.1.0/featherprobe-media-linux-{ARCH}")
         );
-        let id = "nodepulse-example-2";
+        let id = "featherprobe-example-2";
         let v = GitHubRelease::new(id, "1.10.5").unwrap();
         let root = format!("{base}/{id}-v1.10.5");
         assert_eq!(v.url(Asset::Binary), format!("{root}/{id}-linux-{ARCH}"));
@@ -563,9 +563,9 @@ mod tests {
         assert_eq!(v.url(Asset::Signature), format!("{root}/plugin.json.sig"));
         for id in [
             "other",
-            "nodepulse-../media",
-            "nodepulse-example%2f",
-            "nodepulse-x?url",
+            "featherprobe-../media",
+            "featherprobe-example%2f",
+            "featherprobe-x?url",
         ] {
             assert!(GitHubRelease::new(id, "0.1.0").is_err());
         }
@@ -608,7 +608,7 @@ mod tests {
 
     #[test]
     fn no_other_hosts_credentials_downgrades_chains_or_partial_responses() {
-        let release = GitHubRelease::new("nodepulse-load", "0.1.0").unwrap();
+        let release = GitHubRelease::new("featherprobe-load", "0.1.0").unwrap();
         let cdn = "https://release-assets.githubusercontent.com/path";
         let denied = |budget, response, expected_calls| {
             let mut calls = 0;
@@ -834,7 +834,9 @@ mod tests {
             Err("unsupported_version")
         ));
         super::super::apply(&dir, "enable", &release.version, true).unwrap();
-        let before = previous(&dir, true, "0.2.1").unwrap();
+        let (minor, patch) = release.version.rsplit_once('.').unwrap();
+        let next = format!("{minor}.{}", patch.parse::<u32>().unwrap() + 1);
+        let before = previous(&dir, true, &next).unwrap();
         assert!(before.unwrap().enabled);
         super::super::apply(&dir, "uninstall", &release.version, true).unwrap();
         assert_eq!(fs::read_dir(&path).unwrap().count(), 0);

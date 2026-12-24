@@ -124,8 +124,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "nodepulse-media"
-version = "0.2.0"
+name = "featherprobe-media"
+version = "0.2.1"
 dependencies = [
  "base64",
  "rustls",

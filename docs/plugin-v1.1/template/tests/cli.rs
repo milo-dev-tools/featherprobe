@@ -1,7 +1,7 @@
 use std::process::{Command, Output};
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nodepulse-load"))
+    Command::new(env!("CARGO_BIN_EXE_featherprobe-load"))
         .env_clear()
         .args(args)
         .output()
@@ -16,14 +16,14 @@ fn success(args: &[&str]) -> String {
 
 #[test]
 fn offline_metadata() {
-    assert_eq!(success(&["--version"]), "nodepulse-load 0.1.0\n");
+    assert_eq!(success(&["--version"]), "featherprobe-load 0.1.0\n");
     assert!(success(&["--help"]).contains("--windows"));
 }
 
 #[test]
 fn one_line_in_requested_order() {
     let all = success(&["--json"]);
-    assert!(all.starts_with(r#"{"schema_version":1,"plugin":"nodepulse-load","version":"0.1.0","#));
+    assert!(all.starts_with(r#"{"schema_version":1,"plugin":"featherprobe-load","version":"0.1.0","#));
     assert!(all.ends_with("]}\n"));
     assert_eq!(all.lines().count(), 1);
     assert_eq!(all.matches("\"window_min\":").count(), 3);

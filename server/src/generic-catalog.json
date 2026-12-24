@@ -3,7 +3,7 @@
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,
-      "id": "nodepulse-backtrace",
+      "id": "featherprobe-backtrace",
       "name": "回程线路检测",
       "version": "0.2.0",
       "schema_version": 1,
@@ -68,19 +68,19 @@
       "cache_ttl_sec": 300,
       "artifacts": {
         "linux-aarch64": {
-          "bytes": 2560968,
-          "sha256": "026111d6974ac2f267ab652fad605f9f613f10d2f02a80a6578659af662f4d9f",
-          "signature": "ec112d329fd643f50dcf15810ed0f4af92300d0f2e6cb00497488a8f4e3b8165a79cbb2b683923a1ba82e15857be1734e38de61d44127486d6114c37360a9d00"
+          "bytes": 2560680,
+          "sha256": "5aaca7f8c274ec6a55cd12e2583fa9086dd99f834df0d9fdc658ef4c5072d3b7",
+          "signature": "8a7b965a062f40f46bb2d0ce4b6ee7ebd301821154d694042300875af2cbc82aba81f22ed2fba65e9ee99212b6fbb56fd5ba6803e8a853411ac822feebe86300"
         },
         "linux-x86_64": {
-          "bytes": 2616496,
-          "sha256": "0e18b889a19dbea47896ebc21dc95d9f69cb6370669f76ba1854e82fd615383e",
-          "signature": "acb110ac121dfc1312019129860636bb4f5c106b16e1472ab40042bba886fe568e1c04dc2cec9fa1fd20a93619b21d150085dc79eb8a5cec425d10cc58abff0c"
+          "bytes": 2616368,
+          "sha256": "7e19d2a7169469dfd794be5bccacc5042d9c905796aef6734b307a4796f9c6b7",
+          "signature": "c4abac6c1254ceb84096b5251dc685688956f74f82967282b849da49f47414753357db230fc879763f0ce63995725c9d93017543749035fedc196cf99f083602"
         }
       }
     },
     "metadata": {
-      "author": "NodePulse",
+      "author": "FeatherProbe",
       "description": "从本机检测到北京、上海、广州、成都三网和成都教育网的回程，按途经 AS 识别骨干线路。仅向所选固定目标发送 IPv4 ICMP，每跳一次，目标可见出口 IP。跳点 IP（可能含内网地址）和延迟只回传面板，离线匹配 AS。非特权 ping 受限时，已授权的 Agent 可代测。插件不获得原始套接字权限，无需修改系统设置。",
       "icon": "network",
       "min_agent_version": "0.7.0"
@@ -190,7 +190,7 @@
         ]
       }
     ],
-    "descriptor_sha256": "73d56c38fc7a19cc979c26a3a5bbe2304bc666723b490d0986e51bd4b5c9b08c"
+    "descriptor_sha256": "85547a14af3db2b0eba637feff8831fe0dbc3800117487fae5f4e4f1598bda61"
   },
   {
     "cost": {
@@ -201,7 +201,7 @@
     "manifest": {
       "cache_ttl_sec": 0,
       "category": "benchmark",
-      "id": "nodepulse-benchmark",
+      "id": "featherprobe-benchmark",
       "limits": {
         "memory_mib": 32,
         "min_interval_sec": 600,
@@ -289,13 +289,13 @@
       "artifacts": {
         "linux-aarch64": {
           "bytes": 1518488,
-          "sha256": "752a9c42956d6f7d9f1710827adeee0d1409aaa08fde5b960add18c678e559f4",
-          "signature": "da3619294e0b069c4ca09af46b96917f73df25107696bb5d8cae9521b141150a705d5976291ceae3ffaa5255bc6f01faf3556e7565dcb7773bd8fe341d2c1603"
+          "sha256": "ddb88ef5969aa020c061ae8df43bc65c8c348c3188d93bacfb1ef2e2a74f75c0",
+          "signature": "b2971c16f3254ecbec115a0e87e2d5812b35ba7d9b3392e99d99b850730f9e5ede2ae2e79a8752a0cbfd59b748d2e6a7bc25469cf29556213c0c611653cfd001"
         },
         "linux-x86_64": {
           "bytes": 1805184,
-          "sha256": "64929e0f2a66e8556566016ffacf26261a34f4b4a506c4c7092868ab1c0d646c",
-          "signature": "619c7b25ece97d94528b3aadce114590180f35a37ed4b853a1c76b650ca36686c7f85f7af2dd5b0e547378c7bc780d8b01c01ae8a3fcf5eca794f78f029c4c05"
+          "sha256": "ca19dcfac9b9ad101e2b202747f2d10d2f5ef356cf517c50995dfd7809e774a7",
+          "signature": "52be929f47950eabf45916357ba8f6ac4fc3d6de69ea9e3baccef7517d3aeb33fcec01edcde215f808a8c2e348bbf3850c7d251fab29459a96f11a2159e0bd09"
         }
       }
     },
@@ -409,13 +409,13 @@
         "type": "status"
       }
     ],
-    "descriptor_sha256": "90e04ef33037ddd2b552f57338cb27ca2dc7b4b78dbdec451d6a2baf2d447351"
+    "descriptor_sha256": "ccca2f75cf79a3c5cb83776be77bd094dad22dff9221742b99e54a205e1fdc5f"
   },
   {
     "manifest": {
       "cache_ttl_sec": 15,
       "category": "system",
-      "id": "nodepulse-docker",
+      "id": "featherprobe-docker",
       "limits": {
         "memory_mib": 16,
         "min_interval_sec": 60,
@@ -448,14 +448,14 @@
       "version": "0.1.0",
       "artifacts": {
         "linux-aarch64": {
-          "bytes": 416832,
-          "sha256": "680f99dd17e0ed6e74bf23f08ed32545e075abd52b74575e3adc16b050ca37b5",
-          "signature": "1a79cb3bed0dfb4213fb3f6b8cfa51d99de689e8aa02d909abd9834fd731775b00c7ba291b666013cc7367a04dfcb1d40d926e3dad1bd2402c57a71c410f8e06"
+          "bytes": 416848,
+          "sha256": "250913fd74ee45eaf343403cd29028edbc9b2ec34024fe372e95723baaa71a00",
+          "signature": "cb2e5e3a9686dd2a518113e22c422234a3c451903301de988afa9af6e9520ce17e9cdf7c5f8fa9c09f942e37051f1ac85e594d2b0e322796d5f2575266677609"
         },
         "linux-x86_64": {
-          "bytes": 469080,
-          "sha256": "089b171ff1fce4181fcd3521d9b0bd3a0a927076dbfd8e534858ad7b733136f3",
-          "signature": "353825f7cb8c6839a7fb106ee5fe9e6a15cbd9d219a1a9f414c6818ab861827a2bd9d9d06e3aff076336842f19f3f69f1d46e470337b8a9c469868ebc4d66d0c"
+          "bytes": 469096,
+          "sha256": "d331146a0c5aef0b5bd0a134a1f1dc0c5a96c508f92af580fa6af39f0df71326",
+          "signature": "266b3b07f6b38e9afed7af0f930618252cb7d48644ede30ceb4531e5072478bca121cb086e5b4e95e01b559bca51b023519b881a415e4c21c042df9f89b9450e"
         }
       }
     },
@@ -579,13 +579,13 @@
         "type": "status"
       }
     ],
-    "descriptor_sha256": "e8da3e7a850dcad7fd676b93bf73385e28474a876a0b7cc5bd248b6d87b50c97"
+    "descriptor_sha256": "548c31ec77ff5b768bbb4c94d3f1f5f9dfd553b07b244bafb8dcc527ad8fbf6d"
   },
   {
     "manifest": {
       "cache_ttl_sec": 300,
       "category": "network",
-      "id": "nodepulse-ipquality",
+      "id": "featherprobe-ipquality",
       "limits": {
         "memory_mib": 32,
         "min_interval_sec": 300,
@@ -604,13 +604,13 @@
       "artifacts": {
         "linux-aarch64": {
           "bytes": 1543320,
-          "sha256": "db97a666e4f66a7911ff7b1f1a94fe1e619dea33e8ca4d10f49b50da448a9a39",
-          "signature": "f7076edf568586ff10008dab7e7ac20c3d93d511009fda88c951a89f04432f43f053ba4b163d2df74fe48a89aaf3af6943cd65279f576c042e77ded0c0b6f309"
+          "sha256": "a03393ff8657d670e8ba102f220b95a6932777731e821593358018a7210e4be5",
+          "signature": "b14bbcfb93bd9c8b64bcafc7e0bdcd4268b98068489a601829ddfae809d6c25e05b733d660e46c716152770c09a2e77ffbd67bcd688909ccde601368f577680d"
         },
         "linux-x86_64": {
           "bytes": 1813408,
-          "sha256": "e4405ea61990ac89fe74cfcd91f082708f993ae69299a36b3ad9a37a3ec1b630",
-          "signature": "c427140036f3052b60b424c96a7afecc35bf20daa944a4693fcf3ddc81c5a0cbec9b663d7f8ab9f509cd8a8cf350d441acc24feb95af068e4bd6abab7afdcf05"
+          "sha256": "cac8429cda8d4003f4b18cf212e83f05cd0074a4e0bc35c6e4ffae3c93f736b7",
+          "signature": "d853dd116c263c518acfb055dd157b4b28bafe7dd006b7bad96dd787d4145aeeb30015b309f0d807b411f13b93ef20cbc845a7ee8a3ddb5816d0c58d2c931e06"
         }
       }
     },
@@ -795,13 +795,13 @@
         "type": "status"
       }
     ],
-    "descriptor_sha256": "eab0f34ef25122d9ac3946411cf1b3f197d841c74543c44b29529ac197a86570"
+    "descriptor_sha256": "504d82fa1918c598984cb30bdd61b7140a507f26b882bb62926fb3020eef7334"
   },
   {
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,
-      "id": "nodepulse-load",
+      "id": "featherprobe-load",
       "name": "系统性能诊断",
       "version": "0.2.1",
       "schema_version": 1,
@@ -836,18 +836,18 @@
       "artifacts": {
         "linux-aarch64": {
           "bytes": 399592,
-          "sha256": "9f995eec6f0355bf329c644f0bf1ea169c856eb269201fc96e05e8430d271335",
-          "signature": "40ef3856e24899327934be4fab9e25f2fe103cfe56bb1366ce299fc1013ce3b10071d78ce4778a1d67d20608c2e2a8908490f4d62fc8495a051e654746d80807"
+          "sha256": "33593b874d7aebfee36d10ab9ebfa2416f50ac8a208ecfde71344a431b2adcc2",
+          "signature": "166dccf80fd484520d9b8a137e4ea977d5261e0ae076d9312bfe49926e62181667233c6cb64d502e3ead3e3553e16374b1f2042e68a2b02e8be79cd2e7553a02"
         },
         "linux-x86_64": {
           "bytes": 447816,
-          "sha256": "e38ec6f9a7bd9c74898be4e7c31b9906f068dd59f6630be5aa8351d895102937",
-          "signature": "e6a7f0057c32d0980debdafdb4aea698509bd6b34f8438c27194c842eb6ed9bad9006d1cd0f1c8e7c0de03856145c5c4b0578a3eb7d3bf21d0a3ccd97dd0660e"
+          "sha256": "4823c167bc869544e3138c4c1b29237d86f79a38d2436634febb30c06ab3cd2a",
+          "signature": "45267c7f3df9edeb2d00a18dd2dc49cc18a89e8095ee175232024ec218fd3c2563a1cb740c7e4e1f81d54560c21e9fb5f02c4821bc2c7ca4900fc62eb85bb006"
         }
       }
     },
     "metadata": {
-      "author": "NodePulse",
+      "author": "FeatherProbe",
       "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，记录磁盘采样时长，区分空闲和不可读，并提示 PSI 指标缺失原因。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
       "icon": "activity",
       "min_agent_version": "0.5.0"
@@ -933,13 +933,13 @@
         ]
       }
     ],
-    "descriptor_sha256": "9f3523fd6454d31c60b0661363865c0da7e9817ff6b3de4047133ed57a9307db"
+    "descriptor_sha256": "c0bc8e8004180b13a88ce50aecb3769de83a75fda6a0235a7f6463a158f351de"
   },
   {
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,
-      "id": "nodepulse-mailcheck",
+      "id": "featherprobe-mailcheck",
       "name": "邮件可用性",
       "version": "0.1.0",
       "schema_version": 1,
@@ -981,13 +981,13 @@
       "artifacts": {
         "linux-aarch64": {
           "bytes": 1515088,
-          "sha256": "052c5413fe199ae0ebc8246110ec2b5ac3cd12cbae60e32ad47793c99d5710d1",
-          "signature": "c72b46ae7f2ac20043b66f10dfb77523e3c71c4438d2bf6d3979b4c903402a7074ce6e25c8502dca1b5e6db229d4657b0d2fd5d46bf0624f52f6663f8080230f"
+          "sha256": "1526e24f4447a74203025321093204d8ec3c7fc5510298fe7e1f0e9a97b32afd",
+          "signature": "c08f2a88a9dfd94184dd914cef1a4eac8c76d691b705f784b09017721bccdd51650eb11775b43454bf5b18a6268053094b875af1fdfcf0e4bf6dc90c26e5a506"
         },
         "linux-x86_64": {
-          "bytes": 1787088,
-          "sha256": "7b5c050c6b4ebf594706850d17f3a6794f690639e96c9533f5b87696ff822bbe",
-          "signature": "3242e082cdc4f47fd93a83b14a6aee381d4b6a898aef70fdd3a86e16d65219139f7faa7a85982f8f5b5e0156c8929543c00bb35a0acb1bce0e7e6ca153beae0d"
+          "bytes": 1787024,
+          "sha256": "74fce6dcf4b49b03d6571db68b4a066c158f309bdd2c5bd9ee7f9c776aeaf43e",
+          "signature": "5eb336cd2288bc1d1a0d30980647d6f28240bab401f7552ce5c6214e60f0ec4ef7bc5e8791b890743fd9e451ba74c0c8a3eee473863222cb4f848c15ce2e0b05"
         }
       }
     },
@@ -1158,13 +1158,13 @@
         ]
       }
     ],
-    "descriptor_sha256": "8a9019af7e8ee1e4d9e0a78d76e9cac1069c451a66bea81744e695bebe6e29d3"
+    "descriptor_sha256": "e5ba9133dff2db429d78347b7f897ebe2dfa86a485511e3c9b84f1a18eced725"
   },
   {
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,
-      "id": "nodepulse-netdiag",
+      "id": "featherprobe-netdiag",
       "name": "网络环境诊断",
       "version": "0.1.0",
       "schema_version": 1,
@@ -1207,13 +1207,13 @@
       "artifacts": {
         "linux-aarch64": {
           "bytes": 1531320,
-          "sha256": "66cbe17795b9d48355b65a4e6d01e2ef10ababa3eb38aab29fef2fe9fbce1ca2",
-          "signature": "b785a93274cbb03d2240380b4fc17812fc9410bfd5e2615fdc2800ce54b48600e8fcbed28e39210bb955b1b6343f308fe9e561e1f2b8ad7de76caa627582ad0c"
+          "sha256": "06f4a82145f5ed615ed6ae3d7e54cd57950c3b19cea64327a6608e876d777976",
+          "signature": "8ba19260df200b0b0ccd55232417d2f5eb75e99db8e96915868867201b5ac2c1576bf0e86861d357362fbb156f48363c407cadec74155f4121e518d67ec43206"
         },
         "linux-x86_64": {
           "bytes": 1803920,
-          "sha256": "1002164a3568fb379671599e5728d0221e3c6d0f135d3b5c84c3dacb8fd964cb",
-          "signature": "d99090f3453c495d4290d3eaa5358b75af4fc051dc5a4e2088e19a1374b20849fa208ec80dc6007b7d66d772dcfcfe13f091bf85fa9e33ee2da64bde94a59e06"
+          "sha256": "aef55e34f73d2250b3aa5df7838ffb5d40119f051fc603f614cd07fbdb07d897",
+          "signature": "512ef84575e2337b03f5f2a8f42cfde0a7bd15d7e17e6826654ee9dc3445928c45be2376f1d4401748b77f3900c5ba9503253423ec646db12d25786746c6d60b"
         }
       }
     },
@@ -1377,13 +1377,13 @@
         ]
       }
     ],
-    "descriptor_sha256": "fe9a56e798957b30f4d2016d43cded1e5056edc7192ac31795737d39a389f848"
+    "descriptor_sha256": "f5bd5103bfe7b71868e3a0eb1681d40aabde746fe13d72eeacfe9f5222e6df73"
   },
   {
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,
-      "id": "nodepulse-regionspeed",
+      "id": "featherprobe-regionspeed",
       "name": "分地区测速",
       "version": "0.1.0",
       "schema_version": 1,
@@ -1443,13 +1443,13 @@
       "artifacts": {
         "linux-aarch64": {
           "bytes": 1421096,
-          "sha256": "6fbf33326464fc585fa28fbfe1ab6c4499c13daf2c8b1d0f7241d269274f7fcd",
-          "signature": "16c0ba383cc6c97a213b058699046b0bcc93587f00825d42345590ff54955febd8b91e9539e56dc139eda6b6c6c649044a04d18638f69e21cd208ebd0f709f05"
+          "sha256": "4ddef14c906ad3a7d2b7ac7637846f8aef4dea7577287b500ed63d471b7f4e66",
+          "signature": "8d5153003927df99d069b77f4cb39ae5a988d2516ac24fdb1a1059c1d9ec49bcec78072d9f1f06533800fabec1ac5392008486cf5d85881017b6f7ecad16aa0c"
         },
         "linux-x86_64": {
           "bytes": 1695600,
-          "sha256": "892b0cadc89d2ca6ec3966280e80b3d44875f0d7acedf8c4229480421e049e39",
-          "signature": "93a18e949e4ce57475cd2598acf6c64cb29b4ba7e34b343d815c9504422a0aa27d092cae16000341abc529015409ca3e4a66da065431712227964d06e32b6000"
+          "sha256": "e92ded9ca5a2923be2a6e9c6f845a414a354f4200195e1b823caa5a77863c74d",
+          "signature": "0ef7174506e66673b5d90813bb08a7c8f931796044bc567d29e39208ba453dc9d2c2324f03997929767d8c57c70e897396226c6115f8cd442a97154fce035a0f"
         }
       }
     },
@@ -1582,13 +1582,13 @@
         ]
       }
     ],
-    "descriptor_sha256": "0ad1c5af14fad9e2d54d2998d5ba76494ea5c5138ac691f63bdd487c2fa19c60"
+    "descriptor_sha256": "88d3fbf29b779156aeb69baa7851a95fe7bec8e64c6306b8ff3fc13113b746db"
   },
   {
     "manifest": {
       "cache_ttl_sec": 60,
       "category": "system",
-      "id": "nodepulse-security",
+      "id": "featherprobe-security",
       "limits": {
         "memory_mib": 16,
         "min_interval_sec": 60,
@@ -1621,14 +1621,14 @@
       "version": "0.2.0",
       "artifacts": {
         "linux-aarch64": {
-          "bytes": 452800,
-          "sha256": "f9ae9b56346952916472c54c8ca1ddcda5869f805774e6f3d7dd53ad856ff98a",
-          "signature": "d85e5af0c84fde912d4843b25d3e157f8ad3da5b83e0e3d564cacecc50da4cef8012c90ae6ddf877b5cb629a6a7d026d9c5e4411580e857508ec0aea844a7b08"
+          "bytes": 452816,
+          "sha256": "567dc80a9828a0950e99420b36884dcc9d473bf5f1654c3e5d5d877eb2a95276",
+          "signature": "ccc7c8c7c1912d3305fb7f1cc81569720cec56f618c2c665f6d871dab3050bca7c021c566422be230401d44c5480ad1f80b0ff367c36acc72c4b31c805775e0e"
         },
         "linux-x86_64": {
-          "bytes": 512688,
-          "sha256": "9922d01a26c72ff4076829e80ed007b44bf8b089e03bf8dcae77a9aaf1299c9d",
-          "signature": "893eda02de9cb777f2c5a8c6ab98d2922406040fcdaf299b7d930e725120b2b30ddefd527bce047fb2f9e9b6f15713a722326995a39347ad2674b16dfcfa5c03"
+          "bytes": 509832,
+          "sha256": "4a767800608af49f1c7e92da81b6a96e33f4fa740664b656370ee5f43baab89f",
+          "signature": "2f32305092d009f01c232cf7a4a9d3e7013fab441a57c45baadb7ac10d8afff8beaa50bea6899bb5bb3d8187e0863a30c3393c16cd34fb9c41dba9a35b656c07"
         }
       }
     },
@@ -1729,13 +1729,13 @@
         "type": "status"
       }
     ],
-    "descriptor_sha256": "82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e"
+    "descriptor_sha256": "257dd3347eee01d56d3adf8e0ff16f8824e45d6f0432bf4a076cc6918c7b8d6a"
   },
   {
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,
-      "id": "nodepulse-tcproute",
+      "id": "featherprobe-tcproute",
       "name": "TCP 回程线路检测",
       "version": "0.1.0",
       "schema_version": 1,
@@ -1805,13 +1805,13 @@
       "artifacts": {
         "linux-aarch64": {
           "bytes": 3221344,
-          "sha256": "ae9ec44cf586bb912b4122ee2732745ff39c8eb3498878023cd44a338e4bc3f8",
-          "signature": "e8d0a86ce082d6920c1cb40a308b22ed2a81e47ae49f3630d2fff9f7c1fb7f5d0fa9c5c6e1649b1f2820427479eb32b7bed799db6504ca1173fefb841e59270d"
+          "sha256": "89b8137174b52e76d9806240641424771378cc0ad4402938ce777e596f6db44a",
+          "signature": "2a65046849a84df0636d925542ab6675be4df1c65122c91a6a949610f8c9c55ee7078ed5bb7c357d4d8140bdcddb7ef05fa39e627e71d97071a94e47974e940d"
         },
         "linux-x86_64": {
           "bytes": 3276904,
-          "sha256": "bb0e4da0d7c14f78c04ea348915a007ee7efda52dcfcf53e67a2f81bcf94bca3",
-          "signature": "ee3799c3d318a7f2d6ddff3db2f627d21db0b2fd49e3906fc1ec1613ed65d926aa9902c7427bc58b1645f0abb00bba2ca138a3e3db36c016b8678cd4423ee90a"
+          "sha256": "72b67020a46944412b1b9ee293d1b1b91378d1fea39ea468e96d63581be13e17",
+          "signature": "a7229804be4ad97d13eff0ff132a7a5c851cef158f371cf803fe85c41c187cc426eab6c1c8fe07b74209591605ba1845e36d1225863df9eb4718179ecf5cbb0f"
         }
       }
     },
@@ -1947,13 +1947,13 @@
         ]
       }
     ],
-    "descriptor_sha256": "c620d3f5597d7e29ee24340c81c9784d6aee891d4f562317ccc886674444ecf5"
+    "descriptor_sha256": "1d0902d363b38b1d3d4328e6a1b9a59cc7f1e120c57e8704f6b1aae8eb706092"
   },
   {
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,
-      "id": "nodepulse-trace",
+      "id": "featherprobe-trace",
       "name": "路由跟踪工具",
       "version": "0.1.0",
       "schema_version": 1,
@@ -2002,19 +2002,19 @@
       "cache_ttl_sec": 60,
       "artifacts": {
         "linux-aarch64": {
-          "bytes": 378856,
-          "sha256": "095209aba354bd96b3025002046a643cb81476c2f00797f54afbe82e9199df65",
-          "signature": "e5e470a6a586807c734b79ed69f00569679dca56fded1a7d2c12a4ce12f341bf2c96d5f713d168cff59dba8abd4acfcc2921bae2ca2cd56bed135d78be1ecb0b"
+          "bytes": 378728,
+          "sha256": "fb51fd127cbb8b32d044d30eaf145ccd0917c43d8ab2352a60e7a7c2882917dd",
+          "signature": "b3be8b5fc1666168eabfa3aef722a1f11afea185960455c21a016a8722a0e19360d738d2ae0cadd116d325dcc57ae53c98d1761f34bf8efa30cd7e57c457860c"
         },
         "linux-x86_64": {
-          "bytes": 424264,
-          "sha256": "061f1c177bacc4f8eb4e45af11e2aa1e861fb604e79e336a19b16bd751d9e95d",
-          "signature": "8e6ca2df90d5deeb35010f20ec9b18e41d402b1323e12de6eeacd74071dfbf36e94735b2b17f6b948bf7c1d1d81c032bdbe958fd903de509b3561c0de047990c"
+          "bytes": 424072,
+          "sha256": "04b0742f3e8cd4c9519720a1477abb54703615245874b3a741436c36bad16683",
+          "signature": "298c616f75ce98f4ec1679bbc72a3f6db8f07b5f4b0fa0011b78beb789b254e3db642d1c816a1432b090a973d6a0df08b758bbba94cef346a28ee8659309b10b"
         }
       }
     },
     "metadata": {
-      "author": "NodePulse",
+      "author": "FeatherProbe",
       "description": "查看每一跳的 IP 和往返延迟。仅向所选的公共 DNS 服务（Cloudflare、Google 或阿里云）的 HTTPS 端口（TCP 443）发起握手。目标可见出口 IP，插件不发送应用数据。路由 IP（可能含内网地址）和延迟仅回传面板。建议使用 Linux 5.11 及以上。",
       "icon": "network",
       "min_agent_version": "0.5.0"
@@ -2084,13 +2084,13 @@
         "y": "rtt_ms"
       }
     ],
-    "descriptor_sha256": "81d0022b2bf562f9131cd99e3ed45117b1faaef63378266862795ca697563b6c"
+    "descriptor_sha256": "6cb38a0cd518f83e7218ea454cbebd5b06f061158cd43c50ab43282a20aa901f"
   },
   {
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,
-      "id": "nodepulse-trinet",
+      "id": "featherprobe-trinet",
       "name": "全国三网质量",
       "version": "0.1.0",
       "schema_version": 1,
@@ -2179,13 +2179,13 @@
       "artifacts": {
         "linux-aarch64": {
           "bytes": 442752,
-          "sha256": "1477dcb7ecd77927d70b8750f1082194d3f32b341b04a0935f8a11293c1c3bdc",
-          "signature": "9a10597266007264b381345fa5826b3a803b358050668b4f82ad63f6b78e672c2072a5238f71cb2e60beb04ece83a9139195fa64a1f936f5156caa6479f54f00"
+          "sha256": "f3e74975b9aec88933c2052ec11b765a5b9dd823a3aca19f7cf3cac9dbf5a169",
+          "signature": "8630098027b5e99d3ab79dda62777ac9018e2cec6fd5cfea58ddf4a1f57a399919518796c2b2d8ce63f3b37ac2ff1b8fd91fb976c0e0f0896e4fc35860cbf50a"
         },
         "linux-x86_64": {
-          "bytes": 493136,
-          "sha256": "d0f203eb109744e7e14fac4b11f0c93e275e41827c41634f906c261be1a65990",
-          "signature": "0a589c456b25e223333260b8a87723b20092c3d9fbd64a76eaed6554a83e1ccdbc867918940787b5b6d9811ccd7f4776dd40654a41a6c08e4ad1a2055599cc0a"
+          "bytes": 493200,
+          "sha256": "19ecf9cf0cf56856a8cc10d0d10b3ee97a48f631ce74237a110213ff069cff43",
+          "signature": "1593107ebe5733fd952e6758063ee4973281eaf240ee18d4ec0a10d9dc9aa63a0210d047703a928bec5290add74bf77abb5b3c7e10881664a7069deff2fdbc04"
         }
       }
     },
@@ -2378,6 +2378,6 @@
         ]
       }
     ],
-    "descriptor_sha256": "98d24757a7694a245291a445a1efbfd812f5309e8cd2fc62edddad4b0396eed6"
+    "descriptor_sha256": "5a31277b10469ad52332de57cd27873ae14c3290a1cbcdf96d21e34a2904510c"
   }
 ]

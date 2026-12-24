@@ -1,6 +1,6 @@
 // The console curates listings. Only local trust roots and release signatures
 // determine manifests. Adapter selection and install policy stay in PluginStore.
-import { displayFields, ICON_LIMIT, LEGACY_REPO, MEDIA, pluginIconResponse, releasePage, sha256, verifiedRelease } from "./plugin-release.js";
+import { displayFields, ICON_LIMIT, MEDIA, pluginIconResponse, releasePage, sha256, verifiedRelease } from "./plugin-release.js";
 import { genericManifest, isDigest } from "./plugin-contract.js";
 import { readJson } from "./project-contract.js";
 
@@ -38,7 +38,7 @@ async function verifyEntry(entry) {
   const release = await verifiedRelease(entry);
   if (entry.id !== release.id || entry.version !== release.version ||
       entry.standard_version !== release.standard_version ||
-      (entry.release_url !== release.release_url && entry.release_url !== releasePage(release,LEGACY_REPO)) ||
+      entry.release_url !== release.release_url ||
       entry.descriptor_sha256 !== release.descriptor_sha256) throw Error("Plugin identity mismatch");
 
   const manifest = media ? release.manifest : genericEntry(release);
@@ -49,8 +49,8 @@ async function verifyEntry(entry) {
 }
 
 async function fetchCatalog(origin, previous) {
-  // Opt in to reviewed releases with the new diagnostic capabilities.
-  const headers = {accept:"application/json","x-featherprobe-catalog":"2"};
+  // Catalog 3 adds the signed Media 0.2.1 release to the diagnostics catalog.
+  const headers = {accept:"application/json","x-featherprobe-catalog":"3"};
   if (previous) headers["if-none-match"] = previous.etag;
   const res = await fetch(origin + "/api/plugins", {
     method:"GET",headers,redirect:"manual",signal:AbortSignal.timeout(4000),

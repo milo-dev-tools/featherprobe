@@ -55,6 +55,38 @@ test("the page, public evidence and unverified capabilities remain separate",()=
   assert.doesNotMatch(law,/地区受限/);
 });
 
+test("unknown page summaries distinguish body limits, challenges and unrecognized responses",()=>{
+  const partial = row("prime_video",6);
+  assert.equal(media.hasEvidence("0.2.0"),true);
+  assert.equal(media.hasEvidence("0.2.1"),true);
+  assert.equal(media.hasEvidence("0.2.2"),false);
+  assert.equal(media.interpret(netflix,"0.2.2").status,"unknown");
+  assert.equal(media.interpret(netflix,"0.2.0").access,"非自制片可见");
+  const summary = r=>media.summary(media.interpret(r,sample.version),String);
+  assert.match(summary(partial),/HTTP 200 · 响应已截断/);
+  assert.match(summary({...partial,truncated:false}),/HTTP 200 · 未识别页面/);
+  assert.match(summary(row("spotify",6)),/HTTP 403 · 需要安全验证/);
+  const denied = {...partial,http_status:403,reason:"access_denied",dns_evidence:"different"};
+  assert.match(summary(denied),/HTTP 403 · 访问被拒绝.*DNS 解析差异/);
+  assert.match(summary({...denied,reason:"authentication_required",http_status:401}),/HTTP 401 · 需要登录/);
+  const html = render([denied]);
+  assert.match(html,/访问被拒绝 · 响应超过插件读取上限/);
+  assert.doesNotMatch(html,/仅分析前缀|公开页可达|地区受限/);
+  assert.match(render([partial],old.version),/响应已截断，仅分析前缀/);
+  assert.doesNotMatch(summary({...partial,http_status:403}),/HTTP 403 · 未识别页面/);
+});
+
+test("a recognized Premium page alone cannot establish a visible offer",()=>{
+  const page = {...row("youtube_premium"),reason:"premium_page",access:"unknown"};
+  const result = media.interpret(page,sample.version);
+  assert.match(media.summary(result,String),/识别到 Premium 页/);
+  assert.equal(result.access,"");
+  assert.match(media.details(result,String),/访问范围未知/);
+  assert.doesNotMatch(render([page]),/订阅入口可见/);
+  assert.doesNotMatch(media.summary(media.interpret(page,old.version),String),/识别到 Premium 页/);
+  assert.doesNotMatch(media.summary(media.interpret({...page,truncated:true},sample.version),String),/识别到 Premium 页/);
+});
+
 test("DNS observations are independent of page and account rights",()=>{
   const html=render(sample.results);
   assert.match(html,/解析一致，与原生解析相符，不能确认直连/);
@@ -163,6 +195,8 @@ test("panel, history and public snapshot agree on evidence and filtering across 
   assert.equal(await panel.locator("details").count(),10);
   assert.equal(await panel.locator(".pr-result").count(),20);
   const summary=await panel.locator(".pr-result").allTextContents();
+  assert.ok(summary.some(text=>text.includes("HTTP 200 · 响应已截断")));
+  assert.ok(summary.some(text=>text.includes("HTTP 403 · 需要安全验证")));
   const notice=page.locator("#pr-fields > .pr-note").filter({hasText:"Google 公共 DNS"});
   assert.match(await notice.innerText(),/查询所选服务的域名.+不验证实际播放、订阅或 AI 对话权限/);
   assert.ok(await notice.isVisible());
@@ -223,14 +257,17 @@ test("panel, history and public snapshot agree on evidence and filtering across 
     await fits(page);
     await fits(pub);
   }
-  await page.evaluate(runId=>openPluginRunner("jp","nodepulse-media",false,runId),latest.run_id);
+  await page.evaluate(runId=>openPluginRunner("jp","featherprobe-media",false,runId),latest.run_id);
   await page.waitForSelector(".pr-report:has-text('通知关联报告') .pr-results");
   assert.deepEqual(await panel.locator(".pr-result").allTextContents(),summary);
   const previous={...latest,version:old.version,report:old,fresh:false,params:{...latest.params,services:["netflix"]}};
   const openNotice=async run=>{
     await page.route(base+"plugin-runs/"+latest.run_id+"?plugin="+release.id,route=>route.fulfill({json:run}),{times:1});
-    await page.evaluate(runId=>openPluginRunner("jp","nodepulse-media",false,runId),latest.run_id);
+    await page.evaluate(runId=>openPluginRunner("jp","featherprobe-media",false,runId),latest.run_id);
   };
+  await openNotice({...latest,version:"0.2.0",report:{...sample,version:"0.2.0"},fresh:false});
+  await page.waitForSelector(".pr-name p:has-text('v0.2.0')");
+  assert.deepEqual(await panel.locator(".pr-result").allTextContents(),summary);
   await openNotice(previous);
   await page.waitForSelector(".pr-name p:has-text('v0.1.0')");
   assert.equal(await panel.locator(".pr-result").count(),2);

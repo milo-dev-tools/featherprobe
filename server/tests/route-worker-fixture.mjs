@@ -22,7 +22,7 @@ async function until(check) {
 export async function localPluginWorker(t,draft) {
   const {id:plugin,version} = draft.manifest;
   const password = randomUUID();
-  const media = plugin==="nodepulse-media";
+  const media = plugin==="featherprobe-media";
   const issued = signedDraft(draft);
   let entry;
   if (media) {
@@ -114,7 +114,7 @@ export async function checkRouteWorker(t,draft,report,invalidParams) {
   await until(async()=> (await api(runs+"/"+run_id)).status==="succeeded");
   const cached=await api(runs,{plugin});
   assert.equal(cached.cached,true);
-  if (plugin==="nodepulse-tcproute") {
+  if (plugin==="featherprobe-tcproute") {
     assert.deepEqual(cached.route_changes.map(r=>[r.target,r.status]),[
       ["bj_ct","ambiguous"],["bj_cu","baseline"],["bj_cm","baseline"],
     ]);
@@ -134,7 +134,7 @@ export async function checkRouteWorker(t,draft,report,invalidParams) {
   await until(()=>peer.frames.length);
   peer.send({type:"plugin_result",run_id:other.run_id,report});
   await until(async()=> (await api(peer.runs+"/"+other.run_id)).code==="invalid_report");
-  if (plugin==="nodepulse-tcproute") {
+  if (plugin==="featherprobe-tcproute") {
     const disabled=await connect("0.13.2");
     const attempt=await api(disabled.runs,{plugin},202);
     await until(()=>disabled.frames.length);

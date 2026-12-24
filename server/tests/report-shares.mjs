@@ -152,7 +152,7 @@ test("the global quota counts active links on other nodes and frees capacity aft
   const {db,hub,create,list,add} = fixture(t);
   const insert = db.prepare(`INSERT INTO report_shares
     (id,server_id,plugin,run_id,finished_at,created_at,expires_at,include_text,snapshot)
-    VALUES(?,?,'nodepulse-load','run',0,0,?,0,'{}')`);
+    VALUES(?,?,'featherprobe-load','run',0,0,?,0,'{}')`);
   for (let i=0; i<200; i++) insert.run(String(i),"B"+Math.floor(i/10),Date.now()+hour);
   assert.deepEqual(await (await create()).json(),{error:"share_limit"});
   assert.deepEqual(await list(),[]);
@@ -196,7 +196,7 @@ test("revalidate descriptor, schema and report, reject expired history or manage
 test("an unreviewed plugin or changed schema always requires exact field approval", async t => {
   const {plugin,create} = fixture(t);
   const sample = structuredClone(plugin);
-  sample.id = "nodepulse-future";
+  sample.id = "featherprobe-future";
   assert.equal(sharePolicy(sample).needs_review,true);
   sample.id = plugin.id;
   sample.schema_version++;

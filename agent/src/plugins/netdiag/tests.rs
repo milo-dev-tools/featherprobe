@@ -40,7 +40,7 @@ fn stun_is_exclusive_to_the_audited_profile() {
         );
     }
     for (path, value) in [
-        ("/manifest/id", json!("nodepulse-other")),
+        ("/manifest/id", json!("featherprobe-other")),
         ("/manifest/version", json!("0.2.0")),
         ("/manifest/name", json!("other")),
         ("/manifest/category", json!("system")),
@@ -71,7 +71,7 @@ fn stun_is_exclusive_to_the_audited_profile() {
         assert!(Descriptor::new(changed).is_err(), "{path}");
     }
     let mut ordinary = draft();
-    ordinary["manifest"]["id"] = json!("nodepulse-other");
+    ordinary["manifest"]["id"] = json!("featherprobe-other");
     ordinary["manifest"]["permissions"] = json!(["network.stun"]);
     assert!(Descriptor::new(ordinary).is_err());
     let mut cost = draft();

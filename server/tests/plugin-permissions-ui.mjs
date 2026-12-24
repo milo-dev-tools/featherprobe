@@ -8,7 +8,7 @@ import {once} from "node:events";
 import vm from "node:vm";
 import {catalog} from "../src/plugins.js";
 
-const id = "nodepulse-load", action = "ssh_summary";
+const id = "featherprobe-load", action = "ssh_summary";
 const fixture = await catalog().json();
 const load = fixture.plugins.find(p => p.id === id);
 const profile = fixture.permission_profiles[id];
@@ -351,7 +351,7 @@ test("security and load share one node collector but Telegram and private operat
   skip:!chromium && "Requires Chrome and playwright-core",
 },async t=>{
   const {page,origin} = await preview(t);
-  const plugin = "nodepulse-security", path = origin+"/api/servers/hk/plugin-advanced";
+  const plugin = "featherprobe-security", path = origin+"/api/servers/hk/plugin-advanced";
   const security = fixture.plugins.find(p=>p.id === plugin);
   assert.equal(security.version,"0.2.0");
   assert.deepEqual(fixture.permission_profiles[plugin].optional,["ssh_summary"]);

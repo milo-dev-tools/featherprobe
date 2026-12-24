@@ -16,19 +16,19 @@ const MANUAL: &CStr = c"featherprobe-ssh-summary";
 // ID, version and signed descriptor digest together for every action.
 const RELEASES: [(&str, &str, &str); 3] = [
     (
-        "nodepulse-load",
+        "featherprobe-load",
         "0.2.0",
-        "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa",
+        "09a273568566b7fbf3959a41771a069e5758df19f765d5bc37ef8a1c85af93e4",
     ),
     (
-        "nodepulse-security",
+        "featherprobe-security",
         "0.2.0",
-        "82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e",
+        "257dd3347eee01d56d3adf8e0ff16f8824e45d6f0432bf4a076cc6918c7b8d6a",
     ),
     (
-        "nodepulse-load",
+        "featherprobe-load",
         "0.2.1",
-        "9f3523fd6454d31c60b0661363865c0da7e9817ff6b3de4047133ed57a9307db",
+        "c0bc8e8004180b13a88ce50aecb3769de83a75fda6a0235a7f6463a158f351de",
     ),
 ];
 const MAX: u64 = 1 << 20;
@@ -280,7 +280,7 @@ mod tests {
             "policy_denied"
         );
         for (key, mutation) in [
-            ("plugin", json!("nodepulse-load")),
+            ("plugin", json!("featherprobe-load")),
             ("version", json!("0.1.0")),
         ] {
             let mut msg = security.clone();
@@ -292,8 +292,8 @@ mod tests {
             );
         }
         for (key, mutation) in [
-            ("plugin", json!("nodepulse-media")),
-            ("plugin", json!("nodepulse-sample")),
+            ("plugin", json!("featherprobe-media")),
+            ("plugin", json!("featherprobe-sample")),
             ("version", json!("0.2.1")),
             ("descriptor_sha256", json!("a".repeat(64))),
             ("action", json!("other")),

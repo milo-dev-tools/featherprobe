@@ -1,7 +1,7 @@
 use std::process::{Command, Output, Stdio};
 
 fn invoke(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nodepulse-trace"))
+    Command::new(env!("CARGO_BIN_EXE_featherprobe-trace"))
         .env_clear()
         .stdin(Stdio::null())
         .args(args)
@@ -75,7 +75,7 @@ fn rejects_unapproved_targets_and_bad_parameters_without_echoing_them() {
         assert!(out.stdout.is_empty());
         assert_eq!(
             out.stderr,
-            b"Invalid arguments. Run nodepulse-trace --help\n"
+            b"Invalid arguments. Run featherprobe-trace --help\n"
         );
     }
 }

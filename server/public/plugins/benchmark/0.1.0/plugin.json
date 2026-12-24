@@ -6,7 +6,7 @@
   "manifest": {
     "cache_ttl_sec": 0,
     "category": "benchmark",
-    "id": "nodepulse-benchmark",
+    "id": "featherprobe-benchmark",
     "limits": {
       "memory_mib": 32,
       "min_interval_sec": 600,

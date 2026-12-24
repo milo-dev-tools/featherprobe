@@ -4,7 +4,7 @@
 // Closing the view invalidates its outstanding reads without cancelling a job.
 const nodePlugins = (() => {
   const panel = () => $("plugin-runner-panel");
-  const mediaID = "nodepulse-media";
+  const mediaID = "featherprobe-media";
   const benchmarkFields = {items:"测评项目",cpu_threads:"CPU 线程数",memory_mode:"内存模式",
     seconds:"CPU、内存单项时长（秒）",disk_mode:"磁盘模式",disk_mib:"临时文件大小（MiB）",
     network_mib:"上下行合计上限（MiB）",ip:"测速协议"};
@@ -97,7 +97,7 @@ const nodePlugins = (() => {
       v.mailcheck = mailcheckPlugin(plugin);
       v.netdiag = netdiagPlugin(plugin);
       v.tcpRoute = tcpRoutePlugin(plugin);
-      v.privateOnly = ["nodepulse-trinet","nodepulse-tcproute","nodepulse-regionspeed","nodepulse-netdiag","nodepulse-mailcheck"].includes(plugin.id);
+      v.privateOnly = ["featherprobe-trinet","featherprobe-tcproute","featherprobe-regionspeed","featherprobe-netdiag","featherprobe-mailcheck"].includes(plugin.id);
       v.noAutomation = v.privateOnly && !v.tcpRoute;
       v.deep = v.benchmark && plugin.version === "0.4.0";
       v.diskModes = v.deep || (v.benchmark && plugin.version === "0.3.0");
@@ -147,7 +147,7 @@ const nodePlugins = (() => {
       panel().querySelector(".pr-avatar").onclick = $("pr-manage").onclick =
         e => showPluginMenu(e.currentTarget,id,pluginId);
       $("pr-server").onchange = e => openPluginRunner(e.target.value,pluginId);
-      if (v.tcpRoute || plugin.id === "nodepulse-backtrace") routeShortcut(v);
+      if (v.tcpRoute || plugin.id === "featherprobe-backtrace") routeShortcut(v);
       const automation = $("pr-automation");
       automation.innerHTML = icon(v.benchmark || v.tcpRoute ? "settings-2" : "clock-3") +
         (v.tcpRoute ? "线路变更提醒" : v.benchmark ? "消息通知" : "通知与定时");
@@ -186,9 +186,9 @@ const nodePlugins = (() => {
   }
 
   function previousDescriptor(run) {
-    if (!(run.plugin === "nodepulse-benchmark" && ["0.1.0","0.2.0","0.3.0","0.4.0"].includes(run.version)) &&
-        !(run.plugin === "nodepulse-ipquality" && run.version === "0.1.0") &&
-        !(run.plugin === "nodepulse-load" && run.version === "0.2.0")) return;
+    if (!(run.plugin === "featherprobe-benchmark" && ["0.1.0","0.2.0","0.3.0","0.4.0"].includes(run.version)) &&
+        !(run.plugin === "featherprobe-ipquality" && run.version === "0.1.0") &&
+        !(run.plugin === "featherprobe-load" && run.version === "0.2.0")) return;
     const previous = previousPlugins.get(run.descriptor_sha256);
     if (previous?.id === run.plugin && previous.version === run.version &&
         previous.schema_version === run.schema_version) return previous;
@@ -225,9 +225,9 @@ const nodePlugins = (() => {
       const run = await api(v.path+"/"+encodeURIComponent(runId)+v.query,{cache:"no-store",redirect:"error"});
       if (view !== v) return;
       const report = run.report;
-      // Media v1 has no descriptor hash. Read old notices only for the known 0.1 → 0.2 transition.
-      const oldMedia = v.media && plugin.version === "0.2.0" && plugin.schema_version === 1 &&
-        run.version === "0.1.0" && run.descriptor_sha256 == null;
+      // Media v1 has no descriptor hash. A historical notice is still version-bound.
+      const oldMedia = v.media && previousMediaVersion(plugin.version,run.version) &&
+        plugin.schema_version === 1 && run.descriptor_sha256 == null;
       const descriptor = oldMedia ? {...plugin,version:run.version} : previousDescriptor(run) || plugin;
       if (run.run_id !== runId || run.server_id !== id || !run.finished_at || run.plugin !== v.pluginId ||
           run.version !== descriptor.version || run.schema_version !== descriptor.schema_version ||
@@ -265,7 +265,7 @@ const nodePlugins = (() => {
   // Keep the protocols separate. This link only navigates to the other
   // plugin on the same node, never installs, enables, or dispatches a job.
   function routeShortcut(v) {
-    const target = v.tcpRoute ? "nodepulse-backtrace" : "nodepulse-tcproute";
+    const target = v.tcpRoute ? "featherprobe-backtrace" : "featherprobe-tcproute";
     const item = nodePlugin(state.servers.get(v.id),target);
     if (!item || (!v.tcpRoute && !tcpRoutePlugin(item))) return;
     const button = document.createElement("button");
@@ -295,8 +295,8 @@ const nodePlugins = (() => {
       if (v.benchmark && !spec) continue;
       const coverage = v.generic && v.plugin.report.coverage;
       const dimension = coverage && coverage.parameter === key ? v.plugin.report.fields[coverage.field] : null;
-      const routes = v.plugin.id === "nodepulse-backtrace" && key === "targets";
-      const title = labels ? labels[key] : routes ? "回程目标" : v.plugin.id === "nodepulse-load" && key === "seconds" ? "采样间隔（秒）" : esc(dimension?.label || label(fieldLabels,key));
+      const routes = v.plugin.id === "featherprobe-backtrace" && key === "targets";
+      const title = labels ? labels[key] : routes ? "回程目标" : v.plugin.id === "featherprobe-load" && key === "seconds" ? "采样间隔（秒）" : esc(dimension?.label || label(fieldLabels,key));
       const id = "pr-param-" + esc(key);
       const options = v.trinet || v.tcpRoute ? ({regions:trinetRegions,region:trinetRegions,carriers:trinetCarriers}[key] || {}) : routes ? Object.fromEntries(Object.entries(returnDestinations).map(([id,[name]]) => [id,name])) :
         v.benchmark && key === "items" ? benchmarkItems : v.benchmark && key === "ip" ? benchmarkIP :
@@ -395,7 +395,7 @@ const nodePlugins = (() => {
         <p class="pr-note pr-trinet-notice">仅供个人连通性测试。只连接固定目标的 TCP 80 端口，目标可见节点出口 IP。</p>` : ""}
       ${v.mailcheck ? '<p id="pr-mailcheck-notice" role="status"></p>' : ""}
       ${v.netdiag ? '<p id="pr-netdiag-notice" role="status"></p>' : ""}
-      ${v.media && v.plugin.version === "0.2.0" ?
+      ${v.media && mediaLabels.hasEvidence(v.plugin.version) ?
         '<p class="pr-note">检测会向 Google 公共 DNS 查询所选服务的域名。仅访问公开页面，不验证实际播放、订阅或 AI 对话权限。</p>' : ""}
       ${v.costReview ? '<p id="pr-cost-hint" aria-live="polite"></p>' : ""}
       ${v.regionSpeed ? '<p class="rs-disclosure">方向以节点为准。测速点可见节点出口 IP，实际计费另含协议开销。</p>' : ""}
@@ -405,7 +405,7 @@ const nodePlugins = (() => {
           ${network.join("")}
           <p>可设 10–500 MiB，下载和上传各占一半。实际计费流量还包含协议开销。speed.cloudflare.com 可见节点出口 IP。</p>
         </fieldset>` : v.benchmark ? '<p class="pr-note">网络测速需要硬件测评 v0.2.0 和 Agent v0.12.0 或更高版本。</p>' : ""}
-      ${parameters.processes && v.plugin.id === "nodepulse-load" ?
+      ${parameters.processes && v.plugin.id === "featherprobe-load" ?
         '<p class="pr-note">进程排行会将短名称、PID 和资源用量回传面板。选择「仅系统指标」可跳过进程采集。公开分享不包含排行。</p>' : ""}
       ${v.costReview ? "" : `<details><summary>${icon("sliders-horizontal")}更多设置${icon("chevron-down")}</summary>
         <div class="pr-advanced">${advanced.join("")}
@@ -616,14 +616,13 @@ const nodePlugins = (() => {
       extra = storeButton();
     }
     const hint = !node.online ? "重新连接后即可继续检测。" : info.waiting ? "清单到达后将自动刷新。" :
-      info.oldOrigin ? pluginOriginHint :
       info.needsUpgrade && v.costReview ? benchmarkUpgradeHint(v.plugin) :
       info.needsUpgrade && v.generic ? `请升级至 Agent v${v.plugin.metadata.min_agent_version} 或更高版本并确认支持通用插件。` :
       info.mismatch ? "节点与商店的插件描述摘要未通过核对，已暂停管理和运行。" :
       symbol === "circle-pause" ? info.managed ? pluginPermissionText(v.plugin) + " · 启动后仍需手动发起检测。" : "此服务器尚未授权插件管理。" :
       "请在插件商店检查版本及安装状态。";
     $("pr-not-ready").innerHTML = empty(symbol,message,hint,extra);
-    if ($("pr-store")) $("pr-store").onclick = () => openPluginStore(v.id,v.pluginId,info.oldOrigin || (info.current && !info.managed));
+    if ($("pr-store")) $("pr-store").onclick = () => openPluginStore(v.id,v.pluginId,info.current && !info.managed);
     if ($("pr-auth")) $("pr-auth").onclick = e => showPluginMenu(e.currentTarget,v.id,v.pluginId);
     if ($("pr-enable")) {
       $("pr-enable").disabled = !!pluginChange(v.id,v.pluginId)?.pending;
@@ -1180,9 +1179,9 @@ const nodePlugins = (() => {
     if (v.tcpRoute) bindTcpRouteReport(output);
     // This shortcut opens settings only. The ordinary review still owns the
     // one-use budget and nothing is installed, enabled or run by navigation.
-    if (v.pluginId === "nodepulse-load" && v.runId === null) {
+    if (v.pluginId === "featherprobe-load" && v.runId === null) {
       const link = $("pr-disk-benchmark");
-      const target = "nodepulse-benchmark";
+      const target = "featherprobe-benchmark";
       const item = nodePlugin(state.servers.get(v.id),target);
       if (link && item && benchmarkPlugin(item)) {
         link.hidden = false;

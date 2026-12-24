@@ -72,17 +72,11 @@ struct Config {
     interval: u64,
 }
 
-// The installed service can keep its original EnvironmentFile. Prefer all
-// current names (including SERVER_ID) over any of the legacy aliases.
-const CONFIG_PREFIXES: [&str; 2] = ["FEATHERPROBE_", "NODEPULSE_"];
-
 fn setting(names: &[&str]) -> Option<String> {
-    CONFIG_PREFIXES.iter().find_map(|prefix| {
-        names.iter().find_map(|name| {
-            std::env::var_os(format!("{prefix}{name}"))
-                // Invalid text must never fall back to a privileged default.
-                .map(|value| value.into_string().unwrap_or_default())
-        })
+    names.iter().find_map(|name| {
+        std::env::var_os(format!("FEATHERPROBE_{name}"))
+            // Invalid text must never fall back to a privileged default.
+            .map(|value| value.into_string().unwrap_or_default())
     })
 }
 
@@ -105,8 +99,7 @@ fn print_help() {
          falling back to ALL_PROXY/all_proxy, are honoured via HTTP CONNECT\n\
          (http://[user:pass@]host[:port]); NO_PROXY/no_proxy bypasses hosts.\n\
          \n\
-         The nodepulse-agent command remains supported.\n\
-         Precedence: command line, FEATHERPROBE_*, NODEPULSE_*."
+         Precedence: command line, FEATHERPROBE_*."
     );
 }
 
@@ -559,7 +552,7 @@ fn terminal_exec_spec(shell: &str) -> io::Result<(Vec<CString>, Vec<CString>, bo
     let mut env: HashMap<String, std::ffi::OsString> = HashMap::new();
     for (key, value) in std::env::vars_os() {
         let key = key.to_string_lossy().into_owned();
-        if CONFIG_PREFIXES.iter().any(|prefix| key.starts_with(*prefix))
+        if key.starts_with("FEATHERPROBE_")
             || matches!(key.as_str(), "PWD" | "OLDPWD" | "SHLVL" | "_")
         {
             continue;
@@ -655,7 +648,7 @@ fn open_pty(cols: u16, rows: u16) -> io::Result<Pty> {
     // fall back to plain `bash -i` with the inherited default PS1.
     let mut rc_fd = -1i32;
     if bash_rcfile {
-        let name = CString::new("nodepulse-rc").unwrap();
+        let name = CString::new("featherprobe-rc").unwrap();
         rc_fd = unsafe { libc::memfd_create(name.as_ptr(), 0) };
         if rc_fd >= 0 {
             let bytes = BASH_RCFILE_WRAPPER.as_bytes();
@@ -1641,8 +1634,8 @@ mod tests {
     #[test]
     fn target_parsing() {
         assert_eq!(
-            target_host_port("wss://nodepulse.example.workers.dev/ws/agent"),
-            (true, "nodepulse.example.workers.dev".into(), 443)
+            target_host_port("wss://featherprobe.example.workers.dev/ws/agent"),
+            (true, "featherprobe.example.workers.dev".into(), 443)
         );
         assert_eq!(
             target_host_port("ws://127.0.0.1:8787/ws/agent"),

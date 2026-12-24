@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-trace",
+    "id": "featherprobe-trace",
     "name": "路由跟踪工具",
     "version": "0.1.0",
     "schema_version": 1,
@@ -18,7 +18,7 @@
     "cache_ttl_sec": 60
   },
   "metadata": {
-    "author": "NodePulse",
+    "author": "FeatherProbe",
     "description": "查看每一跳的 IP 和往返延迟。仅向所选的公共 DNS 服务（Cloudflare、Google 或阿里云）的 HTTPS 端口（TCP 443）发起握手。目标可见出口 IP，插件不发送应用数据。路由 IP（可能含内网地址）和延迟仅回传面板。建议使用 Linux 5.11 及以上。",
     "icon": "network",
     "min_agent_version": "0.5.0"

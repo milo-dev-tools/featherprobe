@@ -18,11 +18,11 @@ function history() {
 }
 
 test("only the two reviewed return-path versions qualify",()=>{
-  for (const [id,version] of [["nodepulse-backtrace","0.2.0"],["nodepulse-tcproute","0.1.0"]]) {
+  for (const [id,version] of [["featherprobe-backtrace","0.2.0"],["featherprobe-tcproute","0.1.0"]]) {
     assert(supportsRouteHistory({id,version}));
     assert(!supportsRouteHistory({id,version:"0.2.1"}));
   }
-  assert(!supportsRouteHistory({id:"nodepulse-trace",version:"0.2.0"}));
+  assert(!supportsRouteHistory({id:"featherprobe-trace",version:"0.2.0"}));
   assert(!supportsRouteHistory(null));
 });
 

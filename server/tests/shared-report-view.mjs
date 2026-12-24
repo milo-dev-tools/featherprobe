@@ -65,7 +65,7 @@ test("diagnostics share only system readings and old load links still render",()
 });
 
 const future = {
-  id:"nodepulse-mixed",name:'未来插件 <i>标题</i>',version:"1.2.3",schema_version:1,
+  id:"featherprobe-mixed",name:'未来插件 <i>标题</i>',version:"1.2.3",schema_version:1,
   report:{row_key:["item"],fields:{
     item:{type:"string",label:'对象"><img src=x>',max_length:70},
     delta:{type:"number",label:"偏差",unit:"ms",minimum:-50,maximum:50,nullable:true},

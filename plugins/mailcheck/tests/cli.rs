@@ -3,7 +3,7 @@
 use std::process::{Command, Output};
 
 fn cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nodepulse-mailcheck"))
+    Command::new(env!("CARGO_BIN_EXE_featherprobe-mailcheck"))
         .env_clear()
         .args(args)
         .output()
@@ -12,7 +12,7 @@ fn cli(args: &[&str]) -> Output {
 
 #[test]
 fn offline_metadata() {
-    assert_eq!(cli(&["--version"]).stdout, b"nodepulse-mailcheck 0.1.0\n");
+    assert_eq!(cli(&["--version"]).stdout, b"featherprobe-mailcheck 0.1.0\n");
     assert_eq!(
         cli(&["--list"]).stdout,
         b"[\"smtp\",\"dns\",\"reputation\"]\n"
@@ -46,7 +46,7 @@ fn invalid_arguments_return_two_and_do_not_echo_user_input() {
         assert!(output.stdout.is_empty());
         assert_eq!(
             output.stderr,
-            b"Invalid arguments. Run nodepulse-mailcheck --help\n"
+            b"Invalid arguments. Run featherprobe-mailcheck --help\n"
         );
     }
 }

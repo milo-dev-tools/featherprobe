@@ -20,7 +20,7 @@
     "type": "plugin_manage",
     "protocol_version": 1,
     "request_id": "06b14e15-af73-4f69-bab2-c1848ff1589b",
-    "plugin": "nodepulse-media",
+    "plugin": "featherprobe-media",
     "action": "install",
     "version": "0.1.0",
     "release": {
@@ -33,7 +33,7 @@
     "type": "plugin_managed",
     "protocol_version": 1,
     "request_id": "06b14e15-af73-4f69-bab2-c1848ff1589b",
-    "plugin": "nodepulse-media",
+    "plugin": "featherprobe-media",
     "action": "install",
     "version": "0.1.0",
     "ok": true,
@@ -44,7 +44,7 @@
     ],
     "plugins": [
       {
-        "id": "nodepulse-media",
+        "id": "featherprobe-media",
         "version": "0.1.0",
         "schema_version": 1,
         "enabled": false

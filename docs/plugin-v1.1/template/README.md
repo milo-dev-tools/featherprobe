@@ -1,4 +1,4 @@
-# nodepulse-load
+# featherprobe-load
 
 这是 FeatherProbe 插件标准 v1.1 的独立 Rust 示例，规范见仓库中的 `docs/plugin-standard.md`。每次调用读取一次 Linux 的 `/proc/loadavg`，只使用前三个负载均值，输出单行 JSON 后退出。权限为 `system.read`，无需网络或第三方依赖。
 
@@ -38,4 +38,4 @@ mkdir plugins/my-plugin && (
 )
 ```
 
-更名时将 ID 设为 `nodepulse-<目录名>`，同步更新 Cargo 包名、测试里的二进制名称、清单和样本，执行 `cargo generate-lockfile --offline` 后重新测试。新增自由文本字段时请使用 JSON 序列化库，示例中的字符串拼接仅适用于固定枚举和已校验数值。发布前按标准补齐 Linux 双架构构建、签名、授权和实机验证。
+更名时将 ID 设为 `featherprobe-<目录名>`，同步更新 Cargo 包名、测试里的二进制名称、清单和样本，执行 `cargo generate-lockfile --offline` 后重新测试。新增自由文本字段时请使用 JSON 序列化库，示例中的字符串拼接仅适用于固定枚举和已校验数值。发布前按标准补齐 Linux 双架构构建、签名、授权和实机验证。

@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-trinet",
+    "id": "featherprobe-trinet",
     "name": "全国三网质量",
     "version": "0.1.0",
     "schema_version": 1,
@@ -91,13 +91,13 @@
     "artifacts": {
       "linux-aarch64": {
         "bytes": 442752,
-        "sha256": "1477dcb7ecd77927d70b8750f1082194d3f32b341b04a0935f8a11293c1c3bdc",
-        "signature": "9a10597266007264b381345fa5826b3a803b358050668b4f82ad63f6b78e672c2072a5238f71cb2e60beb04ece83a9139195fa64a1f936f5156caa6479f54f00"
+        "sha256": "f3e74975b9aec88933c2052ec11b765a5b9dd823a3aca19f7cf3cac9dbf5a169",
+        "signature": "8630098027b5e99d3ab79dda62777ac9018e2cec6fd5cfea58ddf4a1f57a399919518796c2b2d8ce63f3b37ac2ff1b8fd91fb976c0e0f0896e4fc35860cbf50a"
       },
       "linux-x86_64": {
-        "bytes": 493136,
-        "sha256": "d0f203eb109744e7e14fac4b11f0c93e275e41827c41634f906c261be1a65990",
-        "signature": "0a589c456b25e223333260b8a87723b20092c3d9fbd64a76eaed6554a83e1ccdbc867918940787b5b6d9811ccd7f4776dd40654a41a6c08e4ad1a2055599cc0a"
+        "bytes": 493200,
+        "sha256": "19ecf9cf0cf56856a8cc10d0d10b3ee97a48f631ce74237a110213ff069cff43",
+        "signature": "1593107ebe5733fd952e6758063ee4973281eaf240ee18d4ec0a10d9dc9aa63a0210d047703a928bec5290add74bf77abb5b3c7e10881664a7069deff2fdbc04"
       }
     }
   },

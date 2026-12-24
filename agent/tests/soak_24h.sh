@@ -13,7 +13,7 @@ case "$(uname -m)" in
     x86_64|amd64) arch=x86_64 ;;
     *) echo "Unsupported architecture." >&2; exit 2 ;;
 esac
-agent=$here/../bin/nodepulse-agent-$arch
+agent=$here/../bin/featherprobe-agent-$arch
 if [ "$#" -ge 1 ]; then agent=$1; fi
 if [ ! -x "$agent" ]; then
     echo "Usage: $0 /path/to/test-agent" >&2

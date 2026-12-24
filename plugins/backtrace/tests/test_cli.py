@@ -19,7 +19,7 @@ DRAFT = check.parse(check.read(PLUGIN / "plugin.draft.json", 32768))
 MANIFEST = DRAFT["manifest"]
 EXAMPLE = PLUGIN / "report.example.json"
 TARGET = Path(os.environ.get("CARGO_TARGET_DIR", PLUGIN / "target"))
-BINARY = Path(os.environ.get("BACKTRACE_BIN", TARGET / "debug" / "nodepulse-backtrace"))
+BINARY = Path(os.environ.get("BACKTRACE_BIN", TARGET / "debug" / "featherprobe-backtrace"))
 
 
 class CliTests(unittest.TestCase):
@@ -55,7 +55,7 @@ class CliTests(unittest.TestCase):
 
         def supplied(raw):
             return subprocess.run([BINARY, "--json"],
-                                  env={"NODEPULSE_ICMP_INPUT": "1"}, input=raw,
+                                  env={"FEATHERPROBE_ICMP_INPUT": "1"}, input=raw,
                                   capture_output=True, timeout=5)
 
         rows = check.parse(EXAMPLE.read_bytes())["results"]
@@ -75,7 +75,7 @@ class CliTests(unittest.TestCase):
             result = self.invoke(*args)
             self.assertEqual(result.returncode, 2)
             self.assertEqual(result.stdout, b"")
-            self.assertEqual(result.stderr, b"Invalid arguments. Run nodepulse-backtrace --help\n")
+            self.assertEqual(result.stderr, b"Invalid arguments. Run featherprobe-backtrace --help\n")
 
     def test_missing_extra_and_duplicate_arguments(self):
         for args in [

@@ -105,7 +105,7 @@ async function hmac(secret, message) {
 // Share IDs are random public identifiers. The proof is recoverable for
 // authenticated lists without storing bearer credentials in SQLite.
 export async function reportShareToken(secret, id) {
-  return id + await hmac(secret, "nodepulse-plugin-share-v1:" + id);
+  return id + await hmac(secret, "featherprobe-plugin-share-v1:" + id);
 }
 
 export function randomToken(bytes = 32) {
@@ -166,7 +166,7 @@ async function readBody(request) {
 
 function sessionCookie(url, value, ttl = SESSION_TTL_SEC) {
   const secure = url.protocol === "https:" ? "; Secure" : "";
-  return { "set-cookie": `np_session=${value}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${ttl}${secure}` };
+  return { "set-cookie": `fp_session=${value}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${ttl}${secure}` };
 }
 
 // All authority lives in Hub SQLite, including during DO hibernation. Never
@@ -253,7 +253,7 @@ export class Auth {
   }
 
   async session(request) {
-    const key = request.headers.get("cookie")?.match(/(?:^|;\s*)np_session=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1];
+    const key = request.headers.get("cookie")?.match(/(?:^|;\s*)fp_session=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1];
     if (!key || !this.env.SESSION_SECRET) return null;
     const id = await hmac(this.env.SESSION_SECRET, key);
     const session = this.sql.exec(`SELECT s.id,s.expires,a.trace,a.method,d.last_seen FROM auth_sessions s
@@ -307,7 +307,7 @@ export class Auth {
     const key = randomToken(), id = await hmac(this.env.SESSION_SECRET, key);
     // Separate, non-authoritative recognition cookie. An absent/unknown cookie
     // is a signal even when two browsers advertise the exact same UA family.
-    const supplied = request?.headers.get("cookie")?.match(/(?:^|;\s*)np_device=([A-Za-z0-9_-]{32})(?:;|$)/)?.[1];
+    const supplied = request?.headers.get("cookie")?.match(/(?:^|;\s*)fp_device=([A-Za-z0-9_-]{32})(?:;|$)/)?.[1];
     const candidate = supplied && await sha256Hex(supplied);
     const fresh = randomToken(24), digest = await sha256Hex(fresh);
     const now = Date.now();
@@ -328,7 +328,7 @@ export class Auth {
     this.hub.ctx.waitUntil?.(this.notifyLogin(url,auditId,source,now));
     const response = json(data, 200, sessionCookie(url, key));
     const secure = url.protocol === "https:" ? "; Secure" : "";
-    response.headers.append("set-cookie", `np_device=${known ? supplied : fresh}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${DEVICE_TTL_SEC}${secure}`);
+    response.headers.append("set-cookie", `fp_device=${known ? supplied : fresh}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${DEVICE_TTL_SEC}${secure}`);
     return response;
   }
 

@@ -12,7 +12,7 @@ use std::os::unix::{
 };
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub(super) const ID: &str = "nodepulse-benchmark";
+pub(super) const ID: &str = "featherprobe-benchmark";
 const COOLDOWN: u64 = 600;
 const SCRATCH: &str = "scratch_unavailable";
 const CLEANUP: &str = "scratch_cleanup_failed";

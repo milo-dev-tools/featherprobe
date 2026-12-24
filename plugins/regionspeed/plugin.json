@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-regionspeed",
+    "id": "featherprobe-regionspeed",
     "name": "分地区测速",
     "version": "0.1.0",
     "schema_version": 1,
@@ -62,13 +62,13 @@
     "artifacts": {
       "linux-aarch64": {
         "bytes": 1421096,
-        "sha256": "6fbf33326464fc585fa28fbfe1ab6c4499c13daf2c8b1d0f7241d269274f7fcd",
-        "signature": "16c0ba383cc6c97a213b058699046b0bcc93587f00825d42345590ff54955febd8b91e9539e56dc139eda6b6c6c649044a04d18638f69e21cd208ebd0f709f05"
+        "sha256": "4ddef14c906ad3a7d2b7ac7637846f8aef4dea7577287b500ed63d471b7f4e66",
+        "signature": "8d5153003927df99d069b77f4cb39ae5a988d2516ac24fdb1a1059c1d9ec49bcec78072d9f1f06533800fabec1ac5392008486cf5d85881017b6f7ecad16aa0c"
       },
       "linux-x86_64": {
         "bytes": 1695600,
-        "sha256": "892b0cadc89d2ca6ec3966280e80b3d44875f0d7acedf8c4229480421e049e39",
-        "signature": "93a18e949e4ce57475cd2598acf6c64cb29b4ba7e34b343d815c9504422a0aa27d092cae16000341abc529015409ca3e4a66da065431712227964d06e32b6000"
+        "sha256": "e92ded9ca5a2923be2a6e9c6f845a414a354f4200195e1b823caa5a77863c74d",
+        "signature": "0ef7174506e66673b5d90813bb08a7c8f931796044bc567d29e39208ba453dc9d2c2324f03997929767d8c57c70e897396226c6115f8cd442a97154fce035a0f"
       }
     }
   },

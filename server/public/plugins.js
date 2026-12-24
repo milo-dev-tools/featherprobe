@@ -9,7 +9,14 @@ const pluginProfiles = new WeakMap();
 // A null store index means the bundled catalog. An empty Map is a valid
 // project snapshot with no listings. Neither replaces the runner's manifests.
 let pluginListings = null, pluginListingStatus;
-const validPluginID = id => typeof id === "string" && id.length <= 48 && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id);
+const validPluginID = id => typeof id === "string" && id.length <= 48 && /^featherprobe-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id);
+// Media signs the executable directly. Only reviewed earlier versions can
+// stand in for a descriptor-bound installation or a finished report.
+function previousMediaVersion(current,version) {
+  const releases = ["0.1.0","0.2.0","0.2.1"];
+  const index = releases.indexOf(version);
+  return index >= 0 && index < releases.indexOf(current);
+}
 function pluginCatalog(refresh = false) {
   if (catalogRequest && !refresh) return catalogRequest;
   const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project,previous,permission_profiles,previous_permission_profiles}) => {
@@ -22,7 +29,7 @@ function pluginCatalog(refresh = false) {
           a.sort_order - b.sort_order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) : null;
       pluginListings = listings && new Map(listings.map(p => [p.id,p]));
       pluginListingStatus = project?.status;
-      supportedPlugins = new Set(Array.isArray(supported) ? supported : ["nodepulse-media"]);
+      supportedPlugins = new Set(Array.isArray(supported) ? supported : ["featherprobe-media"]);
       pluginDirectory = new Map(list.map(p => [p.id,p]));
       function bindProfile(p,profile) {
         pluginProfiles.delete(p);
@@ -35,11 +42,10 @@ function pluginCatalog(refresh = false) {
       for (const p of Array.isArray(previous) ? previous : []) {
         const latest = pluginDirectory.get(p?.id);
         if (!latest || p.schema_version !== 1 || p.manifest_version !== 1) continue;
-        if (p.id === "nodepulse-media") {
-          // Only this reviewed Media transition has no descriptor digest.
-          if (latest.version === "0.2.0" && p.version === "0.1.0" &&
+        if (p.id === "featherprobe-media") {
+          if (previousMediaVersion(latest.version,p.version) &&
               p.standard_version == null && p.descriptor_sha256 == null)
-            previousPlugins.set("nodepulse-media@0.1.0",p);
+            previousPlugins.set(p.id+"@"+p.version,p);
         } else if (p.standard_version === "1.1" && /^[a-f0-9]{64}$/.test(p.descriptor_sha256))
           previousPlugins.set(p.descriptor_sha256,p);
       }
@@ -53,12 +59,12 @@ function pluginCatalog(refresh = false) {
 
 function pluginName(p) {
   if (p.standard_version === "1.1") return p.name;
-  return p.id.replace(/^nodepulse-/, "").split("-").map(s =>
+  return p.id.replace(/^featherprobe-/, "").split("-").map(s =>
     s.length <= 2 ? s.toUpperCase() : s[0].toUpperCase() + s.slice(1)).join(" ");
 }
 function pluginDescriptionHtml(p, text = p.metadata?.description || p.name) {
   // Keep the signed disclosure in the manifest and allow custom store copy.
-  if (p.id === "nodepulse-ipquality" && text === p.metadata?.description) return "";
+  if (p.id === "featherprobe-ipquality" && text === p.metadata?.description) return "";
   return text ? `<p>${esc(text)}</p>` : "";
 }
 function pluginIcon(name, size = 18) {
@@ -83,8 +89,8 @@ function pluginAccess(p) {
   const profile = pluginProfiles.get(p);
   const advanced = profile?.tier === "advanced" ||
     !!p.permissions?.some(key => !Object.hasOwn(pluginPermissions,key));
-  const ssh = !advanced && ((p.id === "nodepulse-load" && ["0.2.0","0.2.1"].includes(p.version)) ||
-    (p.id === "nodepulse-security" && p.version === "0.2.0")) &&
+  const ssh = !advanced && ((p.id === "featherprobe-load" && ["0.2.0","0.2.1"].includes(p.version)) ||
+    (p.id === "featherprobe-security" && p.version === "0.2.0")) &&
     p.standard_version === "1.1" && !!profile?.optional.includes("ssh_summary");
   const highCost = profile?.high_cost === true ||
     !!p.permissions?.some(key => ["cpu.benchmark","cpu.multithread","network.bulk","disk.temporary"].includes(key));
@@ -105,7 +111,7 @@ function benchmarkPlugin(p) {
   const permissions = ["cpu.benchmark","disk.temporary","system.read"];
   if (!legacy) permissions.push("network.bulk");
   if (deep) permissions.push("cpu.multithread");
-  return p.id === "nodepulse-benchmark" && (legacy || p.version === "0.2.0" || advanced) && p.standard_version === "1.1" &&
+  return p.id === "featherprobe-benchmark" && (legacy || p.version === "0.2.0" || advanced) && p.standard_version === "1.1" &&
     p.category === "benchmark" && pluginProfiles.get(p)?.high_cost === true &&
     p.metadata?.min_agent_version === (legacy ? "0.10.0" : advanced ? "0.13.0" : "0.12.0") && p.cache_ttl_sec === 0 &&
     p.cost?.cpu_threads === (deep ? 4 : 1) && p.cost.temporary_bytes === 256 * 1024 ** 2 &&
@@ -130,7 +136,7 @@ function benchmarkPlugin(p) {
 }
 
 function regionSpeedPlugin(p) {
-  if (p.id !== "nodepulse-regionspeed" || p.name !== "分地区测速" || p.version !== "0.1.0" || p.standard_version !== "1.1" ||
+  if (p.id !== "featherprobe-regionspeed" || p.name !== "分地区测速" || p.version !== "0.1.0" || p.standard_version !== "1.1" ||
       p.category !== "network" || p.metadata?.min_agent_version !== "0.13.0" || p.metadata.author !== "FeatherProbe" ||
       pluginProfiles.get(p)?.tier !== "normal" || pluginProfiles.get(p).high_cost !== true ||
       p.permissions?.length !== 1 || p.permissions[0] !== "network.bulk" || p.cache_ttl_sec !== 0) return false;
@@ -150,7 +156,7 @@ function regionSpeedPlugin(p) {
 
 // SMTP is limited to the reviewed service list. DNS and reputation are opt-in.
 function mailcheckPlugin(p) {
-  if (p.id !== "nodepulse-mailcheck" || p.name !== "邮件可用性" || p.version !== "0.1.0" ||
+  if (p.id !== "featherprobe-mailcheck" || p.name !== "邮件可用性" || p.version !== "0.1.0" ||
       p.manifest_version !== 1 || p.schema_version !== 1 ||
       p.standard_version !== "1.1" || p.category !== "network" || p.metadata?.min_agent_version !== "0.13.0" ||
       p.metadata.author !== "FeatherProbe" || p.cache_ttl_sec !== 300 || Object.hasOwn(p,"cost")) return false;
@@ -181,7 +187,7 @@ function mailcheckExposure(selected,dual) {
 // Only this reviewed release may opt in to the two STUN services. The
 // default selection must remain completely local, even after a reset.
 function netdiagPlugin(p) {
-  if (p.id !== "nodepulse-netdiag" || p.name !== "网络环境诊断" || p.version !== "0.1.0" ||
+  if (p.id !== "featherprobe-netdiag" || p.name !== "网络环境诊断" || p.version !== "0.1.0" ||
       p.standard_version !== "1.1" || p.category !== "network" || p.metadata?.min_agent_version !== "0.13.0" ||
       p.metadata.author !== "FeatherProbe" || p.cache_ttl_sec !== 120 || Object.hasOwn(p,"cost")) return false;
   const profile = pluginProfiles.get(p);
@@ -198,7 +204,7 @@ function netdiagPlugin(p) {
 const netdiagNotice = "默认仅读取本机设置。选中 BGP 时，ipify 和 RIPEstat 可见节点出口 IP。选中 NAT 时，Cloudflare 和 Google 的 STUN 服务可见节点出口 IP。";
 
 function trinetPlugin(p) {
-  return p.id === "nodepulse-trinet" && p.version === "0.1.0" && p.standard_version === "1.1" &&
+  return p.id === "featherprobe-trinet" && p.version === "0.1.0" && p.standard_version === "1.1" &&
     p.category === "network" && p.metadata?.min_agent_version === "0.13.0" && pluginProfiles.get(p)?.tier === "normal" &&
     p.permissions?.length === 1 && p.permissions[0] === "network.tcp_connect" &&
     p.parameters?.regions?.choices?.length === 31 && p.parameters?.carriers?.choices?.length === 3 &&
@@ -209,7 +215,7 @@ function trinetPlugin(p) {
 // This permission is valid for one reviewed, broker-only profile. Neither
 // the existing ICMP plugin nor a generic TCP plugin can stand in for it.
 function tcpRoutePlugin(p) {
-  if (p.id !== "nodepulse-tcproute" || p.version !== "0.1.0" || p.standard_version !== "1.1" ||
+  if (p.id !== "featherprobe-tcproute" || p.version !== "0.1.0" || p.standard_version !== "1.1" ||
       p.category !== "network" || p.metadata?.min_agent_version !== "0.13.0" || p.metadata.author !== "FeatherProbe" ||
       pluginProfiles.get(p)?.tier !== "normal" || p.permissions?.length !== 1 || p.permissions[0] !== "network.tcp_route") return false;
   const spec = p.parameters;
@@ -238,7 +244,7 @@ function pluginListed(p) {
   return !pluginListings || (listing?.compatible === true && listing.version === p.version);
 }
 function pluginMinimum(p) {
-  const local = p.metadata?.min_agent_version || (p.id === "nodepulse-media" ? "0.3.0" : null);
+  const local = p.metadata?.min_agent_version || (p.id === "featherprobe-media" ? "0.3.0" : null);
   const listing = pluginListings?.get(p.id);
   const floor = listing && listing.version !== p.version ? null : local;
   return pluginAgentAtLeast(listing?.min_agent_version,floor || "0.0.0") ? listing.min_agent_version : floor;
@@ -256,15 +262,15 @@ function pluginServiceLogo(id, size = 18) {
 // Keep signed plugin descriptors intact when presenting the former publisher name.
 function pluginAuthor(p) {
   const author = p.metadata?.author;
-  return author === "NodePulse" ? "FeatherProbe" : author;
+  return author === "FeatherProbe" ? "FeatherProbe" : author;
 }
 
 // Runtime actions use the signed descriptor installed on this server.
 // The store always targets the latest listed version, even before the next hello.
 function nodePlugin(server,id) {
   const item = server?.hello?.plugins?.find(p => p.id === id);
-  const old = item && previousPlugins.get(id === "nodepulse-media" && item.descriptor_sha256 == null
-    ? "nodepulse-media@0.1.0" : item.descriptor_sha256);
+  const old = item && previousPlugins.get(id === "featherprobe-media" && item.descriptor_sha256 == null
+    ? id+"@"+item.version : item.descriptor_sha256);
   return old && old.id === id && old.version === item.version && old.schema_version === item.schema_version &&
     (old.descriptor_sha256 ?? null) === (item.descriptor_sha256 ?? null) ? old : pluginDirectory.get(id);
 }
@@ -276,7 +282,6 @@ function installedPlugins(server) {
   return h.plugins.map(e => nodePlugin(server,e.id)).filter(Boolean);
 }
 
-const pluginOriginHint = "Agent 0.8.0 使用旧仓库地址，无法跟随更名后的跳转。请先升级到 0.8.1 或更高版本。";
 
 // Render the Agent inventory, never infer installation from a copied command.
 function pluginInfo(node, manifest) {
@@ -296,12 +301,12 @@ function pluginInfo(node, manifest) {
   const trinet = trinetPlugin(manifest), tcpRoute = tcpRoutePlugin(manifest);
   // The regular runner must never dispatch a standalone privileged task.
   const unsupported = advanced || !supportedPlugins?.has(manifest.id) || (manifest.standard_version != null && !generic) ||
-    (!mailcheck && (manifest.id === "nodepulse-mailcheck" || manifest.permissions?.includes("network.smtp"))) ||
-    (!netdiag && (manifest.id === "nodepulse-netdiag" || manifest.permissions?.includes("network.stun"))) ||
-    (!tcpRoute && (manifest.id === "nodepulse-tcproute" || manifest.permissions?.includes("network.tcp_route"))) ||
-    (!trinet && (manifest.id === "nodepulse-trinet" || manifest.permissions?.includes("network.tcp_connect"))) ||
-    (!regionSpeed && manifest.id === "nodepulse-regionspeed") ||
-    (!benchmark && !regionSpeed && (highCost || manifest.category === "benchmark" || manifest.id === "nodepulse-benchmark" || manifest.cost != null)) ||
+    (!mailcheck && (manifest.id === "featherprobe-mailcheck" || manifest.permissions?.includes("network.smtp"))) ||
+    (!netdiag && (manifest.id === "featherprobe-netdiag" || manifest.permissions?.includes("network.stun"))) ||
+    (!tcpRoute && (manifest.id === "featherprobe-tcproute" || manifest.permissions?.includes("network.tcp_route"))) ||
+    (!trinet && (manifest.id === "featherprobe-trinet" || manifest.permissions?.includes("network.tcp_connect"))) ||
+    (!regionSpeed && manifest.id === "featherprobe-regionspeed") ||
+    (!benchmark && !regionSpeed && (highCost || manifest.category === "benchmark" || manifest.id === "featherprobe-benchmark" || manifest.cost != null)) ||
     (generic && (!/^[a-f0-9]{64}$/.test(manifest.descriptor_sha256) || !manifest.metadata ||
       (!benchmark && !regionSpeed && !mailcheck && !netdiag && !trinet && !tcpRoute && !manifest.permissions.every(p => ["system.read","network.https","network.icmp"].includes(p)))));
   const agentUnsupported = !!(hello && !waiting && (!supported || (generic &&
@@ -319,11 +324,7 @@ function pluginInfo(node, manifest) {
   // keep the same runtime, management and removal checks after delisting.
   const listed = pluginListed(manifest);
   const minimum = listed && (!entry || entry.update_available) && pluginMinimum(manifest);
-  // Only 0.8.0 pins the old GitHub URL. Earlier Agents use the panel's
-  // verified download path. Do not restrict use of a current local plugin.
-  const oldOrigin = !!(reported && listed && compatible && hello.agent_version === "0.8.0" &&
-    (!entry || entry.update_available) && (!minimum || pluginAgentAtLeast("0.8.1",minimum)));
-  const needsUpgrade = oldOrigin || agentUnsupported || !!(hello && !waiting && minimum && !pluginAgentAtLeast(hello.agent_version,minimum));
+  const needsUpgrade = agentUnsupported || !!(hello && !waiting && minimum && !pluginAgentAtLeast(hello.agent_version,minimum));
   let label;
   if (unsupported) label = "暂未适配";
   else if (!node) label = "暂无节点";
@@ -351,7 +352,7 @@ function pluginInfo(node, manifest) {
     if (!entry) action = "install";
     else if (entry.update_available && entry.version !== manifest.version) action = "update";
   }
-  return { pluginId:manifest.id, unsupported, needsUpgrade, oldOrigin, badArch, mismatch, current, label, display, ready, entry, time,
+  return { pluginId:manifest.id, unsupported, needsUpgrade, badArch, mismatch, current, label, display, ready, entry, time,
     managed, authorized, action, reported, waiting:waiting || (supported && !reported && !needsUpgrade) };
 }
 
@@ -365,7 +366,7 @@ function pluginStateTone(info) {
   return "neutral";
 }
 
-const managedMarker = "/usr/local/libexec/nodepulse/.media-managed";
+const managedMarker = "/usr/local/libexec/featherprobe/.media-managed";
 const grantManagement = `sudo install -o root -g root -m 0644 /dev/null ${managedMarker}`;
 
 async function copyPluginCommand(text) {
@@ -408,12 +409,12 @@ function sshCollectorState(node,info) {
     has("plugin_manage_v1") && has("plugin_generic_v1");
   if (!node?.online || !info.reported)
     return {label:"待上报",hint:"节点上线并上报清单后可查看采集器状态。"};
-  if (info.pluginId === "nodepulse-load" && info.entry?.version === "0.2.1" &&
+  if (info.pluginId === "featherprobe-load" && info.entry?.version === "0.2.1" &&
       !pluginAgentAtLeast(node.hello?.agent_version,"0.13.0"))
     return {label:"需 Agent 0.13.0+",tone:"warning",hint:"请升级至 Agent 0.13.0 或更高版本，以使用系统性能诊断 0.2.1 的 SSH 统计。普通检测不受影响。",
       action:managed && supported ? "ssh_summary_remove" : null};
   // Legacy manually pinned collectors only recognize the load descriptor.
-  if (info.pluginId === "nodepulse-security" && !pluginAgentAtLeast(node.hello?.agent_version,"0.11.0"))
+  if (info.pluginId === "featherprobe-security" && !pluginAgentAtLeast(node.hello?.agent_version,"0.11.0"))
     return {label:"需 Agent 0.11.0+",tone:"warning",hint:"通过安全巡检统计 SSH 登录失败次数需要 Agent 0.11.0 或更高版本。"};
   if (managed) return {ready,label:installed ? "已安装" : "不可用",tone:installed ? "success" : "warning",
     action:supported ? "ssh_summary_remove" : null,
@@ -453,7 +454,7 @@ function sshActionTask({nodeId,plugin,action,allowed,progress,finish}) {
   const read = action === "ssh_summary", copy = sshActions[action];
   // Older Hubs default to the load release. The security entry must name
   // its exact plugin in both the Telegram challenge and the operation.
-  const operation = plugin.id === "nodepulse-load" ? {action} : {action,plugin:plugin.id};
+  const operation = plugin.id === "featherprobe-load" ? {action} : {action,plugin:plugin.id};
   const pluginLabel = pluginName(plugin) + " v" + plugin.version;
   const path = "/api/servers/" + encodeURIComponent(nodeId) + "/plugin-advanced";
   const controller = new AbortController();
@@ -632,10 +633,7 @@ function pluginInstallFailure(code, detail, agentVersion) {
       "仅允许 GitHub 跳转一次到受信任的附件域名。请核对仓库地址和网络重定向规则，勿改用第三方镜像。",detail);
     if (detail === "transfer_interrupted") return failure("下载附件","文件传输中断",
       "检查节点出口连接和代理的下载限制，网络恢复后重试。",detail);
-    if (agentVersion === "0.8.0") return failure("下载地址","Agent 使用旧仓库地址",pluginOriginHint);
-    const legacy = pluginAgentAtLeast(agentVersion,"0.0.0") && !pluginAgentAtLeast(agentVersion,"0.8.0");
-    return failure("下载附件","未能下载发布文件",legacy ?
-      "这个版本由面板转发附件。请检查节点到面板的 HTTPS 连接，以及面板能否从 GitHub 获取该版本。旧 Agent 未上报具体原因。" :
+    return failure("下载附件","未能下载发布文件",
       "请在节点检查 github.com、release-assets.githubusercontent.com 和 objects.githubusercontent.com 的 HTTPS 连接。未收到具体原因。");
   }
   if (code === "verification_failed") {
@@ -687,7 +685,7 @@ async function changePlugin(id, pluginId, action) {
         "网络测速（network.bulk）默认关闭。仅在勾选并单次确认后消耗流量，speed.cloudflare.com 可见节点出口 IP。安装或更新不会自动执行测评。")) return;
   if (manifest.standard_version === "1.1" && manifest.permissions.some(p => ["network.https","network.icmp","network.tcp_connect","network.tcp_route"].includes(p)) &&
       (action === "enable" || (action === "update" && info.entry.enabled))) {
-    const ipQuality = manifest.id === "nodepulse-ipquality";
+    const ipQuality = manifest.id === "featherprobe-ipquality";
     const description = ipQuality ? "" : manifest.metadata.description + "\n\n";
     const notice = mailcheckPlugin(manifest) ? mailcheckNotice : netdiagPlugin(manifest) ? netdiagNotice :
       ipQuality ? "检测时会向第三方服务发送本机公网 IP。" : "运行时会从此节点向外部服务发起请求。";
@@ -918,8 +916,8 @@ function confirmPluginRemoval(node, plugin, info) {
   $("plugin-confirm-title").textContent = "卸载 " + pluginName(plugin) + "？";
   $("plugin-confirm-node").textContent = node.name;
   $("plugin-confirm-policy").textContent = info.authorized ? "此节点仍保留安装权限。" :
-    pid === "nodepulse-media" ? "同时移除此插件的管理授权。" : "";
-  if (["nodepulse-load","nodepulse-security"].includes(pid) && node.hello?.capabilities?.includes("plugin_ssh_managed_v1"))
+    pid === "featherprobe-media" ? "同时移除此插件的管理授权。" : "";
+  if (["featherprobe-load","featherprobe-security"].includes(pid) && node.hello?.capabilities?.includes("plugin_ssh_managed_v1"))
     $("plugin-confirm-policy").textContent += "共享 SSH 采集器会保留，可在插件商店单独卸载。";
   dialog.returnValue = "cancel";
   dialog.onclose = () => {
@@ -968,8 +966,7 @@ function showPluginMenu(button, id, pid) {
   else if (!node.online) note("节点离线，恢复连接后可管理。");
   else if (info.waiting) note("正在等待 Agent 上报清单。");
   else if (!current) {
-    if (info.oldOrigin) add("store","查看 Agent 升级命令",() => openPluginStore(id,pid,true));
-    else add("store",info.entry || info.needsUpgrade || info.badArch ? "前往商店查看详情" : "前往商店安装",() => openPluginStore(id,pid));
+    add("store",info.entry || info.needsUpgrade || info.badArch ? "前往商店查看详情" : "前往商店安装",() => openPluginStore(id,pid));
   } else if (managed) {
     note(pluginAccess(plugin).label + " · " + pluginPermissionText(plugin));
     const enabled = info.entry.enabled;
@@ -978,9 +975,9 @@ function showPluginMenu(button, id, pid) {
     el.insertAdjacentHTML("beforeend",'<p class="np-wait" hidden>任务结束后可管理插件。</p>');
   } else {
     note("节点未授权面板管理插件。");
-    if (pid === "nodepulse-media") {
+    if (pid === "featherprobe-media") {
       const enabled = info.entry.enabled;
-      const cmd = `sudo chmod ${enabled ? "0644" : "0755"} /usr/local/libexec/nodepulse/nodepulse-media`;
+      const cmd = `sudo chmod ${enabled ? "0644" : "0755"} /usr/local/libexec/featherprobe/featherprobe-media`;
       const details = document.createElement("details");
       details.innerHTML = `<summary>在节点本地操作</summary><p>Agent 0.2.1 及以上，以 root 运行时可授权管理。</p>
         <code>${esc(grantManagement)}</code><p>手动${enabled?"停用":"启动"} Media</p><code>${esc(cmd)}</code>`;

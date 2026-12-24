@@ -7,7 +7,7 @@
   "manifest": {
     "cache_ttl_sec": 0,
     "category": "benchmark",
-    "id": "nodepulse-benchmark",
+    "id": "featherprobe-benchmark",
     "limits": {
       "memory_mib": 32,
       "min_interval_sec": 600,
@@ -95,13 +95,13 @@
     "artifacts": {
       "linux-aarch64": {
         "bytes": 1518488,
-        "sha256": "752a9c42956d6f7d9f1710827adeee0d1409aaa08fde5b960add18c678e559f4",
-        "signature": "da3619294e0b069c4ca09af46b96917f73df25107696bb5d8cae9521b141150a705d5976291ceae3ffaa5255bc6f01faf3556e7565dcb7773bd8fe341d2c1603"
+        "sha256": "ddb88ef5969aa020c061ae8df43bc65c8c348c3188d93bacfb1ef2e2a74f75c0",
+        "signature": "b2971c16f3254ecbec115a0e87e2d5812b35ba7d9b3392e99d99b850730f9e5ede2ae2e79a8752a0cbfd59b748d2e6a7bc25469cf29556213c0c611653cfd001"
       },
       "linux-x86_64": {
         "bytes": 1805184,
-        "sha256": "64929e0f2a66e8556566016ffacf26261a34f4b4a506c4c7092868ab1c0d646c",
-        "signature": "619c7b25ece97d94528b3aadce114590180f35a37ed4b853a1c76b650ca36686c7f85f7af2dd5b0e547378c7bc780d8b01c01ae8a3fcf5eca794f78f029c4c05"
+        "sha256": "ca19dcfac9b9ad101e2b202747f2d10d2f5ef356cf517c50995dfd7809e774a7",
+        "signature": "52be929f47950eabf45916357ba8f6ac4fc3d6de69ea9e3baccef7517d3aeb33fcec01edcde215f808a8c2e348bbf3850c7d251fab29459a96f11a2159e0bd09"
       }
     }
   },

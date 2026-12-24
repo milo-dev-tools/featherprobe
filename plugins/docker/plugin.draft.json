@@ -2,7 +2,7 @@
   "manifest": {
     "cache_ttl_sec": 15,
     "category": "system",
-    "id": "nodepulse-docker",
+    "id": "featherprobe-docker",
     "limits": {
       "memory_mib": 16,
       "min_interval_sec": 60,

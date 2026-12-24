@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Linux loopback test for closing a blocked PTY, reusing its ID and replaying it.
 
-Run python3 tests/test_term_pressure.py ./nodepulse-agent in an isolated Linux VM.
+Run python3 tests/test_term_pressure.py ./featherprobe-agent in an isolated Linux VM.
 """
 import os
 from pathlib import Path

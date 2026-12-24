@@ -102,7 +102,7 @@ pub(super) fn client(address: SocketAddr) -> Agent {
         .timeout_connect(Some(Duration::from_secs(5)))
         .timeout_per_read(Some(Duration::from_secs(5)))
         .timeout_per_write(Some(Duration::from_secs(5)))
-        .user_agent(concat!("NodePulse-Benchmark/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("FeatherProbe-Benchmark/", env!("CARGO_PKG_VERSION")))
         .build();
     Agent::with_parts(config, DefaultConnector::default(), Pinned(address))
 }

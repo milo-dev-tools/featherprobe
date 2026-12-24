@@ -3,6 +3,7 @@ import {netdiagID,validNetdiag} from "./netdiag.js";
 import {regionSpeedID,validRegionSpeed} from "./regionspeed.js";
 import media from "../../plugins/media/manifest.json" with { type: "json" };
 import previousMedia from "../../plugins/media/previous/manifest.json" with { type: "json" };
+import previousMedia020 from "../../plugins/media/previous/0.2.0/manifest.json" with { type: "json" };
 import previousLoad from "../public/plugins/load/0.2.0/plugin.json" with { type: "json" };
 import previousBenchmark from "../public/plugins/benchmark/0.2.0/plugin.json" with { type: "json" };
 import previousIPQuality from "../public/plugins/ipquality/0.1.0/plugin.json" with { type: "json" };
@@ -15,7 +16,7 @@ import { PluginAutomation } from "./plugin-automation.js";
 import { benchmarkPlan, BenchmarkConfirmations } from "./benchmark-confirmations.js";
 import { RouteHistory, supportsRouteHistory } from "./route-history.js";
 import { validTcpRoute } from "./tcp-route-report.js";
-import {mediaColumns,evidenceColumns,validMediaEvidence} from "./media-report.js";
+import {mediaColumns,evidenceColumns,mediaEvidenceVersion,validMediaEvidence} from "./media-report.js";
 import { ipMatrix, validIPQuality } from "./ipquality-report.js";
 import { validBenchmark } from "./benchmark-report.js";
 import { officialPlugin } from "./plugin-release.js";
@@ -99,7 +100,7 @@ export function createRegistry(manifests) {
   const entries = new Map();
   for (const manifest of manifests) {
     const { id, version, parameters } = manifest;
-    if (typeof id !== "string" || id.length > 48 || !/^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id)
+    if (typeof id !== "string" || id.length > 48 || !/^featherprobe-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id)
         || entries.has(id) || !releaseVersion(version) || manifest.manifest_version !== 1
         || manifest.schema_version !== 1 || !object(parameters) || Object.keys(parameters).length > 16
         || !normalize({}, manifest)) throw new Error("Invalid or duplicate plugin manifest: " + id);
@@ -110,8 +111,7 @@ export function createRegistry(manifests) {
 
 const generic = approved.map(genericManifest);
 const registry = createRegistry([media, ...generic]);
-// The legacy Worker download proxy knows only build-time releases. Dynamic
-// installs need an Agent that downloads from the renamed GitHub repository.
+// Minimum protocol level for installing an external signed descriptor.
 const directDownload = "0.8.1";
 function installMinimum(local, minimum) {
   return descriptorProof(local) && canUpdate(minimum,directDownload) ? directDownload : minimum;
@@ -182,7 +182,7 @@ export function inventory(msg, entries = registry, keepUnknown = false) {
       // moving a node. Retain only bounded inventory values, never a
       // manifest, URL or executable authorization from an Agent.
       if (keepUnknown && capabilities.includes("plugin_generic_v1") && typeof item?.id === "string" &&
-          item.id.length <= 48 && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(item.id) &&
+          item.id.length <= 48 && /^featherprobe-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(item.id) &&
           releaseVersion(item.version) && item.schema_version === 1 &&
           isDigest(item.descriptor_sha256) && typeof item.enabled === "boolean") {
         const {id,version,descriptor_sha256,enabled} = item;
@@ -383,25 +383,27 @@ function validMediaRows(rows, params, evidence) {
 // Key by object identity. The weak keys do not keep evicted Hubs alive.
 const adapters = new WeakMap();
 function registerMedia(item) {
-  if (item.id !== "nodepulse-media" || item.schema_version !== 1 || item.descriptor_sha256 != null ||
-      !["0.1.0","0.2.0"].includes(item.version) || !releaseFor(item,"x86_64") || !releaseFor(item,"aarch64"))
+  if (item.id !== "featherprobe-media" || item.schema_version !== 1 || item.descriptor_sha256 != null ||
+      (item.version !== "0.1.0" && !mediaEvidenceVersion(item.version)) ||
+      !releaseFor(item,"x86_64") || !releaseFor(item,"aarch64"))
     throw new Error("Invalid bundled Media release");
   adapters.set(item, {
-    validateRows: (rows,params) => validMediaRows(rows,params,item.version === "0.2.0"),
+    validateRows: (rows,params) => validMediaRows(rows,params,mediaEvidenceVersion(item.version)),
     timeout: p => Math.ceil(p.services.length * (p.ip === "both" ? 2 : 1) / p.jobs) * p.timeout + 15,
     ttl: (r, max) => r.results.some(row => ["network_error","unknown"].includes(row.status)) ? Math.min(300, max) : max,
   });
 }
 registerMedia(media);
 registerMedia(previousMedia);
+registerMedia(previousMedia020);
 function registerGeneric(item) {
   if (!releaseVersion(item.metadata.min_agent_version) ||
       !releaseFor(item, "x86_64") || !releaseFor(item, "aarch64"))
     throw new Error("Invalid generic release: " + item.id);
   adapters.set(item, {
     validateRows: (rows, params, duration) => validGenericRows(item.report, rows, params) &&
-      (item.id !== "nodepulse-backtrace" || validReturnPaths(rows, params)) &&
-      (item.id !== "nodepulse-load" || validDiagnostics(rows, params, item.version, duration)) &&
+      (item.id !== "featherprobe-backtrace" || validReturnPaths(rows, params)) &&
+      (item.id !== "featherprobe-load" || validDiagnostics(rows, params, item.version, duration)) &&
       (item.id !== mailcheckID || validMailcheck(rows,params,duration)) &&
       (item.id !== netdiagID || validNetdiag(rows,params,duration)) &&
       (item.id !== trinet.id || validTrinet(rows,params)) &&
@@ -418,16 +420,16 @@ for (const item of generic) registerGeneric(item);
 // These bundled releases predate the current catalog. Keep only the exact
 // reviewed descriptors for existing installs, never as download candidates.
 const bundledPrevious = [
-  [offlineBenchmark, "029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be"],
-  [previousBenchmark,"e97c02e4a90a7afcad70fac74923b1c3621f0a6a9b2ff844defd5acc0c4af237"],
-  [previousLoad,     "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa"],
-  [previousIPQuality,"852daeefb0d5b56ff27f37269c350f97b54907497b91c597e0cc5b4d8fae7f9b"],
+  [offlineBenchmark, "8677a0092dde3303e11aad7816ed92c301f6e652df72f5e5f55f261c2e189e20"],
+  [previousBenchmark,"5c6ac181001cffab9d062e2ee031c1600f7af2e99a2f5722c06f8747f13d3bb3"],
+  [previousLoad,     "09a273568566b7fbf3959a41771a069e5758df19f765d5bc37ef8a1c85af93e4"],
+  [previousIPQuality,"0c041d2ef189df90e37e42ae563af3192d3b93821122d3726aaede85902aae73"],
 ].map(([doc,descriptor_sha256]) => genericManifest({...doc,descriptor_sha256}));
 for (const item of bundledPrevious) registerGeneric(item);
 
 // Media v1 signs the binaries, without a descriptor digest. The internal
 // lookup key is never transmitted as a descriptor or used for other plugins.
-const mediaKey = "nodepulse-media@0.1.0";
+const mediaKey = version => "featherprobe-media@"+version;
 
 function safeSuccessor(current, next) {
   return canUpdate(current.version,next.version) &&
@@ -451,8 +453,11 @@ export class PluginStore {
     this.registry = new Map(entries);
     this.previous = new Map();
     for (const item of this.registry.values()) this.#retainBundled(item);
-    if (this.registry.get(media.id) === media && media.version === "0.2.0" && previousMedia.version === "0.1.0")
-      this.previous.set(mediaKey,previousMedia);
+    if (this.registry.get(media.id) === media) {
+      for (const prior of [previousMedia,previousMedia020]) {
+        if (canUpdate(prior.version,media.version)) this.previous.set(mediaKey(prior.version),prior);
+      }
+    }
     this.pinCount = 0;
     this.sql = hub.sql;
     this.confirmations = new BenchmarkConfirmations(hub);
@@ -552,7 +557,7 @@ export class PluginStore {
   // a job already bound to that digest. The browser cannot select a version.
   resolve(id, binding) {
     const prior = id === media.id && binding?.descriptor_sha256 == null
-      ? this.previous.get(mediaKey) : isDigest(binding?.descriptor_sha256) && this.previous.get(binding.descriptor_sha256);
+      ? this.previous.get(mediaKey(binding?.version)) : isDigest(binding?.descriptor_sha256) && this.previous.get(binding.descriptor_sha256);
     return prior && prior.id === id && prior.version === binding?.version &&
       prior.schema_version === binding.schema_version ? prior : this.registry.get(id);
   }
@@ -753,7 +758,6 @@ export class PluginStore {
     const att = ws.deserializeAttachment();
     // Only this version downloads from the old repository directly. Earlier
     // clients still use the panel's pinned bridge. Keep local controls usable.
-    if (installs && att?.agent_version === "0.8.0") return reject("unsupported_version", 409);
     if (listed && (!releaseVersion(att.agent_version) ||
         canUpdate(att.agent_version,installMinimum(manifest,listed.display.min_agent_version))))
       return reject("unsupported_version", 409);
@@ -1007,7 +1011,7 @@ export class PluginStore {
     const profile=permissionProfile(manifest);
     if (id===benchmark.id || id===regionSpeedID || id===mailcheckID || id===netdiagID || id===trinet.id || id===tcpRoute.id || profile.tier!=="normal" || profile.high_cost ||
         (id===sshSummary.id && manifest.parameters.processes && p.processes!=="summary") ||
-        (id==="nodepulse-security" && manifest.parameters.detail && p.detail!=="summary")) return "policy_denied";
+        (id==="featherprobe-security" && manifest.parameters.detail && p.detail!=="summary")) return "policy_denied";
     const ws=this.hub.agentSocket(node.id);
     const att=ws?.deserializeAttachment();
     const problem=this.readyToRun(node,manifest,att);

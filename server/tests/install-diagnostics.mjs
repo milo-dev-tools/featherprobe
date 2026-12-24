@@ -9,7 +9,7 @@ import {inventory, PluginStore} from "../src/plugins.js";
 import {beforePublication} from "./signed-plugin-fixture.mjs";
 import {manifest as next} from "./diagnostics-fixture.mjs";
 
-const origin="https://panel.invalid", load=next.id, media="nodepulse-media";
+const origin="https://panel.invalid", load=next.id, media="featherprobe-media";
 const capabilities=["plugins_v1","plugin_manage_v1","plugin_install_v1","plugin_generic_v1"];
 const entry=({id,version,schema_version,descriptor_sha256},enabled=true)=>
   ({id,version,schema_version,enabled,...(descriptor_sha256 && {descriptor_sha256})});
@@ -61,18 +61,14 @@ function fixture(t,{beforeUpdate=false}={}) {
     async restart(){store=new PluginStore(hub,entries);await store.ready();}};
 }
 
-test("only Agent 0.8.0 is blocked by repository migration, and only for downloads",async t=>{
+test("FeatherProbe installs and updates use the pinned download and retain failure diagnostics",async t=>{
   const f=fixture(t);
   for (const id of [load,media]) {
     const m=f.store.registry.get(id);
     const old=id===load?snapshot:{...entry(m),version:"0.0.9"};
     for (const action of ["install","update"]) {
       f.report(action==="install"?[]:[old]);
-      f.att.agent_version="0.8.0";
-      const sent=f.frames.length;
-      assert.equal((await f.manage(id,{action},409)).error,"unsupported_version");
-      assert.equal(f.frames.length,sent);
-      for (const version of ["0.7.0","0.8.1"]) {
+      for (const version of ["0.14.0"]) {
         f.att.agent_version=version;
         const job=await f.start(action,id);
         assert.deepEqual(f.frames.at(-1).release,m.artifacts["linux-aarch64"]);
@@ -83,7 +79,7 @@ test("only Agent 0.8.0 is blocked by repository migration, and only for download
         assert.equal(result.retained_version,action==="update"?old.version:undefined);
       }
     }
-    f.att.agent_version="0.8.0";
+    f.att.agent_version="0.14.0";
     f.report([entry(m)]);
     const disable=await f.start("disable",id);
     disable.reply({ok:true,plugins:[entry(m,false)]});

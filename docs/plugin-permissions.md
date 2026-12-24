@@ -44,7 +44,7 @@
 | 接口 | 约束 |
 | --- | --- |
 | `GET /api/plugins` | 由服务端为支持的插件生成独立的 `permission_profiles`，按 ID 查找，校验版本和描述摘要，保留签名原文 |
-| `POST /api/telegram/start` | 提交 `purpose=plugin`、`server_id`、`action` 和可选的 `plugin`（默认 `nodepulse-load`，另一项为 `nodepulse-security`）。绑定当前会话、连接、清单、节点、动作和已审核插件版本。凭证不能跨动作复用 |
+| `POST /api/telegram/start` | 提交 `purpose=plugin`、`server_id`、`action` 和可选的 `plugin`（默认 `featherprobe-load`，另一项为 `featherprobe-security`）。绑定当前会话、连接、清单、节点、动作和已审核插件版本。凭证不能跨动作复用 |
 | `POST /api/servers/{id}/plugin-advanced` | 仅接受 `action`、可选的 `plugin`，以及 `totp`、`proof` 二选一。返回 HTTP 202 和任务 ID。与其他安装和检测互斥。仅读取有 60 秒冷却，安装不会延迟首次读取，重装不会清除冷却 |
 | `GET /api/servers/{id}/plugin-advanced/{run_id}` | 仅原会话可查询。安装与卸载返回状态，读取成功才返回汇总值。清单变化或连接失效后不可继续查看汇总 |
 | `POST /api/servers/{id}/plugin-advanced/{run_id}/cancel` | 仅允许原会话取消读取。安装与卸载在确认前可以放弃，派发后不支持取消 |

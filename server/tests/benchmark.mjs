@@ -34,10 +34,10 @@ test("only the reviewed, signed hardware profile is eligible, never a display ov
   assert.equal(release.min_agent_version,"0.12.0");
   assert(!(await catalog().json()).plugins.some(p=>p.descriptor_sha256===release.descriptor_sha256));
   assert.throws(()=>displayFields({...release,category:"tools"},release));
-  assert.throws(()=>displayFields(release,{...release,id:"nodepulse-other"}));
+  assert.throws(()=>displayFields(release,{...release,id:"featherprobe-other"}));
   await assert.rejects(verifiedRelease({...signed(),community_json:"{}"}));
   for (const edit of [
-    d => d.manifest.id = "nodepulse-other", d => d.manifest.version = "0.3.0",
+    d => d.manifest.id = "featherprobe-other", d => d.manifest.version = "0.3.0",
     d => d.manifest.name = "other", d => d.metadata.author = "@someone",
     d => d.metadata.min_agent_version = "0.9.0", d => d.manifest.category = "system",
     d => d.manifest.permissions.push("network.https"), d => d.manifest.permissions.pop(),
@@ -88,7 +88,7 @@ test("one-use approvals survive hibernation and fail on expiry, connection, inve
   const offline = benchmarkPlan(node,{...prior.manifest,cost:prior.cost},{items:["cpu"],seconds:1,disk_mib:64});
   assert(!Object.hasOwn(offline.budget,"network_bytes"));
   assert.deepEqual(benchmarkUpgradePermissions(prior.manifest,draft.manifest),["network.bulk"]);
-  for (const patch of [{id:"nodepulse-other"},{version:"0.2.1"},{permissions:[...draft.manifest.permissions,"network.https"]}])
+  for (const patch of [{id:"featherprobe-other"},{version:"0.2.1"},{permissions:[...draft.manifest.permissions,"network.https"]}])
     assert(!benchmarkUpgradePermissions(prior.manifest,{...draft.manifest,...patch}));
   const now = Date.now();
   const issue = () => new BenchmarkConfirmations(hub).prepare("alice",att,plan,()=>1,now);
@@ -311,7 +311,7 @@ for (const next of [null,advanced,deep]) test("local Worker install, dispatch, a
   await until(async()=> (await api(second+"/"+runB.run_id)).code==="insufficient_space");
   const c = await api("servers",{name:"测评升级"},201);
   const upgrade = "servers/"+c.id+"/plugins/"+plugin+"/manage";
-  const old = {id:plugin,version:"0.1.0",descriptor_sha256:"029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be",enabled:true,schema_version:1};
+  const old = {id:plugin,version:"0.1.0",descriptor_sha256:"8677a0092dde3303e11aad7816ed92c301f6e652df72f5e5f55f261c2e189e20",enabled:true,schema_version:1};
   await connect(c,agent,caps,[old]);
   for (const approved_permissions of [undefined,[],["network.bulk","network.https"]])
     assert.equal((await api(upgrade,{action:"update",approved_permissions},403)).error,"confirmation_required");

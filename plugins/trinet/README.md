@@ -1,4 +1,4 @@
-# 全国三网质量 · nodepulse-trinet 0.1.0
+# 全国三网质量 · featherprobe-trinet 0.1.0
 
 从所选服务器向电信、联通、移动的省级测试点建立 TCP 连接，按地区查看建连时间、波动和超时。点击表格中的数字或失败状态可展开明细。例如，北京移动成功 2 次、超时 1 次时，延迟仅取 2 次成功样本，建连超时率为 33.3%。
 
@@ -55,10 +55,10 @@ npm --prefix server run test:trinet
 
 浏览器交互测试需 Chrome 和 Node 可解析的 `playwright-core`，缺少模块时该项会跳过。Agent 的 [Linux 隔离测试](../../agent/src/plugins/trinet/tests.rs)另需仅有回环网卡的临时虚拟机、测试签名和模拟地址。请勿在真实节点运行该测试。
 
-编译后，`nodepulse-trinet --help`、`--version`、`--list` 均不联网。只有 `--json` 执行实际检测。下例说明参数形式，会产生真实网络连接，不属于离线验收命令。
+编译后，`featherprobe-trinet --help`、`--version`、`--list` 均不联网。只有 `--json` 执行实际检测。下例说明参数形式，会产生真实网络连接，不属于离线验收命令。
 
 ```sh
-nodepulse-trinet --json --regions bj,sh --carriers ct,cm --ip 6 --samples 3
+featherprobe-trinet --json --regions bj,sh --carriers ct,cm --ip 6 --samples 3
 ```
 
 正常输出一行 JSON，参见[固定样本](report.example.json)。逐目标失败保留结果行，参数非法退出码为 2，无法生成报告时为 1。命令行直接运行不经过 Agent 的限频和隔离。

@@ -3,6 +3,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import media from "../../plugins/media/manifest.json" with {type:"json"};
 import previous from "../../plugins/media/previous/manifest.json" with {type:"json"};
+import prior from "../../plugins/media/previous/0.2.0/manifest.json" with {type:"json"};
 import oldReport from "../../docs/plugin-v1/media.report.example.json" with {type:"json"};
 import example from "../../plugins/media/next/report.example.json" with {type:"json"};
 import {localPluginWorker} from "./route-worker-fixture.mjs";
@@ -15,7 +16,17 @@ const manifest = media;
 const plugin=media.id;
 const row=(service,ip=4)=>example.results.find(r=>r.service===service && r.ip_version===ip);
 
-test("installed Media 0.1 and 0.2 each accept only their own report schema",()=>{
+test("all three signed Media releases accept only their own version and report schema",()=>{
+  assert.deepEqual([previous.version,prior.version,manifest.version],["0.1.0","0.2.0","0.2.1"]);
+  const oldEvidence = {...example,version:prior.version};
+  assert(validReport(oldEvidence,normalize({}),prior));
+  assert(!validReport(oldEvidence,normalize({}),manifest));
+  assert(!validReport(example,normalize({}),prior));
+  assert.deepEqual(shareSnapshot(prior,oldEvidence,false).results,example.results);
+  assert.deepEqual(evaluateReport(prior,oldEvidence,null),evaluateReport(manifest,example,null));
+  const future = {...manifest,version:"0.2.2"};
+  assert(!validReport({...example,version:future.version},normalize({}),future));
+  assert.equal(shareSnapshot(future,{...example,version:future.version},false),null);
   const params=normalize({services:["netflix"]});
   assert(validReport(oldReport,params,previous));
   assert(!validReport(oldReport,params,manifest));

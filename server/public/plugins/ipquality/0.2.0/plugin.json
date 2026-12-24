@@ -2,7 +2,7 @@
   "manifest": {
     "cache_ttl_sec": 300,
     "category": "network",
-    "id": "nodepulse-ipquality",
+    "id": "featherprobe-ipquality",
     "limits": {
       "memory_mib": 32,
       "min_interval_sec": 300,
@@ -21,13 +21,13 @@
     "artifacts": {
       "linux-aarch64": {
         "bytes": 1543320,
-        "sha256": "db97a666e4f66a7911ff7b1f1a94fe1e619dea33e8ca4d10f49b50da448a9a39",
-        "signature": "f7076edf568586ff10008dab7e7ac20c3d93d511009fda88c951a89f04432f43f053ba4b163d2df74fe48a89aaf3af6943cd65279f576c042e77ded0c0b6f309"
+        "sha256": "a03393ff8657d670e8ba102f220b95a6932777731e821593358018a7210e4be5",
+        "signature": "b14bbcfb93bd9c8b64bcafc7e0bdcd4268b98068489a601829ddfae809d6c25e05b733d660e46c716152770c09a2e77ffbd67bcd688909ccde601368f577680d"
       },
       "linux-x86_64": {
         "bytes": 1813408,
-        "sha256": "e4405ea61990ac89fe74cfcd91f082708f993ae69299a36b3ad9a37a3ec1b630",
-        "signature": "c427140036f3052b60b424c96a7afecc35bf20daa944a4693fcf3ddc81c5a0cbec9b663d7f8ab9f509cd8a8cf350d441acc24feb95af068e4bd6abab7afdcf05"
+        "sha256": "cac8429cda8d4003f4b18cf212e83f05cd0074a4e0bc35c6e4ffae3c93f736b7",
+        "signature": "d853dd116c263c518acfb055dd157b4b28bafe7dd006b7bad96dd787d4145aeeb30015b309f0d807b411f13b93ef20cbc845a7ee8a3ddb5816d0c58d2c931e06"
       }
     }
   },

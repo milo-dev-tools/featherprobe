@@ -3,7 +3,7 @@
 //! returned addresses. seccomp restricts socket types, not remote destinations.
 use serde_json::{json, Value};
 
-pub(super) const ID: &str = "nodepulse-trinet";
+pub(super) const ID: &str = "featherprobe-trinet";
 const REGIONS: [&str; 31] = [
     "bj", "tj", "he", "sx", "nm", "ln", "jl", "hl", "sh", "js", "zj", "ah", "fj", "jx", "sd", "ha",
     "hb", "hn", "gd", "gx", "hi", "cq", "sc", "gz", "yn", "xz", "sn", "gs", "qh", "nx", "xj",

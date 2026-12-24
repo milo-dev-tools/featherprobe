@@ -107,7 +107,7 @@ async function main() {
   });
   ok(login.status === 200, "POST /api/login with ADMIN_PASSWORD -> 200");
   const cookie = (login.headers.get("set-cookie") || "").split(";")[0];
-  ok(cookie.startsWith("np_session="), "login sets np_session cookie");
+  ok(cookie.startsWith("fp_session="), "login sets fp_session cookie");
   ok(/httponly/i.test(login.headers.get("set-cookie") || ""), "session cookie is HttpOnly");
   const auth = { cookie, "content-type": "application/json" };
   const me = await (await fetch(`${BASE}/api/me`, { headers: auth })).json();
@@ -121,7 +121,7 @@ async function main() {
   });
   ok(createdRes.status === 201, "POST /api/servers -> 201");
   const created = await createdRes.json();
-  ok(created.id && created.token?.startsWith("np_"), "create returns id + one-time token");
+  ok(created.id && created.token?.startsWith("fp_"), "create returns id + one-time token");
   ok(created.install_command.includes(created.id) && created.install_command.includes("install.sh"),
     "install command contains server id and install.sh");
   ok(created.terminal_enabled === false, "terminal is disabled by default");

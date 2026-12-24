@@ -1488,7 +1488,7 @@ const nodeReport = reportPicker("d-report", "跟随全局", () => renderReportSt
 const defaultReport = reportPicker("setting-report", "沿用本机", showDefaultInterval);
 function syncAgentRelease(release) {
   if (!release || !/^\d+\.\d+\.\d+$/.test(release.version) ||
-      release.page !== "https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v"+release.version) return;
+      release.page !== "https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v"+release.version) return;
   state.agentRelease = release;
   $("bundled-agent-version").textContent = release.version;
   $("agent-release-page").href = release.page;

@@ -127,7 +127,7 @@ test("loopback panel shows real history decisions, saves an opt-in and confirms 
   await page.click("#pr-run");
   await state("bj_ct","changed").waitFor();
   assert.equal(writes.length,2);
-  assert.equal(writes[1].plugin,"nodepulse-backtrace");
+  assert.equal(writes[1].plugin,"featherprobe-backtrace");
   assert.equal(writes[1].refresh,true);
   assert.match(await history.innerText(),/AS4809[\s\S]*AS4134/);
   await snap("icmp-confirmed",page.locator(".pr-report"));

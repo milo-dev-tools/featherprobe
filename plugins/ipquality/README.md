@@ -1,4 +1,4 @@
-# IP 质量（nodepulse-ipquality 0.1.0）
+# IP 质量（featherprobe-ipquality 0.1.0）
 
 探测**本机出口 IP** 的质量，不需要、也不接受输入 IP。IPv4 与 IPv6 出口分别探测，
 报告固定 11 行：汇总、两族出口地址，以及每族四个数据源的结果。

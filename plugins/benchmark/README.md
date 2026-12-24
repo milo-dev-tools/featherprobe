@@ -4,7 +4,7 @@
 
 ## 接入与确认
 
-[GitHub Release](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-benchmark-v0.2.0) 提供两种 Linux 架构的程序、签名描述和校验和。安装与运行要求 Agent 0.12.0 或更高版本，且节点已协商 `plugin_benchmark_v1`。每次运行前请核对节点、插件版本、选项、CPU 占用、磁盘写入量和网络流量。取消、超时或更改参数都需要重新确认。已安装插件不会自动运行。
+[GitHub Release](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-benchmark-v0.2.0) 提供两种 Linux 架构的程序、签名描述和校验和。安装与运行要求 Agent 0.12.0 或更高版本，且节点已协商 `plugin_benchmark_v1`。每次运行前请核对节点、插件版本、选项、CPU 占用、磁盘写入量和网络流量。取消、超时或更改参数都需要重新确认。已安装插件不会自动运行。
 
 从 0.1.0 升级时需确认新增的 `network.bulk` 权限。已安装的旧版仍可运行原来的硬件项目。签名描述限定 `benchmark` 分类及 `cpu.benchmark`、`disk.temporary`、`system.read`、`network.bulk` 权限。未选择网络时，Agent 保持进程禁网。只有选中网络并逐次确认后，Agent 才允许本次进程使用 DNS 和 HTTPS。详见[插件标准](../../docs/plugin-standard.md#73-硬件测评逐次确认)。
 
@@ -80,4 +80,4 @@ cargo run --release --locked -- --json --items network --network-mib 10 --ip aut
 cargo run --release --locked -- --json --items cpu,memory,disk,network --disk-mib 16 --seconds 1 --network-mib 10 --ip 4
 ```
 
-参数错误时退出码为 2 且 stdout 为空。`--help` 含磁盘写入与网络流量的提示，`--version` 输出 `nodepulse-benchmark 0.2.0`，两者离线可用。
+参数错误时退出码为 2 且 stdout 为空。`--help` 含磁盘写入与网络流量的提示，`--version` 输出 `featherprobe-benchmark 0.2.0`，两者离线可用。

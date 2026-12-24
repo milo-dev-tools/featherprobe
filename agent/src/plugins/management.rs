@@ -12,7 +12,7 @@ use std::os::unix::{
 };
 
 const MARKER: &CStr = c".media-managed";
-const MEDIA: &CStr = c"nodepulse-media";
+const MEDIA: &CStr = c"featherprobe-media";
 const DENIED: &str = "policy_denied";
 
 pub(super) fn open_at(dir: &File, name: &CStr, flags: i32) -> Result<File> {
@@ -20,7 +20,7 @@ pub(super) fn open_at(dir: &File, name: &CStr, flags: i32) -> Result<File> {
     let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
     if fd < 0 {
         return Err(
-            if name.to_bytes().starts_with(b"nodepulse-")
+            if name.to_bytes().starts_with(b"featherprobe-")
                 && io::Error::last_os_error().kind() == io::ErrorKind::NotFound
             {
                 "not_installed"
@@ -62,7 +62,7 @@ fn open_plugin_dir() -> Result<File> {
     }
     let mut dir = File::open("/").map_err(|_| DENIED)?;
     trusted_dir(&dir)?;
-    for name in [c"usr", c"local", c"libexec", c"nodepulse"] {
+    for name in [c"usr", c"local", c"libexec", c"featherprobe"] {
         dir = open_at(&dir, name, libc::O_DIRECTORY)?;
         trusted_dir(&dir)?;
     }
@@ -333,7 +333,7 @@ mod tests {
     #[ignore = "requires root, a writable /tmp, and the pinned Media binary as a read-only fixture"]
     fn managed_media_lifecycle() {
         // Only a fresh, private scratch directory is ever passed to apply().
-        let path = std::env::temp_dir().join(format!("nodepulse-test-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("featherprobe-test-{}", std::process::id()));
         fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
         let dir = File::open(&path).unwrap();
         trusted_dir(&dir).unwrap();

@@ -24,7 +24,7 @@ test("only the reviewed dedicated profile can request regional traffic",async()=
   assert.equal((await verifiedRelease(signedDraft(draft))).id,plugin);
   assert(permissionProfile(manifest).high_cost);
   for (const edit of [
-    d=>d.manifest.id="nodepulse-test", d=>d.manifest.category="benchmark",
+    d=>d.manifest.id="featherprobe-test", d=>d.manifest.category="benchmark",
     d=>d.manifest.version="0.2.0",d=>d.metadata.author="@someone",d=>d.metadata.min_agent_version="0.12.0",
     d=>d.manifest.permissions.push("network.https"),d=>d.manifest.limits.min_interval_sec=5,
     d=>d.manifest.parameters.network_mib.maximum=101,d=>d.manifest.parameters.targets.choices.push("extra"),

@@ -41,7 +41,7 @@ npm --prefix server run preview:plugins -- --tcproute
 
 ## 授权与限制
 
-`nodepulse-tcproute` 独立声明 `network.tcp_route`。用户在面板启用插件后，节点还须允许本机管理、通过签名和描述摘要审核，并在本机显式授权 TCP 代测。策略默认关闭。未启用返回 `tcp_route_disabled`，未通过审核返回 `policy_denied`。详情见 [Agent 说明](../../agent/README.md)。无需调整 `ping_group_range`，不借用旧 ICMP 代测权限。
+`featherprobe-tcproute` 独立声明 `network.tcp_route`。用户在面板启用插件后，节点还须允许本机管理、通过签名和描述摘要审核，并在本机显式授权 TCP 代测。策略默认关闭。未启用返回 `tcp_route_disabled`，未通过审核返回 `policy_denied`。详情见 [Agent 说明](../../agent/README.md)。无需调整 `ping_group_range`，不借用旧 ICMP 代测权限。
 
 Agent 仅解析 [Zstatic 固定测试点](https://www.zstaticcdn.com/) 的绝对域名 `{region}-{carrier}-v{ip}.ip.zstaticcdn.com.`，每个目标只解析一次，过滤非公网地址，同一任务内锁定该目标的地址。端口固定为 TCP 80，不发送应用数据。无自定义地址、端口、载荷或命令入口。目标可见节点出口 IP，解析器可见测试域名。真实运行前须确认对方的使用范围。
 

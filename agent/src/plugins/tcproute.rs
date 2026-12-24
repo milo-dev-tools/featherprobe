@@ -17,9 +17,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) const ID: &str = "nodepulse-tcproute";
+pub(super) const ID: &str = "featherprobe-tcproute";
 // Only this signed descriptor may use the separately enabled TCP broker.
-const APPROVED: &str = "c620d3f5597d7e29ee24340c81c9784d6aee891d4f562317ccc886674444ecf5";
+const APPROVED: &str = "1d0902d363b38b1d3d4328e6a1b9a59cc7f1e120c57e8704f6b1aae8eb706092";
 const REGIONS: [&str; 4] = ["bj", "sh", "gd", "sc"];
 const CARRIERS: [&str; 3] = ["ct", "cu", "cm"];
 const PORT: u16 = 80;

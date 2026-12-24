@@ -30,7 +30,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "nodepulse-tcproute"
+name = "featherprobe-tcproute"
 version = "0.1.0"
 dependencies = [
  "miniz_oxide",

@@ -1,7 +1,7 @@
 //! Metadata and local settings only. No external check is ever launched.
 use std::process::{Command, Output};
 fn cli(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_nodepulse-netdiag"))
+    Command::new(env!("CARGO_BIN_EXE_featherprobe-netdiag"))
         .env_clear()
         .args(args)
         .output()
@@ -9,7 +9,7 @@ fn cli(args: &[&str]) -> Output {
 }
 #[test]
 fn metadata_and_local_only_are_offline() {
-    assert_eq!(cli(&["--version"]).stdout, b"nodepulse-netdiag 0.1.0\n");
+    assert_eq!(cli(&["--version"]).stdout, b"featherprobe-netdiag 0.1.0\n");
     assert_eq!(cli(&["--list"]).stdout, b"[\"local\",\"bgp\",\"nat\"]\n");
     let help = String::from_utf8(cli(&["--help"]).stdout).unwrap();
     assert!(help.contains("local only") && help.contains("--ip"));

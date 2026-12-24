@@ -4,10 +4,10 @@
 // text. Never include raw plugin fields, parameters, addresses or log messages.
 const nodeBriefs = (() => {
   const checks = [
-    {id:"nodepulse-ipquality", label:"IP 质量", hint:"查看出口风险分与多家来源的分类"},
-    {id:"nodepulse-backtrace", label:"回程线路", hint:"检查运营商线路与末跳可达性"},
-    {id:"nodepulse-media", label:"服务可达性", hint:"检测流媒体和 AI 服务的公开页面"},
-    {id:"nodepulse-benchmark", label:"硬件测评", hint:"跑分与可选测速，逐次确认用量"},
+    {id:"featherprobe-ipquality", label:"IP 质量", hint:"查看出口风险分与多家来源的分类"},
+    {id:"featherprobe-backtrace", label:"回程线路", hint:"检查运营商线路与末跳可达性"},
+    {id:"featherprobe-media", label:"服务可达性", hint:"检测流媒体和 AI 服务的公开页面"},
+    {id:"featherprobe-benchmark", label:"硬件测评", hint:"跑分与可选测速，逐次确认用量"},
   ];
   const metrics = {cpu:"CPU", memory:"内存", disk:"磁盘", offline:"节点离线"};
 
@@ -54,7 +54,7 @@ const nodeBriefs = (() => {
   // Summaries are deliberately pinned to known semantics, including units.
   function summarize(plugin, rows) {
     const number = n => Number(n.toFixed(2));
-    if (plugin.id === "nodepulse-ipquality" && plugin.version === "0.1.0") {
+    if (plugin.id === "featherprobe-ipquality" && plugin.version === "0.1.0") {
       const summary = rows.find(r => r.kind === "summary");
       const labels = {risk:"高风险",notice:"需要关注",ok:"正常",unavailable:"无法判断"};
       if (!summary || !Object.hasOwn(labels,summary.status)) return;
@@ -63,7 +63,7 @@ const nodeBriefs = (() => {
       return labels[summary.status] + (conflict ? "（来源分类有分歧）" : "") +
         (Number.isFinite(score) ? "，ScoreIP 风险分 " + number(score) : "，未取得 ScoreIP 分数");
     }
-    if (plugin.id === "nodepulse-backtrace" && plugin.version === "0.2.0") {
+    if (plugin.id === "featherprobe-backtrace" && plugin.version === "0.2.0") {
       const targets = new Set(rows.map(r => r.target));
       const reached = new Set(rows.filter(r => r.status === "reached").map(r => r.target));
       const paths = new Set(rows.filter(r => r.status === "hop" && Object.hasOwn(returnNetworks,r.line) &&
@@ -71,7 +71,7 @@ const nodeBriefs = (() => {
       return `${reached.size}/${targets.size} 个目标到达末跳，${paths.size} 条路径识别出骨干网` +
         (targets.size > reached.size ? "（未到达可能受 ICMP 限制）" : "");
     }
-    if (plugin.id === "nodepulse-media" && plugin.version === "0.1.0") {
+    if (plugin.id === "featherprobe-media" && plugin.version === "0.1.0") {
       const count = key => rows.filter(r => r.status === key).length;
       const labels = {reachable:"可达",restricted:"受限",unknown:"无法确认",network_error:"网络异常"};
       const parts = Object.entries(labels).filter(([key]) => count(key))
@@ -79,7 +79,7 @@ const nodeBriefs = (() => {
       if (parts.length) return "公开页面" + parts.join("，") + "（按服务和 IP 版本计，不代表可播放）";
       return;
     }
-    if (plugin.id === "nodepulse-benchmark" && ["0.1.0","0.2.0"].includes(plugin.version)) {
+    if (plugin.id === "featherprobe-benchmark" && ["0.1.0","0.2.0"].includes(plugin.version)) {
       const parts = [];
       for (const [kind,name,unit] of [
         ["cpu_score","单核","分"], ["memory_mib_s","内存","MiB/s"], ["disk_write_mib_s","写盘","MiB/s"],
@@ -104,9 +104,9 @@ const nodeBriefs = (() => {
         !Array.isArray(report.results) || !report.results.length || !Number.isSafeInteger(report.checked_at_ms))
       return "请在原报告中核对版本和数据";
     let summary = summarize(plugin,report.results);
-    if (!summary && (plugin.id === "nodepulse-media" && plugin.version === "0.2.0" ||
-        plugin.id === "nodepulse-ipquality" && plugin.version === "0.2.0" ||
-        plugin.id === "nodepulse-benchmark" && ["0.3.0","0.4.0"].includes(plugin.version))) {
+    if (!summary && (plugin.id === "featherprobe-media" && mediaLabels.hasEvidence(plugin.version) ||
+        plugin.id === "featherprobe-ipquality" && plugin.version === "0.2.0" ||
+        plugin.id === "featherprobe-benchmark" && ["0.3.0","0.4.0"].includes(plugin.version))) {
       // The newer formats share the same reviewed, redacted fields as the checkup export.
       const {shared} = checkupReport.summarize(plugin,run);
       summary = shared?.map(([key,value]) => key + " " + value).join("，");

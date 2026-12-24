@@ -5,8 +5,9 @@ import {once} from "node:events";
 import {setTimeout as delay} from "node:timers/promises";
 import WebSocket from "ws";
 import {startLocalWorker} from "./auth-fixture.mjs";
-import {serveFixture,snapshot} from "./feed-fixture.mjs";
-import sample from "../../docs/project-plugins.example.json" with {type:"json"};
+import {serveFixture,snapshot,storeCatalog} from "./feed-fixture.mjs";
+
+const sample = await storeCatalog();
 
 test("catalog updates in the panel never replace install permissions or strand installed plugins",async t=>{
   let catalog=sample;
@@ -33,7 +34,7 @@ test("catalog updates in the panel never replace install permissions or strand i
   for (const entry of first.project.entries)
     assert.equal(entry.release_url,"https://github.com/milo-dev-tools/featherprobe/releases/tag/"+entry.id+"-v"+entry.version);
   const node=await api("servers",{name:"项目目录回归"},201);
-  const raw=first.plugins.find(p=>p.id==="nodepulse-media");
+  const raw=first.plugins.find(p=>p.id==="featherprobe-media");
   const manage="servers/"+node.id+"/plugins/"+raw.id+"/manage";
   ws=new WebSocket(hub.base.replace("http:","ws:")+"/ws/agent",{
     headers:{"x-server-id":node.id,authorization:"Bearer "+node.token}

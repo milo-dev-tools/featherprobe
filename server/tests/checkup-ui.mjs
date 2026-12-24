@@ -18,7 +18,7 @@ test("checkup browser flow on an isolated simulated node",{
   const origin="http://127.0.0.1:"+port;
   const demo=spawn(process.execPath,["tests/plugin-preview.mjs","--checkup"],{
     cwd:new URL("../",import.meta.url),
-    env:{...process.env,PORT:String(port),CHECKUP_FAIL:"nodepulse-media"},
+    env:{...process.env,PORT:String(port),CHECKUP_FAIL:"featherprobe-media"},
     stdio:["ignore","pipe","inherit"],
   });
   t.after(()=>demo.kill());
@@ -92,7 +92,7 @@ test("checkup browser flow on an isolated simulated node",{
   assert.deepEqual(posts,[]);
   await page.click("#cu-start");
   await done();
-  assert.deepEqual(posts.map(r=>r.plugin),standard.map(k=>"nodepulse-"+k));
+  assert.deepEqual(posts.map(r=>r.plugin),standard.map(k=>"featherprobe-"+k));
   assert.deepEqual(posts[1].params.checks,["local"]);
   assert.equal(posts[0].params.processes,"summary");
   assert.equal(posts[2].params.detail,"summary");
@@ -187,7 +187,7 @@ test("checkup browser flow on an isolated simulated node",{
   await done();
   assert.match(await status("benchmark"),/^(ok|partial)$/);
   assert.equal(await status("regionspeed"),"skipped");
-  assert.deepEqual(posts.filter(r=>r.confirm===true).map(r=>r.plugin),["nodepulse-benchmark"]);
+  assert.deepEqual(posts.filter(r=>r.confirm===true).map(r=>r.plugin),["featherprobe-benchmark"]);
   await page.click("#cu-preview");
   assert.equal(await page.isChecked("[data-export=benchmark]"),false);
   assert(await page.isDisabled("#cu-md"));
@@ -219,7 +219,7 @@ test("checkup browser flow on an isolated simulated node",{
   await done();
   assert.equal(await status("benchmark"),"skipped");
   assert.match(await status("regionspeed"),/^(ok|partial)$/);
-  assert.deepEqual(posts.filter(r=>r.confirm===true).map(r=>r.plugin),["nodepulse-regionspeed"]);
+  assert.deepEqual(posts.filter(r=>r.confirm===true).map(r=>r.plugin),["featherprobe-regionspeed"]);
   await page.click("#cu-again");
   await page.click("[data-preset=local]");
   await page.check("#cu-refresh");

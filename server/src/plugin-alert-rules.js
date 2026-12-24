@@ -2,13 +2,14 @@
 // text, arbitrary enum values or even a descriptor's labels in outbound text.
 import { ipMatrix, ipScoreLabels, ipSignals } from "./ipquality-report.js";
 import { benchmark, benchmarkHasRandomIO, sshSummary } from "./plugin-contract.js";
+import { mediaEvidenceVersion } from "./media-report.js";
 
-const media = "nodepulse-media";
+const media = "featherprobe-media";
 const services = { netflix:"Netflix", disneyplus:"Disney+", youtube_premium:"YouTube Premium",
   prime_video:"Prime Video", hbo_max:"HBO Max", spotify:"Spotify", tiktok:"TikTok",
   chatgpt:"ChatGPT", claude:"Claude", gemini:"Gemini" };
 const mediaStatus = { reachable:"可达", restricted:"受限", unknown:"无法确认", network_error:"网络异常" };
-const routes = new Set(["nodepulse-trace","nodepulse-backtrace"]);
+const routes = new Set(["featherprobe-trace","featherprobe-backtrace"]);
 const routeStatus = { reached:"已到达", hop:"达到跳数上限", timeout:"末跳超时", unreachable:"不可达",
   refused:"连接被拒绝", unavailable:"不可用", unknown:"无法确认" };
 const deepMetrics = {cpu_multi_ops:"cpu", memory_read_mib_s:"memory", memory_write_mib_s:"memory", memory_latency_ns:"memory"};
@@ -209,7 +210,7 @@ export function evaluateReport(m,report,rule,previous = null,params = {}) {
   }
   if (rule) return threshold(m,rows,rule,previous);
   if (ipMatrix(m)) return ipQualityResult(rows,previous);
-  if (m.id === media) return mediaResult(rows,previous,m.version==="0.2.0");
+  if (m.id === media) return mediaResult(rows,previous,mediaEvidenceVersion(m.version));
   if (routes.has(m.id)) return routeResult(rows,previous);
   return genericResult(m,rows,previous);
 }

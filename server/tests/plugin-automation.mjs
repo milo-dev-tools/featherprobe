@@ -371,7 +371,7 @@ test("a changed signed inventory, disable or uninstall invalidates the saved aut
 
 test("a security schedule can only collect the masked summary, even if a manual run requested full detail",async t=>{
   const f=await fixture(t), a=await f.node();
-  const id="nodepulse-security";
+  const id="featherprobe-security";
   await a.save(id,{...scheduled,params:{detail:"full",hours:24}},400);
   await a.save(id,{...scheduled,params:{detail:"summary",hours:24}});
   await f.alarm(interval);
@@ -484,17 +484,17 @@ test("different manual parameters never displace a scheduled baseline or create 
   assert.match(f.webhook[0].message,/Netflix IPv4 可达 → 受限/);
 });
 
-test("a cold disconnect notifies once even before a pinned historical release has been restored",async t=>{
+test("a cold disconnect notifies once even before a pinned release has been restored",async t=>{
   const f=await fixture(t), a=await f.node();
   await f.channels();
-  const read=name=>readFileSync(new URL("../public/plugins/load/0.1.0/"+name,import.meta.url),"utf8");
+  const read=name=>readFileSync(new URL("../public/plugins/load/0.2.1/"+name,import.meta.url),"utf8");
   const proof={descriptor_json:read("plugin.json"),descriptor_signature:read("plugin.json.sig").trim()};
   const {id,version,schema_version,descriptor_sha256}=await restoreDescriptor(proof);
   f.db.prepare("INSERT INTO plugin_pins(plugin,version,proof) VALUES(?,?,?)").run(id,version,JSON.stringify(proof));
   f.boot();
   await a.inventory([{id,version,schema_version,descriptor_sha256,enabled:true}]);
   await a.save(id,{...notify,events:["failed"]});
-  const run=await a.run(id,{windows:["1"]});
+  const run=await a.run(id,{processes:"summary"});
   assert.equal(run.version,version);
   f.boot();
   // The first event on wake can be an error followed by close, without an

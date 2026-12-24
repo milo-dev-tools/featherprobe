@@ -239,7 +239,7 @@ struct Report<'a> {
 }
 
 fn run(options: Options) -> Option<()> {
-    if env::var_os("NODEPULSE_TCP_ROUTE_INPUT")? != "1" {
+    if env::var_os("FEATHERPROBE_TCP_ROUTE_INPUT")? != "1" {
         return None;
     }
     let checked_at_ms = SystemTime::now()

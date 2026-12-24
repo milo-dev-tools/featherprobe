@@ -42,4 +42,4 @@ npm --prefix server run preview:mailcheck
 
 打开[本地模拟面板](http://127.0.0.1:8813/)。预置历史报告展示双栈、三项全选的情况，点击「开始检测」按左侧当前选择生成模拟结果。
 
-实际插件命令为 `nodepulse-mailcheck --json [--checks smtp,dns,reputation] [--ip 4|6|both]`。执行会访问所选服务。检查项任选非空子集，不得重复，结果按传入顺序输出。仅需核对选项时使用 `--help` 或 `--list`，均不联网。参见[参数与报告约束](../../docs/plugin-standard.md#77-邮件可用性)、[示例报告](report.example.json)和[服务端校验](../../server/src/mailcheck.js)。
+实际插件命令为 `featherprobe-mailcheck --json [--checks smtp,dns,reputation] [--ip 4|6|both]`。执行会访问所选服务。检查项任选非空子集，不得重复，结果按传入顺序输出。仅需核对选项时使用 `--help` 或 `--list`，均不联网。参见[参数与报告约束](../../docs/plugin-standard.md#77-邮件可用性)、[示例报告](report.example.json)和[服务端校验](../../server/src/mailcheck.js)。

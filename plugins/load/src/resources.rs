@@ -390,7 +390,7 @@ mod tests {
     #[test]
     fn disk_directory_excludes_stacked_devices_and_rejects_partial_reads() {
         let root =
-            std::env::temp_dir().join(format!("nodepulse-load-block-{}", std::process::id()));
+            std::env::temp_dir().join(format!("featherprobe-load-block-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         assert_eq!(disks(&root.join("missing")), Err(DiskState::Missing));
         fs::create_dir(root.join("loop0")).unwrap();

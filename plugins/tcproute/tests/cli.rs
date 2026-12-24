@@ -3,10 +3,10 @@ use serde_json::{json, Value};
 use std::io::Write;
 use std::process::{Command, Output, Stdio};
 
-const INPUT: &str = "NODEPULSE_TCP_ROUTE_INPUT";
+const INPUT: &str = "FEATHERPROBE_TCP_ROUTE_INPUT";
 
 fn run(args: &[&str], mode: Option<&str>, bytes: &[u8]) -> Output {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_nodepulse-tcproute"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_featherprobe-tcproute"));
     cmd.env_clear()
         .args(args)
         .stdin(Stdio::piped())
@@ -31,7 +31,7 @@ fn report(args: &[&str], bytes: &[u8]) -> Value {
     assert!(output.stdout.ends_with(b"\n"));
     assert_eq!(output.stdout.iter().filter(|&&b| b == b'\n').count(), 1);
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(result["plugin"], "nodepulse-tcproute");
+    assert_eq!(result["plugin"], "featherprobe-tcproute");
     assert_eq!(result["version"], "0.1.0");
     assert_eq!(result["schema_version"], 1);
     assert_eq!(result.as_object().unwrap().len(), 6);
@@ -63,7 +63,7 @@ const SILENT: &str = r#"[{"target":"bj_ct","ip":"4","round":1,"hop":1,"address":
 fn metadata_and_strict_arguments() {
     let version = run(&["--version"], None, &[]);
     assert!(version.status.success());
-    assert_eq!(version.stdout, b"nodepulse-tcproute 0.1.0\n");
+    assert_eq!(version.stdout, b"featherprobe-tcproute 0.1.0\n");
     let help = run(&["--help"], None, &[]);
     assert!(help.status.success());
     assert!(String::from_utf8(help.stdout)

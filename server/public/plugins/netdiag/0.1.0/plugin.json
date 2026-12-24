@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-netdiag",
+    "id": "featherprobe-netdiag",
     "name": "网络环境诊断",
     "version": "0.1.0",
     "schema_version": 1,
@@ -45,13 +45,13 @@
     "artifacts": {
       "linux-aarch64": {
         "bytes": 1531320,
-        "sha256": "66cbe17795b9d48355b65a4e6d01e2ef10ababa3eb38aab29fef2fe9fbce1ca2",
-        "signature": "b785a93274cbb03d2240380b4fc17812fc9410bfd5e2615fdc2800ce54b48600e8fcbed28e39210bb955b1b6343f308fe9e561e1f2b8ad7de76caa627582ad0c"
+        "sha256": "06f4a82145f5ed615ed6ae3d7e54cd57950c3b19cea64327a6608e876d777976",
+        "signature": "8ba19260df200b0b0ccd55232417d2f5eb75e99db8e96915868867201b5ac2c1576bf0e86861d357362fbb156f48363c407cadec74155f4121e518d67ec43206"
       },
       "linux-x86_64": {
         "bytes": 1803920,
-        "sha256": "1002164a3568fb379671599e5728d0221e3c6d0f135d3b5c84c3dacb8fd964cb",
-        "signature": "d99090f3453c495d4290d3eaa5358b75af4fc051dc5a4e2088e19a1374b20849fa208ec80dc6007b7d66d772dcfcfe13f091bf85fa9e33ee2da64bde94a59e06"
+        "sha256": "aef55e34f73d2250b3aa5df7838ffb5d40119f051fc603f614cd07fbdb07d897",
+        "signature": "512ef84575e2337b03f5f2a8f42cfde0a7bd15d7e17e6826654ee9dc3445928c45be2376f1d4401748b77f3900c5ba9503253423ec646db12d25786746c6d60b"
       }
     }
   },

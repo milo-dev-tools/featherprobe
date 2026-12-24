@@ -2,7 +2,7 @@
   "standard_version": "1.1",
   "manifest": {
     "manifest_version": 1,
-    "id": "nodepulse-tcproute",
+    "id": "featherprobe-tcproute",
     "name": "TCP 回程线路检测",
     "version": "0.1.0",
     "schema_version": 1,
@@ -72,13 +72,13 @@
     "artifacts": {
       "linux-aarch64": {
         "bytes": 3221344,
-        "sha256": "ae9ec44cf586bb912b4122ee2732745ff39c8eb3498878023cd44a338e4bc3f8",
-        "signature": "e8d0a86ce082d6920c1cb40a308b22ed2a81e47ae49f3630d2fff9f7c1fb7f5d0fa9c5c6e1649b1f2820427479eb32b7bed799db6504ca1173fefb841e59270d"
+        "sha256": "89b8137174b52e76d9806240641424771378cc0ad4402938ce777e596f6db44a",
+        "signature": "2a65046849a84df0636d925542ab6675be4df1c65122c91a6a949610f8c9c55ee7078ed5bb7c357d4d8140bdcddb7ef05fa39e627e71d97071a94e47974e940d"
       },
       "linux-x86_64": {
         "bytes": 3276904,
-        "sha256": "bb0e4da0d7c14f78c04ea348915a007ee7efda52dcfcf53e67a2f81bcf94bca3",
-        "signature": "ee3799c3d318a7f2d6ddff3db2f627d21db0b2fd49e3906fc1ec1613ed65d926aa9902c7427bc58b1645f0abb00bba2ca138a3e3db36c016b8678cd4423ee90a"
+        "sha256": "72b67020a46944412b1b9ee293d1b1b91378d1fea39ea468e96d63581be13e17",
+        "signature": "a7229804be4ad97d13eff0ff132a7a5c851cef158f371cf803fe85c41c187cc426eab6c1c8fe07b74209591605ba1845e36d1225863df9eb4718179ecf5cbb0f"
       }
     }
   },

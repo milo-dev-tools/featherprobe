@@ -54,10 +54,10 @@
 ## 示例
 
 ```sh
-nodepulse-security --version
-# nodepulse-security 0.2.0
-nodepulse-security --json                       # 默认 --hours 24 --detail summary
-nodepulse-security --json --hours 168 --detail full
+featherprobe-security --version
+# featherprobe-security 0.2.0
+featherprobe-security --json                       # 默认 --hours 24 --detail summary
+featherprobe-security --json --hours 168 --detail full
 ```
 
 `--json` 输出单行 JSON（LF 结尾）。无权读认证日志的典型降级片段（节选自 `results`）：
@@ -97,13 +97,13 @@ cargo run --offline --quiet --locked --manifest-path plugins/security/Cargo.toml
 ```sh
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/plugins/security/target}"
-export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$CARGO_TARGET_DIR=/target --remap-path-prefix=$(pwd -P)=/nodepulse"
+export RUSTFLAGS="--remap-path-prefix=$CARGO_HOME=/cargo --remap-path-prefix=$CARGO_TARGET_DIR=/target --remap-path-prefix=$(pwd -P)=/featherprobe"
 export CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld
 cargo build --offline --manifest-path plugins/security/Cargo.toml --release --locked --target aarch64-unknown-linux-musl --target x86_64-unknown-linux-musl
 mkdir -p plugins/security/dist
-cp "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/nodepulse-security" plugins/security/dist/nodepulse-security-linux-x86_64
-cp "$CARGO_TARGET_DIR/aarch64-unknown-linux-musl/release/nodepulse-security" plugins/security/dist/nodepulse-security-linux-aarch64
+cp "$CARGO_TARGET_DIR/x86_64-unknown-linux-musl/release/featherprobe-security" plugins/security/dist/featherprobe-security-linux-x86_64
+cp "$CARGO_TARGET_DIR/aarch64-unknown-linux-musl/release/featherprobe-security" plugins/security/dist/featherprobe-security-linux-aarch64
 ```
 
 `dist/` 与 `target/` 均不入仓（见本目录 `.gitignore` 与仓库根 `.gitignore`）。

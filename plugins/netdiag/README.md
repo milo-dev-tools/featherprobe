@@ -27,7 +27,7 @@ cargo run --locked --manifest-path plugins/netdiag/Cargo.toml -- --json
 "$py" docs/plugin-v1.1/check.py --draft plugins/netdiag/plugin.draft.json --report plugins/netdiag/report.example.json
 ```
 
-在获准对外查询的节点上，使用面板单独勾选 BGP 或 NAT，也可使用独立程序。参数 `--checks` 是逗号分隔且不重复的 `local`、`bgp`、`nat`，默认 `local`。`--ip` 可选 `4`、`6` 或默认的 `both`，只影响外部项目。例如 `nodepulse-netdiag --json --checks bgp --ip 4` 会执行 IPv4 出口和路由查询。程序不接受地址、端口、URL 或自定义服务。
+在获准对外查询的节点上，使用面板单独勾选 BGP 或 NAT，也可使用独立程序。参数 `--checks` 是逗号分隔且不重复的 `local`、`bgp`、`nat`，默认 `local`。`--ip` 可选 `4`、`6` 或默认的 `both`，只影响外部项目。例如 `featherprobe-netdiag --json --checks bgp --ip 4` 会执行 IPv4 出口和路由查询。程序不接受地址、端口、URL 或自定义服务。
 
 ## 数据从哪里来
 
