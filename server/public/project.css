@@ -32,26 +32,26 @@
 .npad .npib{border-radius:8px}
 .npad :is(a,button):focus-visible{outline:2px solid var(--ad-hue);outline-offset:0}
 .npad{
- --ad-hue:#262b36;--ad-base:#f6f7f9;--ad-tone:#eef0f4;--ad-border:#e2e5ea;
- --ad-ink:#171a21;--ad-info:#666d7a;--ad-cta:#ffffffc9;
+ --ad-hue:#5749cf;--ad-base:#f3f3ff;--ad-tone:#e5e7ff;--ad-border:#dcdefb;
+ --ad-ink:#292958;--ad-info:#555e86;--ad-cta:#ffffffc9;
  position:relative;isolation:isolate;overflow:hidden;gap:14px;height:82px;
- border:1px solid var(--ad-border);border-radius:12px;padding:0 13px 0 22px;
- background:var(--ad-base);
+ border:1px solid var(--ad-border);border-radius:14px;padding:0 13px 0 22px;
+ background:linear-gradient(108deg,var(--ad-base) 19%,var(--ad-tone) 63%,var(--ad-base) 111%);
  color:var(--ad-ink);line-height:1.45;touch-action:pan-y pinch-zoom;user-select:none;
  transition:background-color .25s,color .25s,border-color .25s
 }
-.npad[data-theme=network]{--ad-hue:#3c424f;--ad-base:#f6f7f9;--ad-tone:#eef0f4;--ad-border:#e2e5ea}
-.npad[data-theme=storage]{--ad-hue:#4b515e;--ad-base:#f6f7f9;--ad-tone:#eef0f4;--ad-border:#e2e5ea}
-.dark .npad{--ad-hue:#eceef3;--ad-ink:#f4f5f7;--ad-info:#a7adb9;--ad-base:#1a1d23;--ad-tone:#20242c;--ad-border:#2b2f38;--ad-cta:#262b34cc}
-.dark .npad[data-theme=network]{--ad-hue:#d7dbe4}
-.dark .npad[data-theme=storage]{--ad-hue:#c9cedb}
+.npad[data-theme=network]{--ad-hue:#057582;--ad-ink:#114552;--ad-info:#3f6879;--ad-base:#effbfb;--ad-tone:#d2f3f3;--ad-border:#c7e9ec}
+.npad[data-theme=storage]{--ad-hue:#2b5db9;--ad-ink:#173566;--ad-info:#456389;--ad-base:#f0f6ff;--ad-tone:#dcecff;--ad-border:#d1e2fc}
+.dark .npad{--ad-hue:#bebaff;--ad-ink:#fff;--ad-info:#c8cff9;--ad-base:#292c51;--ad-tone:#37376a;--ad-border:#414374;--ad-cta:#191d4094}
+.dark .npad[data-theme=network]{--ad-hue:#79eced;--ad-base:#163141;--ad-tone:#164951;--ad-border:#22535e;--ad-info:#b4e7e6}
+.dark .npad[data-theme=storage]{--ad-hue:#b0d2ff;--ad-base:#152e52;--ad-tone:#1c3f6a;--ad-border:#294775;--ad-info:#b6d6ff}
 .npad .adlabel{display:inline-flex;justify-content:center;white-space:nowrap;border:1px solid color-mix(in srgb,currentColor 30%,transparent);border-radius:5px;background:var(--pill-accent-bg);color:var(--pill-accent-fg);font-size:11px;font-weight:540;line-height:18px;padding:0 6px;flex:none}
 .adwords{flex:1;min-width:0;flex-direction:column;align-items:stretch;gap:4px}
 .adwords strong{font-size:16px;font-weight:655;letter-spacing:-.18px}
 .adwords span{font-size:12.5px;color:var(--ad-info)}
 .adwords>*{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .advisual{width:clamp(150px,25cqw,328px);height:100%;display:grid;place-items:center;flex:none;pointer-events:none;overflow:hidden}
-.advisual .rackart{width:100%;max-height:100%;height:auto;filter:grayscale(1)}
+.advisual .rackart{width:100%;max-height:100%;height:auto}
 .advisual img{display:block;width:100%;height:68px;object-fit:contain;border-radius:7px}
 .adbar,.adpages,.adbar button{display:flex;align-items:center;justify-content:center}
 .adbar{flex:none;gap:1px;color:var(--ad-info)}
@@ -66,7 +66,7 @@
 .adpages button:hover i{opacity:1}
 .adpages button:hover{background:none}
 .npad .adlink{position:relative;font-size:12.5px;font-weight:590;gap:5px;color:var(--ad-hue);background:var(--ad-cta);border-radius:8px;border:1px solid var(--ad-border);height:33px;padding:0 12px;flex:none;white-space:nowrap}
-.npad .adlink:hover{box-shadow:0 2px 7px #171a2112;border-color:color-mix(in srgb,var(--ad-hue) 35%,transparent)}
+.npad .adlink:hover{box-shadow:0 2px 7px #23296714;border-color:color-mix(in srgb,var(--ad-hue) 35%,transparent)}
 .npad .npib{width:27px;height:28px;color:var(--ad-info);flex:none}
 @container(max-width:1000px){
  .npad{padding-inline:15px 9px;gap:10px;height:78px}

@@ -5,7 +5,7 @@
   --bench-muted:var(--dim,var(--muted));
   --bench-tint:var(--light,var(--soft));
   --bench-accent:var(--link,var(--key));
-  border:1px solid var(--line);background:var(--bench-bg);border-radius:8px;
+  border:1px solid var(--line);background:var(--bench-bg);border-radius:12px;
   margin:20px 0;padding:16px;line-height:1.55;font-size:13px;container-type:inline-size;
   font-variant-numeric:tabular-nums;color:var(--bench-secondary);
 }

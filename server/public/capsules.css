@@ -4,25 +4,25 @@
  */
 :root {
   /* 状态及说明 */
-  --pill-neutral-fg: light-dark(#4b515e, #c9cedb);
-  --pill-neutral-bg: light-dark(#eef0f4, #262b34);
-  --pill-success-fg: light-dark(#177245, #5cc793);
-  --pill-success-bg: light-dark(#e7f4ec, #17352a);
-  --pill-warning-fg: light-dark(#96600a, #e3b96e);
-  --pill-warning-bg: light-dark(#fbf3e2, #3d3220);
-  --pill-danger-fg:  light-dark(#bf3b34, #f08a82);
-  --pill-danger-bg:  light-dark(#fdf0ef, #402726);
-  --pill-info-fg:    light-dark(#3c424f, #c9cedb);
-  --pill-info-bg:    light-dark(#eef0f4, #262b34);
-  --pill-accent-fg:  light-dark(#3c424f, #c9cedb);
-  --pill-accent-bg:  light-dark(#eef0f4, #262b38);
+  --pill-neutral-fg: light-dark(#536079, #c3cce0);
+  --pill-neutral-bg: light-dark(#eef1f7, #2b3348);
+  --pill-success-fg: light-dark(#087052, #67dfb2);
+  --pill-success-bg: light-dark(#e3f7ee, #143d35);
+  --pill-warning-fg: light-dark(#925008, #ffca7a);
+  --pill-warning-bg: light-dark(#fff1da, #46341d);
+  --pill-danger-fg:  light-dark(#b52f43, #ff9ba6);
+  --pill-danger-bg:  light-dark(#ffedf0, #4c2835);
+  --pill-info-fg:    light-dark(#205db2, #95c6ff);
+  --pill-info-bg:    light-dark(#e9f2ff, #1c3454);
+  --pill-accent-fg:  light-dark(#5046cb, #beb9ff);
+  --pill-accent-bg:  light-dark(#edecff, #332f58);
 
   /* 筛选、分段选择与页签 */
-  --pill-selected-fg: light-dark(#fff, #171a21);
-  --pill-selected-bg: light-dark(#171a21, #eceef3);
+  --pill-selected-fg: #fff;
+  --pill-selected-bg: light-dark(#544de0, #635be3);
   --pill-idle-fg: var(--pill-neutral-fg);
-  --pill-idle-bg: light-dark(#fff, #1a1d23);
-  --pill-idle-border: light-dark(#e2e5ea, #333945);
+  --pill-idle-bg: light-dark(#fff, #1c2131);
+  --pill-idle-border: light-dark(#e0e5ef, #3a425a);
 }
 
 /* 新组件可直接使用 data-pill 属性。尺寸和排版由组件决定。 */

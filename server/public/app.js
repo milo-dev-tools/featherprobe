@@ -282,8 +282,8 @@ function syncSparks() {
         axes: [{ show: false }, { show: false }],
         series: [{}, {
           label: "CPU",
-          stroke: "#4b515e", width: 1.5,
-          fill: "rgba(75,81,94,.12)",
+          stroke: "#3b82f6", width: 1.5,
+          fill: "rgba(59,130,246,.12)",
           points: { show: false },
         }],
       }, data, mount);
@@ -652,9 +652,9 @@ function detailTooltipPlugin() {
         const fmtPct = (v) => (v == null ? "–" : `${v.toFixed(1)}%`);
         tip.innerHTML =
           `<b>${esc(fmtChartTime(xs[idx]))}</b>` +
-          `<span><i style="background:#4b515e"></i>CPU ${fmtPct(cpu[idx])}</span>` +
-          `<span><i style="background:#8a919f"></i>内存 ${fmtPct(mem[idx])}</span>` +
-          `<span><i style="background:#b6bcc7"></i>网络 ${fmtRate(net[idx])}</span>`;
+          `<span><i style="background:#3b82f6"></i>CPU ${fmtPct(cpu[idx])}</span>` +
+          `<span><i style="background:#8b5cf6"></i>内存 ${fmtPct(mem[idx])}</span>` +
+          `<span><i style="background:#10b981"></i>网络 ${fmtRate(net[idx])}</span>`;
         tip.classList.remove("hidden");
         const wrap = $("d-chart");
         const x = u.cursor.left + u.bbox.left / devicePixelRatio;
@@ -709,16 +709,16 @@ function drawChart() {
           values: (u, splits) => splits.map((s) => `${s}%`),
         },
         {
-          scale: "net", side: 1, stroke: "#6d7484", size: 64,
-          grid: { show: false }, ticks: { stroke: "rgba(138,145,159,.35)" },
+          scale: "net", side: 1, stroke: "#0d9488", size: 64,
+          grid: { show: false }, ticks: { stroke: "rgba(16,185,129,.3)" },
           values: (u, splits) => splits.map((s) => fmtRate(s)),
         },
       ],
       series: [{},
-        { label: "CPU", scale: "y", stroke: "#4b515e", width: 1.8, points: { show: false } },
-        { label: "内存", scale: "y", stroke: "#8a919f", width: 1.8, points: { show: false } },
-        { label: "网络", scale: "net", stroke: "#b6bcc7", width: 1.5,
-          fill: "rgba(138,145,159,.12)", points: { show: false } },
+        { label: "CPU", scale: "y", stroke: "#3b82f6", width: 1.8, points: { show: false } },
+        { label: "内存", scale: "y", stroke: "#8b5cf6", width: 1.8, points: { show: false } },
+        { label: "网络", scale: "net", stroke: "#10b981", width: 1.5,
+          fill: "rgba(16,185,129,.08)", points: { show: false } },
       ],
     }, data, mount);
   } else {
@@ -908,7 +908,7 @@ function createTermTab(sessionId, serverId, { confirmed = false } = {}) {
   if (typeof Terminal !== "undefined") {
     tab.instance = new Terminal({
       fontSize: 13, cursorBlink: true, scrollback: 5000,
-      theme: { background: "rgba(0,0,0,0)", foreground: "#e5e7eb", cursor: "#c9cedb" },
+      theme: { background: "rgba(0,0,0,0)", foreground: "#d7e3ff", cursor: "#9db8e8" },
       allowTransparency: true,
     });
     if (typeof FitAddon !== "undefined") {
@@ -1754,13 +1754,13 @@ function drawShareCard() {
   const rows = [
     ["CPU", m.cpu_pct || 0,
       server.latest ? `${(m.cpu_pct || 0).toFixed(0)}%${server.hello?.cpu_cores ? ` · ${server.hello.cpu_cores} 核` : ""}` : "–",
-      "#262b36"],
+      "#3b82f6"],
     ["内存", pct(m.mem_used, m.mem_total),
       server.latest ? `${pct(m.mem_used, m.mem_total).toFixed(0)}% · ${fmtBytes(m.mem_used)} / ${fmtBytes(m.mem_total)}` : "–",
-      "#8a919f"],
+      "#8b5cf6"],
     ["磁盘", pct(m.disk_used, m.disk_total),
       server.latest ? `${pct(m.disk_used, m.disk_total).toFixed(0)}% · ${fmtBytes(m.disk_used)} / ${fmtBytes(m.disk_total)}` : "–",
-      "#6d7484"],
+      "#0d9488"],
   ];
   const barX = L + 92, barW = 520;
   rows.forEach(([label, value, text, color], i) => {
@@ -1771,7 +1771,7 @@ function drawShareCard() {
     ctx.fillStyle = "rgba(120,140,200,.18)"; ctx.fill();
     if (server.latest && value > 0) {
       roundRect(ctx, barX, cy - 8, Math.max(16, barW * Math.min(100, value) / 100), 16, 8);
-      ctx.fillStyle = value > 85 ? "#bf3b34" : color; ctx.fill();
+      ctx.fillStyle = value > 85 ? "#dc2626" : color; ctx.fill();
     }
     ctx.font = `600 23px ${FONT}`; ctx.fillStyle = INK; ctx.textAlign = "right";
     ctx.fillText(text, R, cy + 8);
@@ -1792,7 +1792,7 @@ function drawShareCard() {
   }
   const chartX = L, chartY = 422, chartW = R - L, chartH = 68;
   roundRect(ctx, chartX, chartY, chartW, chartH, 16);
-  ctx.fillStyle = "rgba(75,81,94,.05)"; ctx.fill();
+  ctx.fillStyle = "rgba(59,130,246,.05)"; ctx.fill();
   ctx.strokeStyle = LINE; ctx.lineWidth = 1; ctx.stroke();
   if (spark.length >= 2) {
     const padX = 18, padY = 12;
@@ -1813,15 +1813,15 @@ function drawShareCard() {
     ctx.lineTo(px(spark.length - 1), chartY + chartH - 4);
     ctx.lineTo(px(0), chartY + chartH - 4);
     ctx.closePath();
-    ctx.fillStyle = "rgba(75,81,94,.14)"; ctx.fill();
+    ctx.fillStyle = "rgba(59,130,246,.14)"; ctx.fill();
     // line + end dot
     ctx.beginPath();
     spark.forEach((v, i) => (i === 0 ? ctx.moveTo(px(i), py(v)) : ctx.lineTo(px(i), py(v))));
-    ctx.strokeStyle = "#262b36"; ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.lineCap = "round";
+    ctx.strokeStyle = "#3b82f6"; ctx.lineWidth = 3; ctx.lineJoin = "round"; ctx.lineCap = "round";
     ctx.stroke();
     ctx.beginPath();
     ctx.arc(px(spark.length - 1), py(spark[spark.length - 1]), 5, 0, Math.PI * 2);
-    ctx.fillStyle = "#262b36"; ctx.fill();
+    ctx.fillStyle = "#3b82f6"; ctx.fill();
     ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
   } else {
     ctx.font = `400 20px ${FONT}`; ctx.fillStyle = FAINT; ctx.textAlign = "center";
