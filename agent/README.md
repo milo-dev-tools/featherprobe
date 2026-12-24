@@ -4,11 +4,13 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 ## 安装和升级
 
-[Agent 0.12.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.12.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署、升级、离线安装及权限选项见[操作说明](../README.md#升级-agent)。版本与下载校验见[校验说明](../docs/github-releases.md)。
+[Agent 0.13.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.13.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署见[接入第一台 VPS](../README.md#如何接入第一台-vps)。升级、离线安装及权限选项见[维护指南](../docs/operations.md)。版本与下载校验见[校验说明](../docs/github-releases.md)。
 
-0.12.0 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
+0.13.0 沿用 `/usr/local/bin/nodepulse-agent`、`nodepulse-agent.service` 和 `/etc/nodepulse/agent.env`。安装器在 `/usr/local/bin/featherprobe-agent` 空闲时尝试为原程序创建命令别名，保留同名的现有文件。0.8.0 使用固定的原 GitHub 仓库地址，遇到额外跳转时可能无法下载插件。请按[仓库迁移说明](../docs/github-releases.md#仓库迁移)升级。
 
 ## 插件
+
+0.13.0 支持硬件测评 0.4.0、全国三网质量、TCP 回程线路检测、分地区测速、网络环境诊断和邮件可用性。插件单独安装，使用前请核对[版本要求](../docs/github-releases.md#当前版本)与[检测预算](../docs/plugin-checkup.md#预算和运行)。
 
 0.10.0 增加硬件测评能力 `plugin_benchmark_v1`。0.9.0 及更早版本不支持此能力。仅通过 WSS 连接且服务用户为 root 时声明。Agent 每次重新校验签名、版本、描述摘要、启用状态、规范化参数、预算和有效期。面板的逐次确认有效 60 秒，请保持节点时钟同步。节点级冷却为 600 秒，进程内使用单调时钟，同时以 `/run/featherprobe-benchmark` 私有空目录的修改时间跨 Agent 重启限频。服务需要该目录的创建和修改权限。
 
@@ -135,7 +137,8 @@ TLS+WebSocket（ws 明文目标同样走隧道）：
   used = total − available）、磁盘（`statvfs("/")`）、网络（`/proc/net/dev`
   非 lo 接口汇总，`net_rx_bps`/`net_tx_bps` 为 bytes/s）、负载（`/proc/loadavg`）、
   uptime（`/proc/uptime`）、`tcp_conn` 为 `/proc/net/tcp{,6}` 中 ESTABLISHED
-  （状态 `01`）连接数、`process_count` 为 `/proc` 下数字目录数。
+  （状态 `01`）连接数、`process_count` 为 `/proc` 下数字目录数。IPv4 和 IPv6
+  连接表共用 8 KiB 缓冲区，逐块读取，每次上报均重新统计。
 - 终端多会话：服务端发 `term_open{session_id,cols,rows}` 开 PTY（shell 取
   `$SHELL`，否则 `/bin/bash`、`/bin/sh`；`TERM=xterm-256color`）。已知
   shell 以真实名称交互启动（Bash 不以 `sh` 名义启动）；子进程环境在 fork
@@ -147,7 +150,7 @@ TLS+WebSocket（ws 明文目标同样走隧道）：
   4 个会话（超限回 `term_error`）。输入输出走二进制帧
   `[version=1][flags][sid_len][session_id][payload]` 按会话路由；
   `term_resize{session_id}` 用 `TIOCSWINSZ` 调整窗口，`term_close{session_id}`
-  杀该会话进程组，`term_close_all` 关全部。每会话保留最近 64KB 输出，
+  结束该会话进程组，`term_close_all` 关全部。每会话保留最近 64 KiB 输出，
   `term_attach{session_id,attach_id}` 时以回放帧（flags bit0，payload 前缀
   attach_id）发回并回 `term_attached`。会话存活于 Agent 进程：浏览器断开、
   Agent WS 断线重连都不杀 shell，重连 hello 带 `term_sessions` 列表对账，
@@ -171,8 +174,9 @@ TLS+WebSocket（ws 明文目标同样走隧道）：
 ## 测试
 
 ```sh
-python3 tests/test_agent.py            # 默认测 ./nodepulse-agent
-python3 tests/test_agent.py <binary>   # 或指定二进制路径
+python3 tests/test_agent.py  # 默认测试 ./nodepulse-agent
+# 也可直接指定本地构建的程序
+python3 tests/test_agent.py ./target/release/nodepulse-agent
 ```
 
 纯 Python 标准库手写 WS 服务端，验证握手头、hello、metrics 数值、在线切换 5 秒和 2 秒、恢复本地值、
@@ -180,4 +184,41 @@ python3 tests/test_agent.py <binary>   # 或指定二进制路径
 多终端路由隔离与限额、回放 attach、resize、term_close、
 shell 退出通知、断线重连后会话存活与回放、带认证的 HTTP CONNECT 代理
 穿越（校验 CONNECT 目标与 Proxy-Authorization、日志无代理凭据），并打印
-3 终端时 VmRSS。最近一次输出见 `TEST-OUTPUT.txt`。
+3 终端时 VmRSS。
+
+### 终端背压和性能回归
+
+每个 PTY 有独立的 64 KiB 待发队列，4 路共 256 KiB，按需分配。到达上限时暂停该路读取，
+网络恢复可写后继续。每次轮转每路最多取 16 KiB。已进入传输层的帧、读取线程手上的数据和每路
+64 KiB 回放另计。向 Shell 写入时，每路最多暂存 256 KiB 输入。剩余空间不足时整帧拒绝，
+并在该终端提示。大文件建议通过文件传输工具发送。
+
+主循环同时等待网络、终端事件与下一次定时任务。插件运行或下载期间仍按最多 100 毫秒间隔检查进度。
+没有终端时不创建 PTY 线程。连接中断后按原规则保留会话，重连时只回放最近的内容。
+
+在独立 Linux 测试机上运行，使用 Python 3.9+ 标准库。以下命令从 `agent/` 目录执行，
+将 `AGENT` 指向待测构建。测试使用独立进程和本机回环连接。建议使用普通用户，避免在生产节点上
+以 root 启动额外 Agent。TCP 用例需要独立网络环境和至少 10,064 个文件描述符的硬限制。
+
+```sh
+AGENT=./target/aarch64-unknown-linux-musl/release/nodepulse-agent
+python3 tests/test_term_pressure.py "$AGENT"
+python3 tests/perf_agent.py --agent "$AGENT" --case burst --mib 16 --pause 2 --check
+python3 tests/perf_agent.py --agent "$AGENT" --case fair --interval 2 --check
+python3 tests/perf_agent.py --agent "$AGENT" --case fair --interval 2 --mib 480 --rate-mib 8 --timeout 90 --check
+python3 tests/perf_agent.py --agent "$AGENT" --case tcp --pairs 5000 --interval 2 --check
+python3 tests/perf_agent.py --agent "$AGENT" --case idle --idle-ptys 4 --seconds 30 --check
+sh tests/soak_24h.sh "$AGENT" > soak.json 2> soak.log
+```
+
+默认使用 WS。测 WSS 时给 `perf_agent.py` 传入 `--cert` 和 `--key`，并确保测试 Agent 信任
+该证书、证书名称与回环地址相符。保持证书验证开启。实验室信任配置不得进入发布构建。
+
+压力测试对带序号的二进制内容核对长度与 SHA-256。多终端用例向另外三路各发送 100 次回显请求。
+每轮输出 JSON。用 `--pause 0` 比较正常吞吐。计算多轮 P95 时须分别统计各组的 `post_resume_s`，
+它表示接收端恢复读取至收齐数据的时间。空闲测试只计 Agent 本身，插件和 Shell 子进程另计。
+
+长测脚本固定每 5 秒上报，默认运行 24 小时，每 5 分钟在标准错误输出进度。最终 JSON 包含
+每小时末 5 分钟的 RSS、匿名内存、线程和文件描述符中位数。末小时 RSS 比首小时增加超过
+128 KiB、连续 6 个窗口上升或文件描述符和线程数增加等情况会返回非零退出码。
+可先用 `FP_SOAK_SECONDS=30 sh tests/soak_24h.sh "$AGENT"` 验证环境。短测无法判断长期趋势。

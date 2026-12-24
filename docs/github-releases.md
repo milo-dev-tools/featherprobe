@@ -4,21 +4,26 @@
 
 ## 当前版本
 
-| 组件 | GitHub Release | 需要核对的内容 |
+| 组件 | GitHub Release | 最低 Agent 版本或附件说明 |
 | --- | --- | --- |
-| Agent | [0.12.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.12.0) | 两个架构的 Agent 和独立 SSH 采集器、各自的摘要、安装脚本、两份插件公钥 |
-| 硬件测评 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-benchmark-v0.2.0) | 通用插件描述、签名、程序、公钥及 [资源预算](plugin-standard.md#73-硬件测评逐次确认) |
-| Media | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-media-v0.1.0) | 清单中的分架构签名、程序、Media 公钥 |
-| 系统性能诊断 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-load-v0.2.0) | 通用插件描述、签名、程序和公钥 |
-| 安全巡检 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-security-v0.2.0) | 共用 SSH 统计采集器，保留 0.1.0 下载地址 |
-| Docker 容器监控 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-docker-v0.1.0) | 通用插件描述、签名、程序和公钥 |
-| HTTPS 路由跟踪 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-trace-v0.1.0) | 同上 |
-| 回程线路检测 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-backtrace-v0.2.0) | 同上 |
-| IP 质量 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-ipquality-v0.1.0) | 通用插件描述、签名、程序和公钥 |
+| Agent | [0.13.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.13.0) | 两种架构的程序、SSH 采集器、摘要、安装器和公钥 |
+| 流媒体与 AI | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-media-v0.2.0) | 0.3.0 |
+| 回程线路检测 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-backtrace-v0.2.0) | 0.7.0 |
+| 硬件测评 | [0.4.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-benchmark-v0.4.0) | 0.13.0 |
+| Docker 容器监控 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-docker-v0.1.0) | 0.5.0 |
+| IP 质量 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-ipquality-v0.2.0) | 0.5.0 |
+| 系统性能诊断 | [0.2.1](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-load-v0.2.1) | 0.5.0，0.2.1 的 SSH 登录统计需 0.13.0 |
+| 邮件可用性 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-mailcheck-v0.1.0) | 0.13.0 |
+| 网络环境诊断 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-netdiag-v0.1.0) | 0.13.0 |
+| 分地区测速 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-regionspeed-v0.1.0) | 0.13.0，国内测速点需配置已授权的服务 |
+| 安全巡检 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-security-v0.2.0) | 0.5.0 |
+| TCP 回程线路检测 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-tcproute-v0.1.0) | 0.13.0，需显式开启 TCP 代测 |
+| 路由跟踪工具 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-trace-v0.1.0) | 0.5.0 |
+| 全国三网质量 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-trinet-v0.1.0) | 0.13.0 |
 
 [系统性能诊断](../plugins/load/README.md) 支持从「系统负载快照」0.1.0 直接更新，沿用 `nodepulse-load`、`system.read` 和 Agent 0.5.0 的最低要求。
 
-安装 Agent 后，可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)默认关闭。Agent 0.12.0 通过商店安装时使用固定的 0.10.0 采集器，见[版本、长度和摘要](../agent/src/plugins/management/install/collector.rs)。
+安装 Agent 后，可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md)默认关闭。Agent 0.13.0 通过商店安装时使用固定的 0.10.0 采集器，见[版本、长度和摘要](../agent/src/plugins/management/install/collector.rs)。
 
 ## 下载校验
 
@@ -32,7 +37,7 @@
 
 FeatherProbe 羽毛探针使用 `milo-dev-tools/featherprobe`。仓库名不参与插件签名。插件 ID、签名消息前缀、版本标签和 Linux 程序名仍沿用 `nodepulse-`。原有的服务、配置和已安装插件可继续使用。
 
-- **管理现有节点**　Agent 0.8.0 和同版安装脚本固定了原仓库地址，且只允许一次跳转到 GitHub 的发布资源域名。若请求先转到新仓库，旧版会拒绝下载。请在已更新的面板中重新复制升级命令，按[升级步骤](../README.md#升级-agent)更新到 0.12.0，再在插件商店重试。无需重建节点或更换令牌。
+- **管理现有节点**　Agent 0.8.0 和同版安装脚本固定了原仓库地址，且只允许一次跳转到 GitHub 的发布资源域名。若请求先转到新仓库，旧版会拒绝下载。请在已更新的面板中重新复制升级命令，按[升级步骤](../README.md#升级-agent)更新到 0.13.0，再在插件商店重试。无需重建节点或更换令牌。
 
 ## 恢复测试文件
 

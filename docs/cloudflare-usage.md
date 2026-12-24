@@ -39,6 +39,37 @@ npx wrangler deploy --name "$CF_WORKER_NAME" --keep-vars \
 | SQLite 读写 | 读取 5,000,000 行/天，写入 100,000 行/天 | 使用 DO 的 `rowsRead` 和 `rowsWritten`。包含历史、清理、索引、告警等操作 |
 | SQLite 存储 | 5 GB 总容量 | 当日每个命名空间的最高采样值。账号合计为峰值之和，可能高于同时占用量。达到 1,000 个分组时隐藏可能截断的合计 |
 
-单台全天在线每 2 秒上报约 43,200 条指标消息，折合约 2,160 次 DO 请求。每 5 秒约 17,280 条，折合约 864 次。连接建立、其他请求、时长和 SQLite 另计。连续 2 秒或 5 秒上报可能使共享 Hub 难以进入[休眠](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)。应同时看时长和写入量，不能只按消息数估算可接入节点数。
+单台全天在线每 2 秒上报约 43,200 条指标消息，折合约 2,160 次 DO 请求。每 5 秒约 17,280 条，折合约 864 次。连接建立、其他请求、时长和 SQLite 另计。共享 Hub 在可休眠的空闲状态下已经停止时长计费，无须等到实例实际[休眠](https://developers.cloudflare.com/durable-objects/concepts/durable-object-lifecycle/)。估算节点容量时，还要看账号其他服务和告警、终端、插件消耗的额度。
 
 参考 [Workers 定价](https://developers.cloudflare.com/workers/platform/pricing/)、[Durable Objects 定价](https://developers.cloudflare.com/durable-objects/platform/pricing/) 和 [Cloudflare 计费用量说明](https://developers.cloudflare.com/billing/manage/billable-usage/)。
+
+
+## 免费版用量回放
+
+在本地 Cloudflare workerd 1.20261216.1 上让模拟节点每 5 秒发送一次指标。先按 30 秒间隔填充 8 天采样记录，第 9 天按真实上报频率回放 24 小时。读取每条 SQL 游标的 `rowsRead` 和 `rowsWritten`，包括历史索引、每小时清理和告警检查。测试没有用户操作、阈值告警或断线。首次加载总览和详情单独计数。数字反映这组模拟负载，实际额度由整个账号共享。
+
+| 场景 | 优化前 | 优化后 |
+| --- | ---: | ---: |
+| 10 台每日指标写入 | 115,224 行 | 33,144 行 |
+| 10 台每日指标读取 | 778,104 行 | 33,864 行 |
+| 10 台首次读取 24 小时总览 | 72,019 行 | 1,449 行 |
+| 10 台总览缓存到期后再读一次，期间没有新上报 | 71,769 行 | 40 行 |
+| 单台单独运行，每日指标写入 | 11,544 行 | 3,336 行 |
+| 单台单独运行，每日指标读取 | 77,832 行 | 3,408 行 |
+
+在这组 10 台节点的测试中，按天计算的指标写入占免费额度约 33.1%。单台改为 2 秒上报时，回放的常规读写量仍为 3,408 行和 3,336 行，入站消息数变为 5 秒上报的 2.5 倍。两种频率下，每帧继续推送给在线面板并判断阈值。每台的 24 小时详情仍返回 2,880 个采样点，总览返回 1,440 个分钟点。
+
+### 额度变化的原因
+
+- 公开面板由 [Workers Static Assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) 直接响应。在本地逐个请求首页及其 38 个脚本、样式和图标链接，Worker 调用从 39 次降至 0 次。这个测试不包括动态 API、登录或 WebSocket。分享页仍由 Worker 设置隐私响应头，旧版下载仍须匹配发布清单。
+- 当前 10 分钟内，每个 30 秒历史样本立即与 `last_seen` 一起写入 SQLite。进入下一时段时，在一次同步事务中归档上一组并保存新样本。每组最多 20 个点，共用一条时间索引。查询只返回时间范围内的点，离线间隙不插值。
+- 总览仍缓存 5 分钟，重新加载时复用完整分钟，重算窗口两端。Hub 休眠后从 SQLite 重建缓存。告警配置变更会立即清除旧配置缓存，健康节点不再逐帧查询三类告警。
+- 旧版单点记录继续可读，随 7 天保留期逐步清理。升级无需批量重写历史。旧版服务端无法解读新样本组，回退服务端前应保留新格式读取逻辑。Agent 无需升级。
+
+### 上线观察
+
+1. 先在「设置 → CF 用量」记录本站和全账号完整 UTC 日的数据。上线后比较同等节点数和上报频率的完整日，再看旧记录自然过期后的一天。旧格式满 7 天时，单台升级首日模拟写入 6,070 行，过渡期的清理成本仍然存在。
+2. 关注持续告警。模拟单台 CPU 全天固定 96%、每 5 秒上报、阈值 85%、未开启外部通知时，含告警共写入 20,619 行。故障期间的告警状态、实际值、峰值和恢复仍按原流程处理。不能按健康节点的平均值承诺最大节点数。
+3. [免费额度](https://developers.cloudflare.com/durable-objects/platform/pricing/) 每天 UTC 00:00 重置。某项额度用尽可能导致请求失败，尤其是 SQLite 读写超限后，整个账号的 SQLite Durable Objects 可能无法启动。实际用量以 Cloudflare 数据为准。
+
+在 `server/` 执行 `npm run test:usage` 和 `npm run test:interval` 可复查采样边界、旧数据、冷启动、跨时段归档、故障回滚、过期清理和告警恢复。

@@ -5,8 +5,7 @@ Cloudflare Worker + 单个 Durable Object（`Hub`，`idFromName("hub")`，单用
 `public/vendor/`，无 CDN 依赖）。
 
 Agent 出站 WSS 连 `/ws/agent` 上报指标；浏览器面板经 `/ws/browser` 实时看
-卡片/详情曲线/终端/分享卡。协议细节见仓库根 README（coordinator 整合）与
-`src/index.js` 头部注释。
+卡片/详情曲线/终端/分享卡。协议细节见[架构与协议](../docs/development.md#架构与协议)和 [Worker 源码](src/index.js)。
 
 ## 本地开发
 
@@ -141,7 +140,7 @@ Worker（或用 `*.workers.dev`），Agent 的 `--server` 地址即该域名。
 注意：
 
 - secrets 只用 `wrangler secret put` 设置，不要写进 `wrangler.toml` 或提交 `.dev.vars`（已 gitignore）。
-- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `nodepulse-agent-v0.12.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `NODEPULSE_INTERVAL` 仍有效。
+- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `nodepulse-agent-v0.13.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `NODEPULSE_INTERVAL` 仍有效。
 - Agent 0.8.0 起直接从相应插件的版本标签下载发布件。保留 `public/agent/`、`public/plugins/` 中的本地核验文件和历史记录，`.assetsignore` 将二进制排除在静态资源部署之外。旧版 Agent 使用原同源地址时，Worker 仅为批准的文件转发下载。`public/install.sh` 和仓库根脚本保持同步。
 - 每台服务器的 token 只在创建时明文返回一次，服务端仅存 SHA-256 hash；丢了只能删掉重建。
 - 终端默认逐台关闭，在详情页通过 TOTP 或 Telegram 授权后才能新建；多开上限每台
@@ -157,7 +156,7 @@ Worker（或用 `*.workers.dev`），Agent 的 `--server` 地址即该域名。
   会话，重连 snapshot 带注册表、面板自动 `term_attach` 接回并回放 Agent
   侧 64KB 缓冲；Agent hello 带存活会话列表与注册表对账（只清理连接建立
   前创建的行，避免与新建会话竞态）。二进制帧头带 session_id 路由，协议
-  细节见仓库根 README。
+  细节见[保活与终端](../docs/development.md#保活与终端)。
 - **存储** DO SQLite 保存节点、指标、终端会话、告警、插件与鉴权记录。
   每次上报都实时广播并在内存更新最近接收时间。按服务端接收时间，每台每 30 秒最多写入一条历史并同步 `last_seen`，断线时补写最近接收时间。休眠后 `snapshot` 用 SQLite 最近一条兜底。
   历史保留 7 天。当前样本与最后在线时间一同落盘，每 10 分钟按组归档，旧数据无需回填。每小时最多清理一次过期记录，包括离线节点的最后一组。[免费版用量与升级说明](../docs/cloudflare-usage.md#免费版用量回放)
