@@ -787,6 +787,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("media-install-{}", std::process::id()));
         fs::create_dir(&path).unwrap();
         let dir = File::open(&path).unwrap();
+        super::super::SCRATCH.with(|s| *s.borrow_mut() = Some(dir.try_clone().unwrap()));
         let release = Release::parse(&request()).unwrap();
         let id = "signed-fixture";
         let file = path.join(ID);
@@ -837,6 +838,7 @@ mod tests {
         assert!(before.unwrap().enabled);
         super::super::apply(&dir, "uninstall", &release.version, true).unwrap();
         assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+        super::super::SCRATCH.with(|s| *s.borrow_mut() = None);
         fs::remove_dir(path).unwrap();
     }
 }
