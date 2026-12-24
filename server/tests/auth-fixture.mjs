@@ -49,8 +49,8 @@ bucket_name = "audit-local-fixture"
       const path = join("public/plugins", previous, "plugin.json");
       cpSync(join(root, path), join("server", path));
     }
-    const oldMedia = "plugins/media/previous/manifest.json";
-    cpSync(join(root, "..", oldMedia), oldMedia);
+    for (const oldMedia of ["plugins/media/previous/manifest.json","plugins/media/previous/0.2.0/manifest.json"])
+      cpSync(join(root, "..", oldMedia), oldMedia);
     // Exercise dynamic enrollment without colliding with a production
     // descriptor of the same ID/version. Only adjust this temporary copy.
     if (testPluginPublicKey && omitBundledPlugin) {

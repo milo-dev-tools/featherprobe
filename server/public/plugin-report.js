@@ -9,8 +9,9 @@ const mediaLabels = (() => {
     reachable:["页面可达","circle-check"], restricted:["访问受限","circle-minus"],
     unknown:["未知","circle-help"], network_error:["网络异常","circle-alert"],
   };
+  const hasEvidence = version => ["0.2.0","0.2.1"].includes(version);
   const note = version => "匿名检测仅访问公开页面。实际播放、Premium 订阅、登录后功能和 AI 对话权限均未知。" +
-    (version === "0.2.0" ? "展开查看 DNS 比对。" : "");
+    (hasEvidence(version) ? "展开查看 DNS 比对。" : "");
   const reasons = {
     title_metadata:"识别到影片信息", premium_page:"识别到 Premium 页", login_page:"登录页", public_page:"公开页面",
     originals_only:"非自制片未找到，自制片页面可见", region_supported:"服务明确支持当前地区",
@@ -70,11 +71,12 @@ const mediaLabels = (() => {
   // Only matching evidence can establish page access, a market or a restriction.
   function interpret(r,version) {
     const {service,reason,http_status:code,truncated,elapsed_ms:ms} = r;
-    const modern = version === "0.2.0";
+    const modern = hasEvidence(version);
     const http = Number.isInteger(code) && code >= 100 && code <= 599;
     const elapsed = Number.isSafeInteger(ms) && ms >= 0 ? ms+" ms" : "";
-    const result = {service,ip_version:r.ip_version,status:"unknown",label:"页面未知",reason:"证据不足",
+    const result = {service,ip_version:r.ip_version,modern,status:"unknown",label:"页面未知",reason:"证据不足",
       elapsed,http:http ? "HTTP "+code : "无响应",region:"",access:"",dns:modern ? "" : null,truncated:truncated===true};
+    if (!modern && version !== "0.1.0") return result;
     if (!Object.hasOwn(names,service) || !Object.hasOwn(reasons,reason) || typeof truncated !== "boolean" ||
         modern && r.dns_evidence === "non_public" && (r.status !== "network_error" || reason !== "no_address" || code !== null) ||
         ![4,6].includes(r.ip_version) || !elapsed || !http && code !== null) return result;
@@ -112,13 +114,19 @@ const mediaLabels = (() => {
       result.label = "网络异常";
     } else if (r.status !== "unknown" || claim !== "unknown" || !http || !unknownReason(reason,code)) return result;
     result.status = r.status;
+    result.reasonKey = reason;
     result.reason = reasons[reason];
     if (modern && Object.hasOwn(dns,r.dns_evidence)) result.dns = dns[r.dns_evidence];
     return result;
   }
   function summary(r,escape) {
-    const hint = r.truncated ? "响应已截断" : r.status === "reachable" ? r.access :
+    let hint = r.truncated ? "响应已截断" : r.status === "reachable" ? r.access :
       r.status === "restricted" ? "" : r.reason;
+    if (r.modern && r.status === "unknown" && r.reasonKey) {
+      // A concrete HTTP error or challenge is more useful than the body limit.
+      const why = r.truncated && r.reasonKey === "unrecognized_page" ? "响应已截断" : r.reason;
+      hint = r.http+" · "+why;
+    } else if (r.modern && r.reasonKey === "premium_page") hint = r.reason;
     const attention = r.dns === dns.different ? "解析差异" : r.dns === dns.non_public ? r.dns : "";
     return (r.elapsed ? `<small>${escape(r.elapsed)}</small>` : "") +
       (hint ? `<span class="me-hint">${escape(hint)}</span>` : "") +
@@ -126,14 +134,15 @@ const mediaLabels = (() => {
       (attention ? `<span class="me-dns">DNS ${attention}</span>` : "");
   }
   function details(r,escape) {
-    const why = [r.reason,r.truncated ? "响应已截断，仅分析前缀" : ""].filter(Boolean).join(" · ");
+    const limit = r.modern ? "响应超过插件读取上限，未完成页面识别" : "响应已截断，仅分析前缀";
+    const why = [r.reason,r.truncated ? limit : ""].filter(Boolean).join(" · ");
     const missing = [!r.region && "地区",!r.access && "访问范围",r.dns === "" && "DNS 比对"].filter(Boolean);
     const parts = [r.truncated || r.status === "reachable" || r.status === "restricted" ? why : "",
       r.dns && "DNS "+r.dns,missing.length && missing.join("、")+"未知"].filter(Boolean);
     return `<div><b>IPv${escape(r.ip_version)}</b><span>${parts.map(escape).join("<br>")}</span>`+
       `<small>${escape([r.http,r.elapsed].filter(Boolean).join(" · "))}</small></div>`;
   }
-  return { names, statuses, note, interpret, summary, details };
+  return { names, statuses, hasEvidence, note, interpret, summary, details };
 })();
 
 const pluginUnits = {ms:"ms",s:"秒",min:"分钟",bytes:"B",pct:"%",count:"次"};

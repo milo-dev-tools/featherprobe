@@ -7,7 +7,7 @@
 | 组件 | GitHub Release | 最低 Agent 版本或附件说明 |
 | --- | --- | --- |
 | Agent | [0.13.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-agent-v0.13.0) | 两种架构的程序、SSH 采集器、摘要、安装器和公钥 |
-| 流媒体与 AI | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-media-v0.2.0) | 0.3.0 |
+| 流媒体与 AI | [0.2.1](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-media-v0.2.1) | 0.3.0 |
 | 回程线路检测 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-backtrace-v0.2.0) | 0.7.0 |
 | 硬件测评 | [0.4.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-benchmark-v0.4.0) | 0.13.0 |
 | Docker 容器监控 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/nodepulse-docker-v0.1.0) | 0.5.0 |

@@ -30,6 +30,7 @@ pub struct Evidence {
     pub supported: Option<bool>,
     pub conflict: bool,
     pub offer: bool,
+    pub premium_metadata: bool,
     pub app: bool,
 }
 
@@ -113,11 +114,33 @@ impl Evidence {
             }
             "gemini" if js => self.app |= app_state(content, "window.WIZ_global_data"),
             "netflix" => {
-                let state = assignment(content, "window.netflix.reactContext")
-                    .or_else(|| assignment(content, "netflix.reactContext"))
-                    .unwrap_or(content);
+                let content = content
+                    .strip_prefix("window.netflix = window.netflix || {};")
+                    .unwrap_or(content)
+                    .trim_start();
+                let context = assignment(content, "window.netflix.reactContext")
+                    .or_else(|| assignment(content, "netflix.reactContext"));
+                let state = context.unwrap_or(content);
+                // Netflix uses JS hex escapes in this specific assignment.
+                // Normalize to JSON escapes without evaluating any script.
+                let normalized;
+                let state = if js
+                    && context.is_some()
+                    && state.len() <= 512 * 1024
+                    && state.contains(r"\x")
+                {
+                    normalized = state.replace(r"\x", r"\u00");
+                    &normalized
+                } else {
+                    state
+                };
                 if let Ok(n) = serde_json::from_str::<Netflix>(state) {
-                    for request in [n.request_country, n.models.and_then(|m| m.request_country)]
+                    let models = n.models.unwrap_or_default();
+                    let geo = models
+                        .geo
+                        .and_then(|g| g.data)
+                        .and_then(|d| d.request_country);
+                    for request in [n.request_country, models.request_country, geo]
                         .into_iter()
                         .flatten()
                     {
@@ -127,14 +150,30 @@ impl Evidence {
                 }
             }
             "youtube_premium" => {
+                if js {
+                    if let Some(config) = youtube_bootstrap(content) {
+                        self.observe(config.gl, None);
+                        self.observe(config.context_gl, None);
+                        return;
+                    }
+                }
+                let initial = assignment(content, "var ytInitialData");
                 let state = content
                     .strip_prefix("ytcfg.set(")
                     .and_then(|v| v.strip_suffix(')'))
-                    .or_else(|| assignment(content, "var ytInitialData"))
+                    .or(initial)
                     .unwrap_or(content);
                 if let Ok(y) = serde_json::from_str::<Youtube>(state) {
                     self.observe(y.gl, None);
                     self.observe(y.context_gl, None);
+                    if js && initial.is_some() {
+                        self.premium_metadata |=
+                            y.microformat.and_then(|m| m.renderer).is_some_and(|m| {
+                                m.site == Some("YouTube")
+                                    && m.title == Some("YouTube Premium")
+                                    && m.url == Some("https://www.youtube.com/premium")
+                            });
+                    }
                     self.offer |= y
                         .purchase
                         .and_then(|p| p.button_renderer)
@@ -174,12 +213,34 @@ impl Evidence {
                         if let Ok(p) = serde_json::from_str::<Prime>(state) {
                             self.observe(p.territory, p.restricted.map(|v| !v));
                         }
+                        if json && id == "dv-web-global-store-data" {
+                            if let Ok(store) = serde_json::from_str::<PrimeStore>(content) {
+                                let context = store.context;
+                                self.observe(context.territory, context.restricted.map(|v| !v));
+                            }
+                        }
                     }
                 }
             }
             _ => {}
         }
     }
+}
+
+// Consume exactly the first config object in the known bootstrap. Never
+// search arbitrary JS strings, translations or subsequent calls for a GL.
+fn youtube_bootstrap(text: &str) -> Option<Youtube<'_>> {
+    let input = text
+        .strip_prefix("(function ytBootstrapConfig() {window.ytplayer={};")?
+        .trim_start()
+        .strip_prefix("ytcfg.set(")?
+        .trim_start();
+    let mut stream = serde_json::Deserializer::from_str(input).into_iter::<Youtube>();
+    let config = stream.next()?.ok()?;
+    input[stream.byte_offset()..]
+        .trim_start()
+        .starts_with(");")
+        .then_some(config)
 }
 
 // No evaluation of JavaScript. Only a whole assignment to a known variable.
@@ -250,6 +311,11 @@ struct Disney<'a> {
     extensions: Option<Extensions<'a>>,
 }
 #[derive(Deserialize)]
+struct PrimeStore<'a> {
+    #[serde(borrow, rename = "RequestContext")]
+    context: Prime<'a>,
+}
+#[derive(Deserialize)]
 struct Prime<'a> {
     #[serde(rename = "currentTerritory")]
     territory: Option<&'a str>,
@@ -267,9 +333,21 @@ struct Request<'a> {
     data: Option<CountryId<'a>>,
 }
 #[derive(Deserialize)]
+struct GeoData<'a> {
+    #[serde(borrow, rename = "requestCountry")]
+    request_country: Option<Request<'a>>,
+}
+#[derive(Deserialize)]
+struct Geo<'a> {
+    #[serde(borrow)]
+    data: Option<GeoData<'a>>,
+}
+#[derive(Default, Deserialize)]
 struct Models<'a> {
     #[serde(borrow, rename = "requestCountry")]
     request_country: Option<Request<'a>>,
+    #[serde(borrow)]
+    geo: Option<Geo<'a>>,
 }
 #[derive(Deserialize)]
 struct Netflix<'a> {
@@ -306,7 +384,22 @@ struct Renderer {
     endpoint: Option<serde::de::IgnoredAny>,
 }
 #[derive(Deserialize)]
+struct Microformat<'a> {
+    #[serde(borrow, rename = "microformatDataRenderer")]
+    renderer: Option<PremiumPage<'a>>,
+}
+#[derive(Deserialize)]
+struct PremiumPage<'a> {
+    #[serde(rename = "siteName")]
+    site: Option<&'a str>,
+    #[serde(rename = "urlCanonical")]
+    url: Option<&'a str>,
+    title: Option<&'a str>,
+}
+#[derive(Deserialize)]
 struct Youtube<'a> {
+    #[serde(borrow)]
+    microformat: Option<Microformat<'a>>,
     #[serde(rename = "GL")]
     gl: Option<&'a str>,
     #[serde(rename = "INNERTUBE_CONTEXT_GL")]

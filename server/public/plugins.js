@@ -10,6 +10,13 @@ const pluginProfiles = new WeakMap();
 // project snapshot with no listings. Neither replaces the runner's manifests.
 let pluginListings = null, pluginListingStatus;
 const validPluginID = id => typeof id === "string" && id.length <= 48 && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id);
+// Media signs the executable directly. Only reviewed earlier versions can
+// stand in for a descriptor-bound installation or a finished report.
+function previousMediaVersion(current,version) {
+  const releases = ["0.1.0","0.2.0","0.2.1"];
+  const index = releases.indexOf(version);
+  return index >= 0 && index < releases.indexOf(current);
+}
 function pluginCatalog(refresh = false) {
   if (catalogRequest && !refresh) return catalogRequest;
   const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project,previous,permission_profiles,previous_permission_profiles}) => {
@@ -36,10 +43,9 @@ function pluginCatalog(refresh = false) {
         const latest = pluginDirectory.get(p?.id);
         if (!latest || p.schema_version !== 1 || p.manifest_version !== 1) continue;
         if (p.id === "nodepulse-media") {
-          // Only this reviewed Media transition has no descriptor digest.
-          if (latest.version === "0.2.0" && p.version === "0.1.0" &&
+          if (previousMediaVersion(latest.version,p.version) &&
               p.standard_version == null && p.descriptor_sha256 == null)
-            previousPlugins.set("nodepulse-media@0.1.0",p);
+            previousPlugins.set(p.id+"@"+p.version,p);
         } else if (p.standard_version === "1.1" && /^[a-f0-9]{64}$/.test(p.descriptor_sha256))
           previousPlugins.set(p.descriptor_sha256,p);
       }
@@ -264,7 +270,7 @@ function pluginAuthor(p) {
 function nodePlugin(server,id) {
   const item = server?.hello?.plugins?.find(p => p.id === id);
   const old = item && previousPlugins.get(id === "nodepulse-media" && item.descriptor_sha256 == null
-    ? "nodepulse-media@0.1.0" : item.descriptor_sha256);
+    ? id+"@"+item.version : item.descriptor_sha256);
   return old && old.id === id && old.version === item.version && old.schema_version === item.schema_version &&
     (old.descriptor_sha256 ?? null) === (item.descriptor_sha256 ?? null) ? old : pluginDirectory.get(id);
 }

@@ -115,7 +115,7 @@ export async function verifiedRelease(source, tag) {
   let manifest, meta, descriptor_json = null, descriptor_sha256 = null, descriptor_signature = null;
   if (media) {
     manifest = mediaManifest(source.manifest);
-    meta = {description:manifest.version === "0.2.0"
+    meta = {description:["0.2.0","0.2.1"].includes(manifest.version)
       ? "按 IPv4 和 IPv6 检测公开页面、地区依据及访问范围。向 Google 公共 DNS 查询所选域名，不验证订阅、播放或对话权限。"
       : "检测流媒体与 AI 服务在当前网络的可用性，支持 IPv4 和 IPv6。",icon:"media",min_agent_version:"0.3.0"};
   } else {

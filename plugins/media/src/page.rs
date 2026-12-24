@@ -1,6 +1,7 @@
 //! A bounded, read-only recognizer for the small subset of HTML used as
 //! evidence. It skips comments and raw-text elements, and never loads a URL.
 use crate::evidence::Evidence;
+use serde::Deserialize;
 use ureq::http::Uri;
 
 #[derive(Default)]
@@ -108,10 +109,33 @@ fn netflix_video(path: &str, content: &str) -> bool {
             .any(|prefix| video.path().trim_end_matches('/').strip_prefix(prefix) == Some(id))
 }
 
+// The Open Graph video may be a CDN trailer with no title ID. Only trust
+// structured film/series data whose URL belongs to the requested title.
+fn netflix_title(path: &str, script: &str) -> bool {
+    #[derive(Deserialize)]
+    struct Title<'a> {
+        #[serde(rename = "@context")]
+        context: &'a str,
+        #[serde(rename = "@type")]
+        kind: &'a str,
+        name: String,
+        url: &'a str,
+    }
+    script.len() <= 64 * 1024
+        && serde_json::from_str::<Title>(script).is_ok_and(|data| {
+            matches!(data.context, "https://schema.org" | "http://schema.org")
+                && matches!(data.kind, "TVSeries" | "Movie")
+                && !data.name.trim().is_empty()
+                && netflix_video(path, data.url)
+        })
+}
+
 impl<'a> Page<'a> {
     pub fn parse(service: &str, path: &str, mut rest: &'a str) -> Option<Self> {
         let mut page = Self::default();
         let mut head = true;
+        let premium = service == "youtube_premium" && path.trim_end_matches('/') == "/premium";
+        let mut late_title = None;
         while let Some((visible, tail)) = rest.split_once('<') {
             if service == "youtube_premium" && visible.len() <= 512 {
                 let text = visible.trim().to_ascii_lowercase();
@@ -148,6 +172,9 @@ impl<'a> Page<'a> {
                 }
                 "title" => {
                     let title = raw_content(&mut rest, name)?.trim();
+                    if !head && premium && late_title.replace(title).is_some() {
+                        return None;
+                    }
                     if head
                         && (title.len() > 1024
                             || title.contains('<')
@@ -188,15 +215,17 @@ impl<'a> Page<'a> {
                 }
                 "script" => {
                     let script = raw_content(&mut rest, name)?;
+                    let mime = attr(attrs, "type").unwrap_or("");
                     if let Some(src) = attr(attrs, "src") {
                         page.challenge |= src.starts_with("/cdn-cgi/challenge-platform/");
+                    } else if head
+                        && service == "netflix"
+                        && mime.eq_ignore_ascii_case("application/ld+json")
+                    {
+                        page.video |= netflix_title(path, script);
                     } else {
-                        page.signals.script(
-                            service,
-                            attr(attrs, "id").unwrap_or(""),
-                            attr(attrs, "type").unwrap_or(""),
-                            script,
-                        );
+                        page.signals
+                            .script(service, attr(attrs, "id").unwrap_or(""), mime, script);
                     }
                 }
                 "a" | "button" if service == "youtube_premium" => {
@@ -218,6 +247,14 @@ impl<'a> Page<'a> {
                 }
                 _ => {}
             }
+        }
+        // YouTube sometimes emits the document title after <body>. Require
+        // independent, matching first-party page metadata in ytInitialData.
+        if page.title.is_none()
+            && page.signals.premium_metadata
+            && late_title == Some("YouTube Premium")
+        {
+            page.title = late_title;
         }
         Some(page)
     }

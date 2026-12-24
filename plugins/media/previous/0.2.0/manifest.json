@@ -1,0 +1,81 @@
+{
+  "manifest_version": 1,
+  "id": "nodepulse-media",
+  "name": "流媒体与 AI 服务检测",
+  "version": "0.2.0",
+  "schema_version": 1,
+  "category": "network",
+  "permissions": [
+    "network.https"
+  ],
+  "parameters": {
+    "ip": {
+      "type": "enum",
+      "choices": [
+        "4",
+        "6",
+        "both"
+      ],
+      "default": "both"
+    },
+    "services": {
+      "type": "enum_list",
+      "choices": [
+        "netflix",
+        "disneyplus",
+        "youtube_premium",
+        "prime_video",
+        "hbo_max",
+        "spotify",
+        "tiktok",
+        "chatgpt",
+        "claude",
+        "gemini"
+      ],
+      "default": [
+        "netflix",
+        "disneyplus",
+        "youtube_premium",
+        "prime_video",
+        "hbo_max",
+        "spotify",
+        "tiktok",
+        "chatgpt",
+        "claude",
+        "gemini"
+      ]
+    },
+    "timeout": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 15,
+      "default": 8
+    },
+    "jobs": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 3,
+      "default": 3
+    }
+  },
+  "limits": {
+    "timeout_sec": 315,
+    "stdout_bytes": 65536,
+    "stderr_bytes": 4096,
+    "memory_mib": 40,
+    "min_interval_sec": 60
+  },
+  "cache_ttl_sec": 86400,
+  "artifacts": {
+    "linux-x86_64": {
+      "bytes": 1927520,
+      "sha256": "05dbf377a360a1ec76acff935b77618909f1a6d18dc6447989caaab5f05ef1cc",
+      "signature": "32d70a819151a6a670f9a7a69499cad371258c4fd21729d20a22fbaed2c7230f3b047c0cdfac0b59924cbb443662536c7e141e18a12fe7784101e9d0183a2506"
+    },
+    "linux-aarch64": {
+      "bytes": 1641992,
+      "sha256": "b7b9855751c1ed3609aad1fd1f2b297effa72d81488cae1dc7a5bb5ff52106a3",
+      "signature": "729f3c24dddbe67b2a7a7ad0f66ada73495709861ec07650532bef32ef86113b9276b31831add5ea87e366b2f649073e10eb2e8da8d666f888cc28f82038ba09"
+    }
+  }
+}

@@ -1,7 +1,7 @@
 import {mailcheckID} from "./mailcheck.js";
 import {netdiagID} from "./netdiag.js";
 import {regionSpeedID} from "./regionspeed.js";
-import {mediaColumns,evidenceColumns,legacyReasons,mediaReasons} from "./media-report.js";
+import {mediaColumns,evidenceColumns,legacyReasons,mediaReasons,mediaEvidenceVersion} from "./media-report.js";
 // Snapshots are detached from the run cache. No Agent connection or panel
 // session is involved in resolving a link, even if a visitor has a cookie.
 import { json, randomToken, reportShareToken, safeEqual } from "./auth.js";
@@ -61,8 +61,8 @@ export function shareSnapshot(manifest, report, includeText, reviewedFields) {
     if (proof.icon_sha256) plugin.icon_sha256 = proof.icon_sha256;
   }
   const media = id === MEDIA;
-  if (media && manifest.schema_version !== 1) return null;
-  const evidence = media && version === "0.2.0";
+  const evidence = media && mediaEvidenceVersion(version);
+  if (media && (manifest.schema_version !== 1 || (!evidence && version !== "0.1.0"))) return null;
   const reasonCodes = evidence ? mediaReasons : legacyReasons;
   const columns = evidence ? evidenceColumns : media ? mediaColumns : Object.keys(manifest.report.fields);
   const { text_fields, needs_review, system_only } = sharePolicy(manifest);

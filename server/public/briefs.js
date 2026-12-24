@@ -104,7 +104,7 @@ const nodeBriefs = (() => {
         !Array.isArray(report.results) || !report.results.length || !Number.isSafeInteger(report.checked_at_ms))
       return "请在原报告中核对版本和数据";
     let summary = summarize(plugin,report.results);
-    if (!summary && (plugin.id === "nodepulse-media" && plugin.version === "0.2.0" ||
+    if (!summary && (plugin.id === "nodepulse-media" && mediaLabels.hasEvidence(plugin.version) ||
         plugin.id === "nodepulse-ipquality" && plugin.version === "0.2.0" ||
         plugin.id === "nodepulse-benchmark" && ["0.3.0","0.4.0"].includes(plugin.version))) {
       // The newer formats share the same reviewed, redacted fields as the checkup export.

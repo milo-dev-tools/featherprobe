@@ -2,6 +2,7 @@
 // text, arbitrary enum values or even a descriptor's labels in outbound text.
 import { ipMatrix, ipScoreLabels, ipSignals } from "./ipquality-report.js";
 import { benchmark, benchmarkHasRandomIO, sshSummary } from "./plugin-contract.js";
+import { mediaEvidenceVersion } from "./media-report.js";
 
 const media = "nodepulse-media";
 const services = { netflix:"Netflix", disneyplus:"Disney+", youtube_premium:"YouTube Premium",
@@ -209,7 +210,7 @@ export function evaluateReport(m,report,rule,previous = null,params = {}) {
   }
   if (rule) return threshold(m,rows,rule,previous);
   if (ipMatrix(m)) return ipQualityResult(rows,previous);
-  if (m.id === media) return mediaResult(rows,previous,m.version==="0.2.0");
+  if (m.id === media) return mediaResult(rows,previous,mediaEvidenceVersion(m.version));
   if (routes.has(m.id)) return routeResult(rows,previous);
   return genericResult(m,rows,previous);
 }

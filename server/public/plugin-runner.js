@@ -225,9 +225,9 @@ const nodePlugins = (() => {
       const run = await api(v.path+"/"+encodeURIComponent(runId)+v.query,{cache:"no-store",redirect:"error"});
       if (view !== v) return;
       const report = run.report;
-      // Media v1 has no descriptor hash. Read old notices only for the known 0.1 → 0.2 transition.
-      const oldMedia = v.media && plugin.version === "0.2.0" && plugin.schema_version === 1 &&
-        run.version === "0.1.0" && run.descriptor_sha256 == null;
+      // Media v1 has no descriptor hash. A historical notice is still version-bound.
+      const oldMedia = v.media && previousMediaVersion(plugin.version,run.version) &&
+        plugin.schema_version === 1 && run.descriptor_sha256 == null;
       const descriptor = oldMedia ? {...plugin,version:run.version} : previousDescriptor(run) || plugin;
       if (run.run_id !== runId || run.server_id !== id || !run.finished_at || run.plugin !== v.pluginId ||
           run.version !== descriptor.version || run.schema_version !== descriptor.schema_version ||
@@ -395,7 +395,7 @@ const nodePlugins = (() => {
         <p class="pr-note pr-trinet-notice">仅供个人连通性测试。只连接固定目标的 TCP 80 端口，目标可见节点出口 IP。</p>` : ""}
       ${v.mailcheck ? '<p id="pr-mailcheck-notice" role="status"></p>' : ""}
       ${v.netdiag ? '<p id="pr-netdiag-notice" role="status"></p>' : ""}
-      ${v.media && v.plugin.version === "0.2.0" ?
+      ${v.media && mediaLabels.hasEvidence(v.plugin.version) ?
         '<p class="pr-note">检测会向 Google 公共 DNS 查询所选服务的域名。仅访问公开页面，不验证实际播放、订阅或 AI 对话权限。</p>' : ""}
       ${v.costReview ? '<p id="pr-cost-hint" aria-live="polite"></p>' : ""}
       ${v.regionSpeed ? '<p class="rs-disclosure">方向以节点为准。测速点可见节点出口 IP，实际计费另含协议开销。</p>' : ""}

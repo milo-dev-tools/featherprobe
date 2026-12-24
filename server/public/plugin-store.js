@@ -60,7 +60,7 @@ const pluginStore = (() => {
     const key = listing(p)?.category || p.category;
     return Object.hasOwn(categories,key) && key !== "all" ? key : "tools";
   };
-  const intro = p => listing(p)?.description || (p.id === "nodepulse-media" && p.version === "0.2.0"
+  const intro = p => listing(p)?.description || (p.id === "nodepulse-media" && mediaLabels.hasEvidence(p.version)
     ? "按 IPv4 和 IPv6 检测公开页面、地区依据及访问范围。向 Google 公共 DNS 查询所选域名，不验证订阅、播放或对话权限。"
     : p.id === "nodepulse-media" && p.parameters?.services?.choices
     ? `检测 ${p.parameters.services.choices.length} 个流媒体与 AI 服务的可达性及地区提示。`

@@ -834,7 +834,9 @@ mod tests {
             Err("unsupported_version")
         ));
         super::super::apply(&dir, "enable", &release.version, true).unwrap();
-        let before = previous(&dir, true, "0.2.1").unwrap();
+        let (minor, patch) = release.version.rsplit_once('.').unwrap();
+        let next = format!("{minor}.{}", patch.parse::<u32>().unwrap() + 1);
+        let before = previous(&dir, true, &next).unwrap();
         assert!(before.unwrap().enabled);
         super::super::apply(&dir, "uninstall", &release.version, true).unwrap();
         assert_eq!(fs::read_dir(&path).unwrap().count(), 0);

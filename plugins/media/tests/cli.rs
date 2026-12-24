@@ -65,7 +65,7 @@ fn version_help_and_fixed_arguments_do_not_require_network() {
     };
     let version = cli(&["--version"]);
     assert!(version.status.success());
-    assert_eq!(version.stdout, b"nodepulse-media 0.2.0\n");
+    assert_eq!(version.stdout, b"nodepulse-media 0.2.1\n");
     let help = cli(&["--help"]);
     assert!(help.status.success());
     let text = String::from_utf8(help.stdout).unwrap();

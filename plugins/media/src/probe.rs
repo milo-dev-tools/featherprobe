@@ -7,12 +7,16 @@ use ureq::http::Uri;
 use ureq::unversioned::transport::DefaultConnector;
 
 // Cap decompressed bytes, not the server-provided Content-Length.
-// Netflix embeds the request country late in the title page.
+// Two Netflix title pages share one budget. With at most two address
+// families per service, the largest three concurrent buffers total 17 MiB.
 fn body_limit(service: &str) -> u64 {
+    const MIB: u64 = 1024 * 1024;
     match service {
-        "netflix" => 3 * 1024 * 1024,
-        "youtube_premium" => 1024 * 1024,
-        _ => 512 * 1024,
+        "prime_video" => 6 * MIB,
+        "netflix" => 5 * MIB,
+        "disneyplus" | "hbo_max" => 4 * MIB,
+        "youtube_premium" | "gemini" => 2 * MIB,
+        _ => MIB / 2,
     }
 }
 
@@ -93,7 +97,12 @@ struct Budget {
 
 impl Budget {
     fn read(&mut self, input: impl Read) -> std::io::Result<(Vec<u8>, bool)> {
+        // Avoid geometric growth at the limit. Leave room for the overflow
+        // probe and a spare byte so read_to_end never needs to grow the Vec.
         let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(self.bytes as usize + 2)
+            .map_err(std::io::Error::other)?;
         input.take(self.bytes + 1).read_to_end(&mut bytes)?;
         let truncated = bytes.len() as u64 > self.bytes;
         self.bytes = self.bytes.saturating_sub(bytes.len() as u64);
@@ -395,6 +404,72 @@ mod tests {
     }
 
     #[test]
+    fn large_pages_are_read_to_completion_and_late_challenges_win() {
+        for (service, title, size) in [
+            ("disneyplus", "Disney+", 2_432_582),
+            ("hbo_max", "HBO Max", 2_491_102),
+            ("prime_video", "Prime Video", 4_194_305),
+            ("gemini", "Gemini", 878_040),
+            ("youtube_premium", "YouTube Premium", 1_100_000),
+        ] {
+            let mut html = format!("<title>{title}</title>").into_bytes();
+            html.resize(size, b' ');
+            for challenged in [false, true] {
+                if challenged {
+                    html.extend_from_slice(b"<form id='challenge-form'></form>");
+                }
+                let mut budget = Budget {
+                    deadline: Instant::now(),
+                    bytes: body_limit(service),
+                    redirects: 0,
+                };
+                let (body, truncated) = budget.read(html.as_slice()).unwrap();
+                assert!(!truncated, "{service}");
+                let f = rules::classify(service, 200, "/", &body, truncated);
+                if challenged {
+                    assert_eq!(f.reason, "challenge", "{service}");
+                } else {
+                    assert_eq!(f.status, "reachable", "{service}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exact_limit_and_extra_byte_are_distinct_even_with_a_valid_title() {
+        let limit = body_limit("prime_video");
+        for extra in [0, 1] {
+            let mut budget = Budget {
+                deadline: Instant::now(),
+                bytes: limit,
+                redirects: 0,
+            };
+            let title = b"<title>Prime Video</title>";
+            let input = title
+                .as_slice()
+                .chain(std::io::repeat(b' '))
+                .take(limit + extra);
+            let (body, truncated) = budget.read(input).unwrap();
+            assert_eq!(truncated, extra != 0);
+            assert_eq!(budget.bytes, 0);
+            assert!(body.capacity() <= limit as usize + 2);
+            let finding = rules::classify("prime_video", 200, "/", &body, truncated);
+            assert_eq!(
+                finding.status,
+                if truncated { "unknown" } else { "reachable" }
+            );
+        }
+        let mut budget = Budget {
+            deadline: Instant::now(),
+            bytes: body_limit("netflix"),
+            redirects: 0,
+        };
+        for size in [2_339_998, 2_359_864] {
+            assert!(!budget.read(std::io::repeat(0).take(size)).unwrap().1);
+        }
+    }
+
+    #[test]
     fn offline_full_report_keeps_service_order_and_eleven_public_columns() {
         let opt = crate::options(std::iter::empty()).unwrap();
         let report = crate::run(&opt, |(service, _), family, _| {
@@ -412,7 +487,7 @@ mod tests {
             )
         });
         let value = serde_json::to_value(report).unwrap();
-        assert_eq!(value["version"], "0.2.0");
+        assert_eq!(value["version"], "0.2.1");
         assert_eq!(value["plugin"], "nodepulse-media");
         assert_eq!(value["schema_version"], 1);
         let rows = value["results"].as_array().unwrap();

@@ -30,16 +30,16 @@
       "bytes": 90
     },
     "/plugins/media/nodepulse-media-linux-x86_64": {
-      "tag": "nodepulse-media-v0.2.0",
+      "tag": "nodepulse-media-v0.2.1",
       "name": "nodepulse-media-linux-x86_64",
-      "sha256": "05dbf377a360a1ec76acff935b77618909f1a6d18dc6447989caaab5f05ef1cc",
-      "bytes": 1927520
+      "sha256": "19bb1b25f3677371723c8afe2c5f82705c60a819210323e77f31624ed154a2d8",
+      "bytes": 1950592
     },
     "/plugins/media/nodepulse-media-linux-aarch64": {
-      "tag": "nodepulse-media-v0.2.0",
+      "tag": "nodepulse-media-v0.2.1",
       "name": "nodepulse-media-linux-aarch64",
-      "sha256": "b7b9855751c1ed3609aad1fd1f2b297effa72d81488cae1dc7a5bb5ff52106a3",
-      "bytes": 1641992
+      "sha256": "cd3d41ff080b23ad19e6f68ff8a77f601f7a6a90b320e9eaa3de93baf8b8d3ff",
+      "bytes": 1659184
     },
     "/plugins/backtrace/0.2.0/plugin.json": {
       "tag": "nodepulse-backtrace-v0.2.0",

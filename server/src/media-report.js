@@ -1,5 +1,6 @@
 // Media 0.2 keeps the v1 envelope. An installed release, never the row itself,
 // selects this stricter profile. Only reviewed enum values are publishable.
+export const mediaEvidenceVersion = version => ["0.2.0","0.2.1"].includes(version);
 export const mediaColumns = ["service","ip_version","status","reason","region_hint","region_source","http_status","elapsed_ms","truncated"];
 export const evidenceColumns = [...mediaColumns,"access","dns_evidence"];
 export const legacyReasons = new Set([

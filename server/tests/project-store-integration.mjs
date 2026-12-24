@@ -5,8 +5,9 @@ import {once} from "node:events";
 import {setTimeout as delay} from "node:timers/promises";
 import WebSocket from "ws";
 import {startLocalWorker} from "./auth-fixture.mjs";
-import {serveFixture,snapshot} from "./feed-fixture.mjs";
-import sample from "../../docs/project-plugins.example.json" with {type:"json"};
+import {serveFixture,snapshot,storeCatalog} from "./feed-fixture.mjs";
+
+const sample = await storeCatalog();
 
 test("catalog updates in the panel never replace install permissions or strand installed plugins",async t=>{
   let catalog=sample;

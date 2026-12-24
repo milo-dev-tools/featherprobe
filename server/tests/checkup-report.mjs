@@ -117,6 +117,8 @@ test("media summaries distinguish public pages from entitlement and suppress sit
   assert.doesNotMatch(JSON.stringify(summary.shared),/JP|日本|Netflix|ChatGPT|解锁/);
   assert.match(JSON.stringify(summary.shared),/不验证实际播放/);
   assert.equal(summary.partial,true);
+  plugin.version=run.version=run.report.version="0.2.0";
+  assert.deepEqual(checked(plugin,run),summary);
   Object.assign(run.report,{version:"0.1.0"});
   plugin.version=run.version="0.1.0";
   for (const r of run.report.results) {delete r.access;delete r.dns_evidence;r.reason="secret";}

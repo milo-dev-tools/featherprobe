@@ -49,8 +49,8 @@ async function verifyEntry(entry) {
 }
 
 async function fetchCatalog(origin, previous) {
-  // Opt in to reviewed releases with the new diagnostic capabilities.
-  const headers = {accept:"application/json","x-featherprobe-catalog":"2"};
+  // Catalog 3 adds the signed Media 0.2.1 release to the diagnostics catalog.
+  const headers = {accept:"application/json","x-featherprobe-catalog":"3"};
   if (previous) headers["if-none-match"] = previous.etag;
   const res = await fetch(origin + "/api/plugins", {
     method:"GET",headers,redirect:"manual",signal:AbortSignal.timeout(4000),

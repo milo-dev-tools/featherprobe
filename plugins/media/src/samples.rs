@@ -60,6 +60,43 @@ fn netflix_requires_real_title_metadata_and_request_country() {
 }
 
 #[test]
+fn netflix_structured_titles_must_reference_the_requested_film() {
+    let html = r#"<title>Watch Sample | Netflix</title>
+        <meta property="og:video" content="https://cdn.invalid/trailer.mp4">
+        <script type="application/ld+json">{"@context":"http://schema.org","@type":"TVSeries","name":"Sample","url":"https://www.netflix.com/title/81280792"}</script>
+        <script>window.netflix = window.netflix || {};
+        netflix.reactContext = {"models":{"geo":{"data":{"requestCountry":{"id":"US","countryName":"United\x20States"}}}}};</script>"#;
+    let inspect = |s: &str| page("netflix", "/title/81280792", s);
+    for valid in [html.to_owned(), html.replace("TVSeries", "Movie")] {
+        check(
+            inspect(&valid),
+            "title_metadata",
+            "catalog_visible",
+            Some(("US", "request_country")),
+        );
+    }
+    for invalid in [
+        html.replace("/title/81280792", "/title/812807921"),
+        html.replace("www.netflix.com", "netflix.com.example.org"),
+        html.replace("TVSeries", "Article"),
+        html.replace("http://schema.org", "http://example.org"),
+        html.replace("application/ld+json", "text/javascript"),
+        html.replace(r#""name":"Sample""#, r#""name":"" "#),
+        html.replace("<script type=", "<body><script type="),
+    ] {
+        assert_eq!(inspect(&invalid).reason, "public_page");
+    }
+    for unknown in [
+        html.replace("geo", "recommendations"),
+        html.replace(r"\x20", r"\xGG"),
+        html.replace("netflix.reactContext =", "some.otherContext ="),
+        html.replace(r#""models":"#, r#""requestCountry":{"id":"MX"},"models":"#),
+    ] {
+        assert_eq!(inspect(&unknown).region_hint, None);
+    }
+}
+
+#[test]
 fn disney_support_is_distinct_from_locale_and_errors() {
     let locale = "<title>Disney+</title><meta content='zh-Hant-tw' name='locale'>";
     check(
@@ -162,6 +199,73 @@ fn youtube_explicit_rejection_outweighs_a_button() {
         "offer_visible",
         None,
     );
+}
+
+#[test]
+fn youtube_late_title_requires_matching_premium_metadata() {
+    let html = r#"<head><script>(function ytBootstrapConfig() {window.ytplayer={};
+        ytcfg.set({"GL":"US","INNERTUBE_CONTEXT_GL":"US"}); window.ytcfg.obfuscatedData_ = [];})();</script></head>
+        <body><title>YouTube Premium</title>
+        <script>var ytInitialData = {"microformat":{"microformatDataRenderer":{"urlCanonical":"https://www.youtube.com/premium","siteName":"YouTube","title":"YouTube Premium"}},"translations":["premiumPurchaseButtonRenderer"]};</script></body>"#;
+    let inspect = |s: &str| page("youtube_premium", "/premium", s);
+    check(
+        inspect(html),
+        "premium_page",
+        "unknown",
+        Some(("US", "page_gl")),
+    );
+    for invalid in [
+        html.replace("www.youtube.com", "www.youtube.com.example.org"),
+        html.replace("var ytInitialData", "var otherData"),
+        html.replace("microformatDataRenderer", "advertisement"),
+        html.replace("<title>YouTube Premium</title>", "<title>Other</title>"),
+        html.replace("<body>", "<body><title>YouTube Premium</title>"),
+        html.replace("<head>", "<head><title>Access Denied</title>"),
+    ] {
+        assert_eq!(inspect(&invalid).status, "unknown");
+    }
+    assert_eq!(page("youtube_premium", "/", html).status, "unknown");
+    assert_eq!(
+        inspect(&html.replace("<head>", "<head><title>Just a moment</title>")).reason,
+        "challenge"
+    );
+    assert_eq!(
+        inspect(&html.replace(
+            "</body>",
+            "<p>Premium is not available in your region</p></body>"
+        ))
+        .reason,
+        "region_flag"
+    );
+    for invalid in [
+        html.replace("ytBootstrapConfig", "unrelated"),
+        html.replace("}); window", "}, extra); window"),
+        html.replace(r#""GL":"US""#, r#""GL":"GB""#),
+    ] {
+        assert_eq!(inspect(&invalid).region_hint, None);
+    }
+}
+
+#[test]
+fn prime_market_must_belong_to_the_store_request() {
+    let html = r#"<title>Prime Video</title>
+        <script id="dv-web-global-store-data" type="application/json">{"RequestContext":{"currentTerritory":"US"},"ad":{"currentTerritory":"JP"}}</script>"#;
+    let inspect = |s: &str| page("prime_video", "/", s);
+    check(
+        inspect(html),
+        "market_detected",
+        "market_visible",
+        Some(("US", "current_territory")),
+    );
+    for invalid in [
+        html.replace("dv-web-global-store-data", "other"),
+        html.replace("application/json", "text/javascript"),
+        html.replace("RequestContext", "promotions"),
+        html.replace("US", "ZZ"),
+        format!(r#"{html}<script>{{"currentTerritory":"CA"}}</script>"#),
+    ] {
+        check(inspect(&invalid), "public_page", "unknown", None);
+    }
 }
 
 #[test]

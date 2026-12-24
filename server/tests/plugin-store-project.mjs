@@ -8,7 +8,9 @@ import { once } from "node:events";
 import { createRequire } from "node:module";
 import vm from "node:vm";
 import { catalog } from "../src/plugins.js";
-import sample from "../../docs/project-plugins.example.json" with {type:"json"};
+import {storeCatalog} from "./feed-fixture.mjs";
+
+const sample = await storeCatalog();
 
 const listing = id => {
   const {version,name,description,category,icon,featured,sort_order,min_agent_version,release_url} =

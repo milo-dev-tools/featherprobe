@@ -3,6 +3,7 @@ import {netdiagID,validNetdiag} from "./netdiag.js";
 import {regionSpeedID,validRegionSpeed} from "./regionspeed.js";
 import media from "../../plugins/media/manifest.json" with { type: "json" };
 import previousMedia from "../../plugins/media/previous/manifest.json" with { type: "json" };
+import previousMedia020 from "../../plugins/media/previous/0.2.0/manifest.json" with { type: "json" };
 import previousLoad from "../public/plugins/load/0.2.0/plugin.json" with { type: "json" };
 import previousBenchmark from "../public/plugins/benchmark/0.2.0/plugin.json" with { type: "json" };
 import previousIPQuality from "../public/plugins/ipquality/0.1.0/plugin.json" with { type: "json" };
@@ -15,7 +16,7 @@ import { PluginAutomation } from "./plugin-automation.js";
 import { benchmarkPlan, BenchmarkConfirmations } from "./benchmark-confirmations.js";
 import { RouteHistory, supportsRouteHistory } from "./route-history.js";
 import { validTcpRoute } from "./tcp-route-report.js";
-import {mediaColumns,evidenceColumns,validMediaEvidence} from "./media-report.js";
+import {mediaColumns,evidenceColumns,mediaEvidenceVersion,validMediaEvidence} from "./media-report.js";
 import { ipMatrix, validIPQuality } from "./ipquality-report.js";
 import { validBenchmark } from "./benchmark-report.js";
 import { officialPlugin } from "./plugin-release.js";
@@ -384,16 +385,18 @@ function validMediaRows(rows, params, evidence) {
 const adapters = new WeakMap();
 function registerMedia(item) {
   if (item.id !== "nodepulse-media" || item.schema_version !== 1 || item.descriptor_sha256 != null ||
-      !["0.1.0","0.2.0"].includes(item.version) || !releaseFor(item,"x86_64") || !releaseFor(item,"aarch64"))
+      (item.version !== "0.1.0" && !mediaEvidenceVersion(item.version)) ||
+      !releaseFor(item,"x86_64") || !releaseFor(item,"aarch64"))
     throw new Error("Invalid bundled Media release");
   adapters.set(item, {
-    validateRows: (rows,params) => validMediaRows(rows,params,item.version === "0.2.0"),
+    validateRows: (rows,params) => validMediaRows(rows,params,mediaEvidenceVersion(item.version)),
     timeout: p => Math.ceil(p.services.length * (p.ip === "both" ? 2 : 1) / p.jobs) * p.timeout + 15,
     ttl: (r, max) => r.results.some(row => ["network_error","unknown"].includes(row.status)) ? Math.min(300, max) : max,
   });
 }
 registerMedia(media);
 registerMedia(previousMedia);
+registerMedia(previousMedia020);
 function registerGeneric(item) {
   if (!releaseVersion(item.metadata.min_agent_version) ||
       !releaseFor(item, "x86_64") || !releaseFor(item, "aarch64"))
@@ -427,7 +430,7 @@ for (const item of bundledPrevious) registerGeneric(item);
 
 // Media v1 signs the binaries, without a descriptor digest. The internal
 // lookup key is never transmitted as a descriptor or used for other plugins.
-const mediaKey = "nodepulse-media@0.1.0";
+const mediaKey = version => "nodepulse-media@"+version;
 
 function safeSuccessor(current, next) {
   return canUpdate(current.version,next.version) &&
@@ -451,8 +454,11 @@ export class PluginStore {
     this.registry = new Map(entries);
     this.previous = new Map();
     for (const item of this.registry.values()) this.#retainBundled(item);
-    if (this.registry.get(media.id) === media && media.version === "0.2.0" && previousMedia.version === "0.1.0")
-      this.previous.set(mediaKey,previousMedia);
+    if (this.registry.get(media.id) === media) {
+      for (const prior of [previousMedia,previousMedia020]) {
+        if (canUpdate(prior.version,media.version)) this.previous.set(mediaKey(prior.version),prior);
+      }
+    }
     this.pinCount = 0;
     this.sql = hub.sql;
     this.confirmations = new BenchmarkConfirmations(hub);
@@ -552,7 +558,7 @@ export class PluginStore {
   // a job already bound to that digest. The browser cannot select a version.
   resolve(id, binding) {
     const prior = id === media.id && binding?.descriptor_sha256 == null
-      ? this.previous.get(mediaKey) : isDigest(binding?.descriptor_sha256) && this.previous.get(binding.descriptor_sha256);
+      ? this.previous.get(mediaKey(binding?.version)) : isDigest(binding?.descriptor_sha256) && this.previous.get(binding.descriptor_sha256);
     return prior && prior.id === id && prior.version === binding?.version &&
       prior.schema_version === binding.schema_version ? prior : this.registry.get(id);
   }

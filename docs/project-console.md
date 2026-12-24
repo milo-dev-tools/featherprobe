@@ -38,14 +38,22 @@ curl -i -sS https://console.featherprobe.com/api/submissions/123
 
 ### Worker 请求示例
 
-支持新版诊断插件的面板 Worker 会附加 `X-FeatherProbe-Catalog: 2`。省略该请求头时返回旧面板兼容目录，隐藏全国三网、TCP 回程、分地区测速、网络环境诊断和邮件可用性。硬件测评、系统性能诊断、IP 质量和流媒体检测升级时，旧面板沿用升级前已上架的兼容版本及其展示信息。主动下架某个插件后，两类面板都会隐藏它。兼容目录不会自动启用待审核或已主动下架的版本。
+管理端按 `X-FeatherProbe-Catalog` 请求头选择兼容目录。
 
-两个目录共用相同的签名校验规则。响应包含 `Vary: X-FeatherProbe-Catalog`，客户端应分别缓存目录和对应的 `ETag`。图标接口不需要此请求头。
+| 请求头值 | 可见插件 |
+| --- | --- |
+| `3` | 当前已上架版本，包括流媒体检测 0.2.1 |
+| `2` | 支持新版诊断插件，流媒体检测沿用升级前已上架的 0.2.0 |
+| 未提供或无法识别 | 隐藏全国三网、TCP 回程、分地区测速、网络环境诊断和邮件可用性。硬件测评、系统性能诊断、IP 质量和流媒体检测沿用升级前已上架的兼容版本 |
+
+各目录共用相同的签名校验规则。兼容版本保留原有展示信息。主动下架当前版本时，所有目录都会隐藏该插件。兼容目录不会自动启用待审核或已主动下架的版本。
+
+响应包含 `Vary: X-FeatherProbe-Catalog`，客户端应分别缓存目录和对应的 `ETag`。图标接口不需要此请求头。
 
 以下命令可直接查看响应头和公开目录。开发面板时可参考 [Worker 目录客户端](../server/src/project-catalog.js) 和[验签代码](../server/src/plugin-release.js)。
 
 ```sh
-curl -i -sS -H 'X-FeatherProbe-Catalog: 2' https://console.featherprobe.com/api/plugins
+curl -i -sS -H 'X-FeatherProbe-Catalog: 3' https://console.featherprobe.com/api/plugins
 ```
 
 ### 响应格式
