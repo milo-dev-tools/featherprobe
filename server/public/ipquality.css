@@ -22,7 +22,7 @@
 .iq-report [data-pill] {display:inline-block;padding:2px 9px;border-radius:6px;font-size:12px;font-weight:550;line-height:1.6}
 .iq-off,.iq-note,.iq-fault,.iq-private,.iq-unknown {color:var(--iq-muted)}
 .iq-off strong {color:inherit;font-size:13px}
-.iq-grid {border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:12px}
+.iq-grid {border:1px solid var(--line);border-radius:8px;overflow:hidden;margin-top:12px}
 .iq-grid [role=row] {display:grid;grid-template-columns:minmax(0,.82fr) repeat(4,minmax(0,1fr));align-items:center;text-align:center}
 .iq-grid [role=row]+[role=row] {border-top:1px solid var(--line)}
 .iq-grid [role=row]:first-child {background:var(--iq-light);color:var(--ink);font-weight:600}
