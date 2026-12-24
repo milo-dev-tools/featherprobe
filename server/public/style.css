@@ -119,6 +119,20 @@ main{padding:16px}
 .d-metric{background:rgba(255,255,255,.65);border:1px solid var(--line);border-radius:12px;padding:9px 12px}
 .d-metric .v{font-size:16px;font-weight:700;font-variant-numeric:tabular-nums}
 .d-metric .k{font-size:11px;color:var(--muted)}
+.d-viz{height:34px;margin-top:9px}
+.d-viz-empty{height:34px}
+.d-spark{display:block;width:100%;height:34px;overflow:visible}
+.d-spark-line{fill:none;stroke:var(--blue);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.d-spark-area{fill:var(--blue);opacity:.10;stroke:none}
+.d-spark .is-up{stroke:#0d9488}
+.d-spark .is-down{stroke:var(--blue)}
+.d-spark .is-latency{stroke:#64748b}
+.d-spark.is-warn .d-spark-line{stroke:var(--amber)}
+.d-meter{height:5px;border-radius:99px;background:rgba(120,140,200,.18);overflow:hidden}
+.d-meter i{display:block;height:100%;border-radius:inherit;background:var(--blue);transition:width .3s ease}
+.d-meter.is-warn i{background:var(--amber)}
+.d-meter.is-bad i{background:var(--red)}
+.d-meter.is-off i{background:transparent}
 .chart-head{display:flex;justify-content:space-between;align-items:center}
 .chart{width:100%;height:200px;background:rgba(255,255,255,.55);border:1px solid var(--line);border-radius:12px}
 .legend{display:flex;gap:12px;font-size:12px}

@@ -105,9 +105,10 @@ details[open] .arrow {transform:rotate(180deg)}
 .latency small {color:var(--muted);font-weight:450}
 .latency>i {position:relative;top:-3px;display:inline-block;width:42%;height:6px;border-radius:12px;background:var(--tint);margin-right:8px}
 .latency>i>i {display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#948cff,#6055eb)}
-.badge {display:inline-flex;gap:5px;font-size:13px;font-weight:550;justify-self:start;
-  color:var(--tone);background:var(--wash);border-radius:20px;padding:4px 10px;max-width:100%;overflow-wrap:anywhere}
-.badge .icon {width:14px;height:14px;stroke-width:2.2}
+.badge {display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:650;justify-self:start;
+  color:var(--tone);background:transparent;border-radius:0;padding:0;max-width:100%;overflow-wrap:anywhere}
+.badge::before {content:"";width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.badge .icon {display:none}
 .service {gap:13px}
 .service i {display:grid;place-items:center;width:32px;height:32px;flex:none}
 .service svg {width:24px;height:24px;fill:currentColor}
@@ -205,7 +206,7 @@ figcaption .icon {color:var(--key)}
   .filters button {min-height:44px;padding-inline:12px}
   .result {gap:4px 6px}
   .route-row {grid-template-columns:.96fr 1.15fr .52fr 1fr 1fr 16px}
-  .badge {padding:4px 8px;gap:3px}
+  .badge {gap:5px}
   .network {font-size:12px;padding:3px 6px}
   .network small {font-size:11px}
   .hops {font-size:12px}
@@ -255,8 +256,7 @@ figcaption .icon {color:var(--key)}
   .path li {grid-template-columns:27px 1fr auto;gap:8px}
   .path small {display:block;margin:0}
   .media-row {grid-template-columns:1.2fr repeat(var(--ips),1fr) 12px;padding:0 12px;gap:6px}
-  .media-row .badge {font-size:12px;padding:3px 6px}
-  .media-row .badge .icon {width:12px;height:12px}
+  .media-row .badge {font-size:12px}
   .media-row .result {gap:4px;font-size:11px}
   .media-row .result small {display:none}
   .service {gap:7px;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
@@ -317,7 +317,7 @@ figcaption .icon {color:var(--key)}
   .lane b,.lane span {font-size:10px}
   table {table-layout:fixed}
   th,td {font-size:11px;min-width:0;padding:6px 4px;height:auto}
-  .badge {padding:2px 5px;font-size:12px}
+  .badge {font-size:12px}
   .route-row,.media-row {min-height:35px;gap:6px;padding-inline:14px}
   .route-row {grid-template-columns:1fr 1.6fr .55fr 1fr .85fr}
   .media-row {grid-template-columns:1.1fr repeat(var(--ips),1fr)}

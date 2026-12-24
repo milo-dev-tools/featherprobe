@@ -1,0 +1,420 @@
+/* ============================================================
+   FeatherProbe Glass Theme（2026-12-24）
+   可回退的视觉覆盖层：不改动 DOM 与 JS，仅覆盖样式。
+   设计语言：彩色雾光斑 + 噪点环境、三层磨砂表面、
+   状态圆点+文字、方角数字签/分段滑块、下划线详情页签、纯白输入框。
+   仅作用于浅色模式；深色模式继续使用 workspace.css 原方案。
+   回退：删除 index.html 中本文件的 <link> 即可。
+   ============================================================ */
+
+:root:not(.dark){
+  --brand:#2f5fe0;
+  --brand-deep:#2348bd;
+  --brand-soft:rgba(47,95,224,.10);
+  --ok:#128a57;
+  --warn:#b06d12;
+  --danger:#cf3f3f;
+
+  --primary:var(--brand);
+  --accent:var(--brand);
+  --link:var(--brand);
+  --purple-bg:var(--brand-soft);
+  --pill-selected-bg:var(--brand);
+  --pill-selected-fg:#fff;
+
+  --line:rgba(24,34,58,.10);
+  --edge:rgba(24,34,58,.07);
+  --glass-hi:rgba(24,34,58,.10);
+  --glass-panel:#fff;
+  --glass-strong:#fff;
+  --glass-pop:#fff;
+  --glass-inset:#f5f7fa;
+
+  --r-lg:18px;
+  --r-md:13px;
+  --r-sm:9px;
+  --r-xs:7px;
+
+  --shadow-glass:
+    0 1px 2px rgba(23,37,74,.05),
+    0 14px 38px -20px rgba(23,37,74,.18);
+  --shadow-pop-glass:
+    0 12px 34px -12px rgba(23,37,74,.20),
+    0 28px 64px -30px rgba(23,37,74,.26);
+}
+
+/* ---------- 环境背景：纯白（脉冲线仅用于登录页与空状态留白） ---------- */
+:root:not(.dark) body{
+  background:#fff;
+}
+:root:not(.dark) .orbs{
+  display:none !important;
+}
+
+/* ---------- 三层磨砂表面 ---------- */
+:root:not(.dark) .glass,
+:root:not(.dark) .card.glass,
+:root:not(.dark) .stat-card,
+:root:not(.dark) .alert-card,
+:root:not(.dark) .alerts-panel{
+  background:var(--glass-panel);
+  -webkit-backdrop-filter:blur(28px) saturate(1.5);
+  backdrop-filter:blur(28px) saturate(1.5);
+  border:1px solid var(--glass-hi);
+  box-shadow:var(--shadow-glass);
+}
+:root:not(.dark) .stat-card,
+:root:not(.dark) .card.glass,
+:root:not(.dark) .alert-card{border-radius:var(--r-lg)}
+
+:root:not(.dark) .drawer,
+:root:not(.dark) .modal-card,
+:root:not(.dark) .settings-card,
+:root:not(.dark) .term-dock{
+  background:var(--glass-pop);
+  -webkit-backdrop-filter:blur(38px) saturate(1.6);
+  backdrop-filter:blur(38px) saturate(1.6);
+  border:1px solid var(--glass-hi);
+  box-shadow:var(--shadow-pop-glass);
+}
+:root:not(.dark) .drawer{border-radius:20px}
+:root:not(.dark) .modal-card{border-radius:18px}
+
+:root:not(.dark) .d-metric,
+:root:not(.dark) .chart,
+:root:not(.dark) .d-term-session,
+:root:not(.dark) .term-auth-node,
+:root:not(.dark) #term-locked{
+  background:var(--glass-inset);
+  border:1px solid var(--line);
+}
+
+/* 侧栏与顶栏：白底 + 发丝分隔线 */
+:root:not(.dark) .sidebar{
+  background:#fff;
+  border-right:1px solid var(--line);
+}
+:root:not(.dark) .np-bar{
+  background:#fff;
+  border-bottom:1px solid var(--line);
+}
+
+/* 导航选中：浅色品牌底 + 品牌文字，不用深色块 */
+:root:not(.dark) .nav-item.active{
+  background:var(--brand-soft);
+  color:var(--brand);
+  box-shadow:inset 0 0 0 1px rgba(47,95,224,.14);
+}
+:root:not(.dark) .nav-item.active svg{stroke:currentColor}
+
+/* ---------- 按钮 ---------- */
+:root:not(.dark) .btn{
+  border-radius:var(--r-sm);
+  border-color:var(--line);
+  background:#fff;
+  font-weight:600;
+}
+:root:not(.dark) .btn:hover{background:#f6f8fb;filter:none}
+:root:not(.dark) .btn.primary{
+  background:linear-gradient(180deg,#3a6cf0,var(--brand-deep));
+  border-color:transparent;
+  box-shadow:0 6px 16px -6px rgba(47,95,224,.55), inset 0 1px 0 rgba(255,255,255,.22);
+}
+:root:not(.dark) .btn.primary:hover{filter:brightness(1.05)}
+:root:not(.dark) .btn.danger{
+  background:rgba(207,63,63,.09);
+  border-color:rgba(207,63,63,.28);
+}
+
+/* ---------- 输入控件：纯白底 + 蓝色聚焦环 ---------- */
+:root:not(.dark) input[type=text],
+:root:not(.dark) input[type=password],
+:root:not(.dark) input[type=search],
+:root:not(.dark) input[type=number],
+:root:not(.dark) input[type=url],
+:root:not(.dark) input[type=email],
+:root:not(.dark) select,
+:root:not(.dark) textarea{
+  background:#fff;
+  border:1px solid var(--line);
+  border-radius:var(--r-sm);
+  color:var(--ink);
+  box-shadow:0 1px 2px rgba(20,32,60,.04);
+}
+:root:not(.dark) input:focus,
+:root:not(.dark) select:focus,
+:root:not(.dark) textarea:focus{
+  border-color:rgba(47,95,224,.55);
+  box-shadow:0 0 0 3.5px rgba(47,95,224,.13);
+  outline:none;
+}
+:root:not(.dark) #sort{border-radius:var(--r-sm);background:#fff}
+
+/* 细进度条：4px 方角 */
+:root:not(.dark) .bar,
+:root:not(.dark) .np-sidebar-bottom progress{
+  height:4px;border-radius:3px;
+}
+:root:not(.dark) .bar>i{border-radius:3px}
+
+/* ---------- 状态：去胶囊填充，改为圆点 + 文字 ---------- */
+:root:not(.dark) .status,
+:root:not(.dark) .alert-status,
+:root:not(.dark) .paused-tag{
+  background:transparent !important;
+  padding:0;
+  border-radius:0;
+  font-weight:650;
+  display:inline-flex;align-items:center;gap:6px;
+}
+:root:not(.dark) .status::before,
+:root:not(.dark) .alert-status::before,
+:root:not(.dark) .paused-tag::before{
+  content:"";width:7px;height:7px;border-radius:50%;
+  background:currentColor;flex:none;
+}
+:root:not(.dark) .status.online,
+:root:not(.dark) .alert-card.recovery .alert-status,
+:root:not(.dark) .alert-status.recovered{color:var(--ok) !important}
+:root:not(.dark) .status.offline,
+:root:not(.dark) .alert-status.active.critical,
+:root:not(.dark) .alert-card.critical .alert-status{color:var(--danger) !important}
+:root:not(.dark) .status.alert,
+:root:not(.dark) .alert-status.active,
+:root:not(.dark) .paused-tag{color:var(--warn) !important}
+
+:root:not(.dark) [data-pill="success"],
+:root:not(.dark) [data-pill="danger"],
+:root:not(.dark) [data-pill="warning"],
+:root:not(.dark) [data-pill="info"]{
+  background:transparent;
+  padding-inline:0;
+  border-radius:0;
+  font-weight:650;
+}
+:root:not(.dark) [data-pill="success"]::before,
+:root:not(.dark) [data-pill="danger"]::before,
+:root:not(.dark) [data-pill="warning"]::before,
+:root:not(.dark) [data-pill="info"]::before{
+  content:"";display:inline-block;width:7px;height:7px;border-radius:50%;
+  background:currentColor;margin-right:6px;vertical-align:1px;
+}
+:root:not(.dark) [data-pill]:has(svg)::before{display:none}
+
+/* 插件/媒体报告状态签（.pr-tag）：去填充胶囊，圆点 + 文字 */
+:root:not(.dark) .pr-tag{
+  background:transparent;
+  padding:0;
+  border-radius:0;
+  gap:6px;
+  font-weight:650;
+}
+:root:not(.dark) .pr-tag svg{display:none}
+:root:not(.dark) .pr-tag::before{
+  content:"";
+  width:7px;height:7px;border-radius:50%;
+  background:currentColor;flex:none;
+}
+:root:not(.dark) .pr-reachable .pr-tag,
+:root:not(.dark) .pr-tag.pr-good{color:var(--ok)}
+:root:not(.dark) .pr-restricted .pr-tag,
+:root:not(.dark) .pr-tag.pr-warning{color:var(--warn)}
+:root:not(.dark) .pr-network_error .pr-tag,
+:root:not(.dark) .pr-tag.pr-bad{color:var(--danger)}
+:root:not(.dark) .pr-unknown .pr-tag,
+:root:not(.dark) .pr-tag.pr-neutral{color:var(--sub)}
+:root:not(.dark) .pr-counts i{border-radius:50%}
+:root:not(.dark) .pr-bar{border-radius:4px}
+
+/* 深色模式仅同步插件状态签形态，颜色沿用原主题变量 */
+:root.dark .pr-tag{
+  background:transparent;
+  padding:0;
+  border-radius:0;
+  gap:6px;
+  font-weight:600;
+}
+:root.dark .pr-tag svg{display:none}
+:root.dark .pr-tag::before{
+  content:"";
+  width:7px;height:7px;border-radius:50%;
+  background:currentColor;flex:none;
+}
+:root.dark .pr-counts i{border-radius:50%}
+
+/* 中性计数/标签：方角数字签，不再使用全圆角 */
+:root:not(.dark) .nav-badge,
+:root:not(.dark) .term-badge,
+:root:not(.dark) .d-tab-badge,
+:root:not(.dark) .group-head .g-count,
+:root:not(.dark) .alert-server span,
+:root:not(.dark) .spec-chip{
+  border-radius:var(--r-xs);
+  font-variant-numeric:tabular-nums;
+  font-weight:650;
+}
+:root:not(.dark) .nav-badge{
+  background:rgba(24,34,58,.07);color:var(--sub);
+  box-shadow:none;
+}
+:root:not(.dark) .nav-badge.warn,
+:root:not(.dark) .d-tab-badge.warn{
+  background:rgba(207,63,63,.12);color:var(--danger);
+}
+:root:not(.dark) .alert-server span{
+  background:rgba(24,34,58,.06);color:var(--sub);
+}
+
+/* ---------- 筛选分段滑块（服务器 / 告警列表） ---------- */
+:root:not(.dark) .pill-group:not(.d-tabs){
+  gap:2px;
+  padding:3px;
+  border:1px solid var(--line);
+  border-radius:11px;
+  background:var(--glass-inset);
+  -webkit-backdrop-filter:blur(18px) saturate(1.4);
+  backdrop-filter:blur(18px) saturate(1.4);
+}
+:root:not(.dark) .pill-group:not(.d-tabs) .pill{
+  border:0;
+  background:transparent;
+  border-radius:8px;
+  padding:6px 15px;
+  color:var(--dim);
+  font-weight:600;
+  box-shadow:none;
+  transition:background .15s,color .15s,box-shadow .15s;
+}
+:root:not(.dark) .pill-group:not(.d-tabs) .pill:not(.active):hover{
+  background:#fff;
+  color:var(--brand);
+}
+:root:not(.dark) .pill-group:not(.d-tabs) .pill.active{
+  background:#fff;
+  color:var(--brand);
+  box-shadow:0 1px 3px rgba(20,32,60,.12),0 0 0 1px rgba(24,34,58,.06);
+}
+
+/* ---------- 详情抽屉：下划线页签（替代胶囊页签） ---------- */
+:root:not(.dark) .d-tabs{
+  gap:20px;
+  border-bottom:1px solid var(--edge);
+  padding-bottom:0;
+}
+:root:not(.dark) .d-tabs .pill{
+  border:0 !important;
+  border-bottom:2px solid transparent;
+  border-radius:0;
+  background:transparent !important;
+  box-shadow:none !important;
+  padding:9px 2px 10px;
+  margin-bottom:-1px;
+  color:var(--dim);
+  font-weight:600;
+}
+:root:not(.dark) .d-tabs .pill:hover{color:var(--brand);background:transparent !important}
+:root:not(.dark) .d-tabs .pill.active{
+  color:var(--brand);
+  border-bottom-color:var(--brand);
+}
+:root:not(.dark) .d-tab-badge{line-height:17px;padding:0 5px}
+
+/* 审计页原本就是下划线页签，对齐品牌色与字重 */
+:root:not(.dark) #audit-tabs{gap:26px}
+:root:not(.dark) #audit-tabs button{
+  border-bottom:2px solid transparent;
+  font-weight:600;
+}
+:root:not(.dark) #audit-tabs [aria-selected="true"]{
+  color:var(--brand);
+  border-bottom-color:var(--brand);
+  font-weight:700;
+}
+
+/* ---------- 告警卡：弱化左侧粗色条，改为细指示 ---------- */
+:root:not(.dark) .alert-card{border-left-width:3px}
+:root:not(.dark) .alert-card-icon{border-radius:var(--r-md)}
+
+/* ---------- 地球标签玻璃化（atlas） ---------- */
+:root:not(.dark) #planet .map-label{
+  background:rgba(255,255,255,.74);
+  -webkit-backdrop-filter:blur(16px) saturate(1.5);
+  backdrop-filter:blur(16px) saturate(1.5);
+  border:1px solid rgba(214,224,242,.95);
+  border-radius:8px;
+  box-shadow:0 3px 9px rgba(25,61,114,.08),0 1px 2px rgba(44,60,115,.06);
+}
+:root:not(.dark) #planet .map-label.picked,
+:root:not(.dark) #planet .map-label:hover{
+  border-color:rgba(47,95,224,.5);
+  color:var(--brand);
+}
+:root:not(.dark) .mapmoves{
+  background:#fff;
+  border:1px solid var(--line);
+  -webkit-backdrop-filter:blur(18px);
+  backdrop-filter:blur(18px);
+  border-radius:9px;
+}
+:root:not(.dark) .mapmoves button[data-act="spin"]{
+  color:var(--brand);
+  background:var(--brand-soft);
+}
+
+/* ---------- 登录页 ---------- */
+:root:not(.dark) .tg-login-frame{
+  background:var(--glass-pop);
+  -webkit-backdrop-filter:blur(38px) saturate(1.6);
+  backdrop-filter:blur(38px) saturate(1.6);
+  border:1px solid var(--glass-hi);
+  box-shadow:var(--shadow-pop-glass);
+  border-radius:22px;
+}
+:root:not(.dark) #login-view{
+  background:#fff;
+}
+:root:not(.dark) #login-view::before{
+  display:none;
+}
+:root:not(.dark) .login-trace{opacity:.7}
+:root:not(.dark) .login-trace path{
+  stroke:rgba(47,95,224,.26);
+  animation:fp-trace-breathe 4.2s ease-in-out infinite;
+}
+:root:not(.dark) .login-trace circle{fill:var(--brand)}
+@keyframes fp-trace-breathe{0%,100%{opacity:.45}50%{opacity:.95}}
+
+/* ---------- 表格与空状态细节 ---------- */
+:root:not(.dark) .data th,
+:root:not(.dark) table th{
+  color:var(--dim);
+  font-weight:650;
+}
+:root:not(.dark) .empty,
+:root:not(.dark) .alerts-empty{
+  background:var(--glass-panel);
+  -webkit-backdrop-filter:blur(24px);
+  backdrop-filter:blur(24px);
+  border:1px solid var(--glass-hi);
+  border-radius:var(--r-lg);
+}
+/* 大型空状态底部脉冲线：仅主空面板，不影响抽屉内小空态 */
+:root:not(.dark) #empty-state::after,
+:root:not(.dark) #alerts-empty::after{
+  content:"";
+  display:block;
+  width:min(340px,72%);
+  height:56px;
+  margin:22px auto 0;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 200'%3E%3Cpath d='M0 110H210l22-34 24 74 34-132 30 118 22-46 18 20H760l26-30 24 48 34-96 28 122 26-68 18 24H1200' fill='none' stroke='%232f5fe0' stroke-opacity='.30' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent);
+  animation:fp-trace-breathe 4.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion:reduce){
+  :root:not(.dark) *{scroll-behavior:auto}
+  :root:not(.dark) .login-trace path,
+  :root:not(.dark) #empty-state::after,
+  :root:not(.dark) #alerts-empty::after{animation:none}
+}

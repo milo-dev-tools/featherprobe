@@ -69,7 +69,7 @@ const root = fileURLToPath(new URL("../public/", import.meta.url));
 const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.png","setup.js","setup.css","dashboard.js","dashboard.css","globe.js","vendor/earth.js","style.css","workspace.css","app.js","project.js","project.css","telegram.js","telegram.css","audit.js","audit.css",
   "plugins.js","plugins.css","briefs.js","briefs.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-automation.js","plugin-runner.js","plugin-runner.css",
   "checkup.js","checkup.css","checkup-export.js","checkup-report.js",
-  "report-sharing.js","share.html","share.js","share.css","report-orbit.svg","capsules.css","benchmark.css","ipquality.css",
+  "report-sharing.js","share.html","share.js","share.css","report-orbit.svg","capsules.css","benchmark.css","ipquality.css","glass-theme.css",
   "plugin-icons.js","plugin-icons.css",...["media","load","trace","backtrace","benchmark","docker","security","ipquality"].map(id=>"plugins/"+id+"/icon.svg"),"vendor/panel-icons.svg","vendor/inter-latin.woff2","vendor/uplot.min.js",
   "vendor/uplot.min.css","vendor/xterm.css","vendor/xterm.js","vendor/addon-fit.js","vendor/qrcode.js"]);
 const mime = {html:"text/html",js:"text/javascript",css:"text/css",svg:"image/svg+xml",ico:"image/x-icon",png:"image/png",woff2:"font/woff2"};

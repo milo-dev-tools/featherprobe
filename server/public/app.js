@@ -30,6 +30,72 @@ function fmtUptime(sec) {
   return d > 0 ? (h > 0 ? `${d}天${h}时` : `${d}天`) : h > 0 ? `${h}时${m}分` : `${m}分`;
 }
 const pct = (used, total) => (total > 0 ? Math.min(100, (used / total) * 100) : 0);
+
+// Compact drawer-tile visualizations. These are pure inline SVG so frequent
+// metric re-renders do not create/destroy uPlot instances.
+function detailValues(pick, limit = 60) {
+  return state.detailHistory.slice(-limit).map((p) => {
+    const v = typeof pick === "function" ? pick(p) : Number(p[pick]);
+    return Number.isFinite(v) ? v : null;
+  });
+}
+
+function miniChart(layers, options = {}) {
+  const W = 100, H = 34, P = 3;
+  const series = layers.map((layer) => ({ values: [], ...layer }));
+  const valid = series.flatMap((layer) => layer.values).filter(Number.isFinite);
+  if (valid.length < 2) return `<div class="d-viz-empty" aria-hidden="true"></div>`;
+
+  const dataMin = Math.min(...valid);
+  const dataMax = Math.max(...valid);
+  let lo = Number.isFinite(options.min) ? options.min : 0;
+  let hi = options.max;
+  if (!Number.isFinite(hi)) {
+    if (options.autoRange) {
+      const span = Math.max(dataMax - dataMin, options.minSpan ?? 1);
+      const pad = Math.max(options.minPad ?? span * 0.25, span * 0.25);
+      lo = Math.max(0, dataMin - pad);
+      hi = dataMax + pad;
+      if (options.minWindow && hi - lo < options.minWindow) {
+        const mid = (lo + hi) / 2;
+        lo = Math.max(0, mid - options.minWindow / 2);
+        hi = lo + options.minWindow;
+      }
+    } else {
+      hi = Math.max(dataMax, 1);
+      if (options.pad !== false) hi *= 1.12;
+    }
+  }
+  const x = (i, n) => P + (i * (W - P * 2)) / Math.max(1, n - 1);
+  const y = (v) => H - P - Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * (H - P * 2);
+
+  const paths = series.map((layer) => {
+    const points = layer.values
+      .map((v, i) => Number.isFinite(v) ? [x(i, layer.values.length), y(v)] : null)
+      .filter(Boolean);
+    if (points.length < 2) return "";
+    const line = points.map((p, i) => `${i ? "L" : "M"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join("");
+    const area = layer.fill
+      ? `${line} L${points.at(-1)[0].toFixed(1)},${H - P} L${points[0][0].toFixed(1)},${H - P} Z`
+      : "";
+    const cls = layer.cls ? ` ${layer.cls}` : "";
+    return `${area ? `<path class="d-spark-area${cls}" d="${area}"/>` : ""}` +
+      `<path class="d-spark-line${cls}" d="${line}"/>`;
+  }).join("");
+
+  return `<svg class="d-spark${options.cls ? ` ${options.cls}` : ""}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>`;
+}
+
+function metricMeter(used, total, warnAt = 80, badAt = 90) {
+  if (!(Number(total) > 0)) {
+    return `<div class="d-meter is-off" aria-hidden="true"><i></i></div>`;
+  }
+  const value = pct(used, total);
+  const tone = value >= badAt ? "bad" : value >= warnAt ? "warn" : "";
+  return `<div class="d-meter${tone ? ` is-${tone}` : ""}" role="img" aria-label="${value.toFixed(1)}%">` +
+    `<i style="width:${value.toFixed(1)}%"></i></div>`;
+}
+
 // Agent-measured WS RTT; null until the first ping/pong completes.
 function fmtLatency(m) {
   const v = m?.latency_ms;
@@ -517,18 +583,77 @@ function showView(view) {
 
 function detailTiles(server) {
   const m = server.latest || {};
+  const cores = Number(server.hello?.cpu_cores) || 0;
+  const cpu = detailValues("cpu_pct");
+  const netRx = detailValues("net_rx_bps");
+  const netTx = detailValues("net_tx_bps");
+  const load = detailValues("load1");
+  const latency = detailValues("latency_ms");
+  const loadWarn = cores > 0 && Number(m.load1) > cores;
+
   const tiles = [
-    ["CPU", server.latest ? `${(m.cpu_pct || 0).toFixed(1)}%` : "–"],
-    ["内存", server.latest ? `${fmtBytes(m.mem_used)} / ${fmtBytes(m.mem_total)}` : "–"],
-    ["磁盘", server.latest ? `${fmtBytes(m.disk_used)} / ${fmtBytes(m.disk_total)}` : "–"],
-    ["Swap", server.latest ? `${fmtBytes(m.swap_used || 0)} / ${fmtBytes(m.swap_total || 0)}` : "–"],
-    ["网络 ↓/↑", server.latest ? `${fmtRate(m.net_rx_bps)} / ${fmtRate(m.net_tx_bps)}` : "–"],
-    ["负载 1/5/15", server.latest ? [m.load1, m.load5, m.load15].map((v) => Number(v || 0).toFixed(2)).join(" / ") : "–"],
-    ["TCP 连接 / 进程", server.latest ? `${m.tcp_conn ?? "–"} / ${m.process_count ?? "–"}` : "–"],
-    ["延迟 (Agent↔服务端)", fmtLatency(m)],
-    ["运行时间", fmtUptime(m.uptime_sec)],
+    {
+      k: "CPU",
+      v: server.latest ? `${(m.cpu_pct || 0).toFixed(1)}%` : "–",
+      viz: miniChart([{ values: cpu, fill: true }], {
+        autoRange: true, minWindow: 24, minPad: 6,
+      }),
+    },
+    {
+      k: "内存",
+      v: server.latest ? `${fmtBytes(m.mem_used)} / ${fmtBytes(m.mem_total)}` : "–",
+      viz: metricMeter(m.mem_used, m.mem_total, 80, 90),
+    },
+    {
+      k: "磁盘",
+      v: server.latest ? `${fmtBytes(m.disk_used)} / ${fmtBytes(m.disk_total)}` : "–",
+      viz: metricMeter(m.disk_used, m.disk_total, 80, 90),
+    },
+    {
+      k: "Swap",
+      v: server.latest ? `${fmtBytes(m.swap_used || 0)} / ${fmtBytes(m.swap_total || 0)}` : "–",
+      viz: metricMeter(m.swap_used, m.swap_total, 80, 95),
+    },
+    {
+      k: "网络 ↓/↑",
+      v: server.latest ? `${fmtRate(m.net_rx_bps)} / ${fmtRate(m.net_tx_bps)}` : "–",
+      viz: miniChart([
+        { values: netRx, fill: true, cls: "is-down" },
+        { values: netTx, fill: false, cls: "is-up" },
+      ]),
+    },
+    {
+      k: "负载 1/5/15",
+      v: server.latest ? [m.load1, m.load5, m.load15].map((v) => Number(v || 0).toFixed(2)).join(" / ") : "–",
+      viz: miniChart([{ values: load, fill: false }], {
+        autoRange: true,
+        minSpan: 0.2,
+        cls: loadWarn ? "is-warn" : "",
+      }),
+    },
+    {
+      k: "TCP 连接 / 进程",
+      v: server.latest ? `${m.tcp_conn ?? "–"} / ${m.process_count ?? "–"}` : "–",
+    },
+    {
+      k: "延迟 (Agent↔服务端)",
+      v: fmtLatency(m),
+      viz: miniChart([{ values: latency, fill: false, cls: "is-latency" }], {
+        autoRange: true,
+        minSpan: 8,
+      }),
+    },
+    {
+      k: "运行时间",
+      v: fmtUptime(m.uptime_sec),
+    },
   ];
-  return tiles.map(([k, v]) => `<div class="d-metric"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join("");
+  return tiles.map((tile) => `
+    <div class="d-metric${tile.viz ? " has-viz" : ""}">
+      <div class="v">${esc(tile.v)}</div>
+      <div class="k">${esc(tile.k)}</div>
+      ${tile.viz ? `<div class="d-viz">${tile.viz}</div>` : ""}
+    </div>`).join("");
 }
 
 function setDetailTab(tab) {
@@ -757,7 +882,11 @@ async function openDetail(id, tab = "overview") {
   renderDetailLite();
   try {
     const data = await api(`/api/servers/${encodeURIComponent(id)}/history?hours=24`);
-    if (state.detailId === id) { state.detailHistory = data.points || []; drawChart(); }
+    if (state.detailId === id) {
+      state.detailHistory = data.points || [];
+      renderDetailLite();
+      drawChart();
+    }
   } catch (e) { toast(`历史数据加载失败：${e.message}`); }
 }
 
@@ -1345,9 +1474,16 @@ function handleWsMessage(msg) {
       if (server.spark.length > 48) server.spark.shift();
       if (state.detailId === msg.server_id) {
         state.detailHistory.push({
-          ts: msg.data.ts, cpu_pct: msg.data.cpu_pct,
-          mem_used: msg.data.mem_used, mem_total: msg.data.mem_total,
-          net_rx_bps: msg.data.net_rx_bps, net_tx_bps: msg.data.net_tx_bps,
+          ts: msg.data.ts,
+          cpu_pct: msg.data.cpu_pct,
+          mem_used: msg.data.mem_used,
+          mem_total: msg.data.mem_total,
+          disk_used: msg.data.disk_used,
+          disk_total: msg.data.disk_total,
+          net_rx_bps: msg.data.net_rx_bps,
+          net_tx_bps: msg.data.net_tx_bps,
+          load1: msg.data.load1,
+          latency_ms: msg.data.latency_ms,
         });
         if (state.detailHistory.length > 4000) state.detailHistory.shift();
       }
