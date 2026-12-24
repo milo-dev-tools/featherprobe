@@ -39,10 +39,10 @@ function paintGlobe(){
    canvas.base=document.createElement('canvas')
    canvas.base.width=canvas.width;canvas.base.height=canvas.height
    const c=canvas.base.getContext('2d');c.scale(ratio,ratio)
-   c.beginPath();c.arc(cx,cy,r,0,2*Math.PI);c.fillStyle='#e1ebff';c.shadowColor='rgba(52,83,163,.20)';c.shadowBlur=r*.18*ratio;c.shadowOffsetY=r*.05*ratio;c.fill();c.shadowBlur=0;c.shadowOffsetY=0;
+   c.beginPath();c.arc(cx,cy,r,0,2*Math.PI);c.fillStyle='#eceef2';c.shadowColor='rgba(23,26,33,.18)';c.shadowBlur=r*.18*ratio;c.shadowOffsetY=r*.05*ratio;c.fill();c.shadowBlur=0;c.shadowOffsetY=0;
    let base=c.createRadialGradient(cx-r*.26,cy-r*.41,r*.1,cx-r*.2,cy-r*.26,r*1.39)
-   base.addColorStop(0,'#ffffff');base.addColorStop(.52,'#f8fbff');base.addColorStop(.78,'#eaf1ff');base.addColorStop(.9,'#d6e2fb');base.addColorStop(.98,'#f4f9ff');c.fillStyle=base;c.fill();
-   c.strokeStyle='#d3dff7';c.lineWidth=1;c.stroke()
+   base.addColorStop(0,'#ffffff');base.addColorStop(.52,'#f6f7f9');base.addColorStop(.78,'#eceef2');base.addColorStop(.9,'#dde1e8');base.addColorStop(.98,'#f6f7f9');c.fillStyle=base;c.fill();
+   c.strokeStyle='#dde1e8';c.lineWidth=1;c.stroke()
  }
  c.resetTransform();c.clearRect(0,0,canvas.width,canvas.height);c.drawImage(canvas.base,0,0)
  c.scale(ratio,ratio);c.beginPath();c.arc(cx,cy,r,0,2*Math.PI)
@@ -64,7 +64,7 @@ function paintGlobe(){
    const rr=r*.0072*(.43+.57*Math.sqrt(z)),band=bands[Math.min(23,Math.floor(z*24))]
    band.moveTo(x+rr,y);band.arc(x,y,rr,0,Math.PI*2)
  }
- c.fillStyle='#4d709e'
+ c.fillStyle='#6d7484'
  bands.forEach((band,i)=>{c.globalAlpha=.25+.65*Math.pow((i+.5)/24,.8);c.fill(band)})
  c.globalAlpha=1;c.restore()
  c.beginPath();c.ellipse(cx,cy,r*1.17,r*1.015,-.38,.4,4.42);c.strokeStyle='rgba(122,149,210,.38)';c.lineWidth=.75;c.stroke();
@@ -76,7 +76,7 @@ function paintGlobe(){
  const snap=v=>Math.round(v*density)/density
  for(const a of points){
    let [x,y]=a.p, on=selected===a.code, offline=a.status==='offline', warn=a.status==='alert';
-   let color=on?'#5147eb':offline?'#e75565':warn?'#f39b26':'#0caa84';
+   let color=on?'#262b36':offline?'#d05a50':warn?'#d99a2b':'#2e9e6b';
    const multiple=a.count>1,ww=(small?52:61)+(multiple?(small?17:20)+7*(String(a.count).length-1):0);
    // Keep offsets in screen space. In a cluster, favor the side away from
    // the nearest marker and keep the same side when crossing the meridian.
@@ -105,7 +105,7 @@ function paintGlobe(){
    }
    if(chosen){
      let [l,t]=chosen;shown.push([l,t,ww]);
-     c.strokeStyle=on?'#7265f7':'#9fb6cb';c.lineWidth=1;c.beginPath();c.moveTo(x,y);c.lineTo(clamp(x,l+6,l+ww-6),clamp(y,t+3,t+hh-3));c.stroke();
+     c.strokeStyle=on?'#4b515e':'#b6bcc7';c.lineWidth=1;c.beginPath();c.moveTo(x,y);c.lineTo(clamp(x,l+6,l+ww-6),clamp(y,t+3,t+hh-3));c.stroke();
    }
    for(let [sz,style] of [[12,color+'23'],[6,'#fff'],[4.15,color]]){
      c.beginPath();c.arc(x,y,sz,0,2*Math.PI);c.fillStyle=style;c.fill()

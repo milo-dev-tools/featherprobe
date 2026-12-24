@@ -1,6 +1,6 @@
 /* Account surfaces use the same palette and icon grid as the workspace. */
 .ui-icon{display:inline-block;vertical-align:middle;flex:none;width:18px;height:18px;stroke:currentColor;stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
-:is(#login-view,#settings-modal,#tg-approve) :focus-visible{outline:3px solid var(--link);outline-offset:2px}
+:is(#login-view,#settings-modal,#tg-approve) :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 :is(#login-view,#settings-modal) :is(button,input,select){transition:background-color .15s,border-color .15s,box-shadow .15s}
 :is(#login-view,#settings-modal) input:not([type=checkbox]),#settings-modal select{
   color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:9px;
@@ -15,16 +15,10 @@
 /* Login */
 #login-view{
   min-height:100svh;isolation:isolate;position:relative;overflow:hidden;
-  background:radial-gradient(ellipse at 49% 33%,var(--surface) 8%,transparent 72%),var(--bg)
+  background:var(--bg)
 }
-#login-view::before{
-  content:"";position:absolute;inset:0;z-index:-2;pointer-events:none;
-  background:radial-gradient(var(--line) 1px,transparent 1.1px) center/21px 21px;
-  mask-image:linear-gradient(transparent 2%,#000 40%,#000 65%,transparent)
-}
-.login-trace{position:absolute;top:50%;width:max(1130px,100%);height:auto;transform:translateY(-50%);z-index:-1;pointer-events:none;fill:var(--accent);opacity:.22}
-.login-trace path{fill:none;stroke:var(--accent);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.tg-login-frame{width:min(430px,100%);background:var(--surface);padding:38px 36px 36px;border-radius:22px;box-shadow:0 20px 72px #25306710,0 3px 12px #25306708}
+.login-trace{display:none}
+.tg-login-frame{width:min(430px,100%);background:var(--surface);border:1px solid var(--line);padding:38px 36px 36px;border-radius:14px;box-shadow:0 12px 36px #171a2114}
 .login-brand{text-align:center;margin-bottom:28px}
 .login-brand .logo{display:flex;justify-content:center;align-items:center;gap:11px;margin:0;font-size:28px;letter-spacing:-.04em}
 .login-brand .brand-mark{width:39px;height:39px;border-radius:12px}
@@ -34,7 +28,7 @@
   display:flex;align-items:center;justify-content:center;gap:7px;flex:1;white-space:nowrap;padding:0 5px;min-width:0;
   border:0;background:var(--pill-idle-bg);border-radius:9px;font-size:14px;font-weight:550;min-height:40px;color:var(--pill-idle-fg)
 }
-#login-methods button[aria-selected=true]{background:var(--pill-selected-bg);box-shadow:0 1px 5px #1925461a;color:var(--pill-selected-fg)}
+#login-methods button[aria-selected=true]{background:var(--pill-selected-bg);box-shadow:0 1px 3px #171a2114;color:var(--pill-selected-fg)}
 #login-methods button:disabled{color:var(--pill-neutral-fg);background:var(--pill-neutral-bg);font-weight:400}
 #login-methods #login-method-telegram:disabled{font-size:13px;gap:4px}
 #login-methods button[aria-selected=false]:enabled:hover{color:var(--pill-accent-fg);background:var(--pill-accent-bg)}
@@ -56,8 +50,8 @@
   color:var(--primary);cursor:pointer
 }
 #tg-login-refresh .ui-icon{
-  width:54px;height:54px;padding:14px;border-radius:50%;background:var(--primary);color:white;
-  box-shadow:0 4px 14px #4433b833;stroke-width:2
+  width:54px;height:54px;padding:14px;border-radius:50%;background:var(--primary);color:light-dark(#fff,#171a21);
+  stroke-width:2
 }
 #tg-login-refresh:enabled:hover .ui-icon{background:var(--accent)}
 #tg-login-refresh:disabled{cursor:wait}
@@ -128,7 +122,7 @@
   position:absolute;inset:0;width:100%;height:100%;min-height:0;margin:0;padding:0;opacity:0;cursor:pointer
 }
 .report-picker span{display:flex;align-items:center;justify-content:center;min-height:34px;border-radius:8px;color:var(--pill-idle-fg);background:var(--pill-idle-bg);white-space:nowrap}
-.report-picker input:checked+span{background:var(--pill-selected-bg);color:var(--pill-selected-fg);box-shadow:0 1px 4px #18294b16}
+.report-picker input:checked+span{background:var(--pill-selected-bg);color:var(--pill-selected-fg);box-shadow:0 1px 3px #171a2112}
 .report-picker input:focus-visible+span{outline:2px solid var(--accent);outline-offset:1px}
 .report-picker input:enabled:not(:checked):hover+span{color:var(--pill-accent-fg);background:var(--pill-accent-bg)}
 #add-report-title{font-size:13px;color:var(--muted);margin:12px 0 6px}
@@ -149,11 +143,11 @@
 
 /* Telegram overview and editors */
 .tg-bot{
-  padding:20px 18px;background:linear-gradient(115deg,color-mix(in srgb,#279dde 10%,var(--surface)),var(--light));
-  border:1px solid color-mix(in srgb,#269cd9 15%,var(--line));border-radius:14px;display:flex;
+  padding:20px 18px;background:var(--light);
+  border:1px solid var(--line);border-radius:12px;display:flex;
   align-items:center;gap:14px;margin-bottom:8px
 }
-.tg-plane{width:46px;height:46px;background:linear-gradient(155deg,#42baf5,#0e87d4);border-radius:50%;color:#fff;justify-content:center;flex:none}
+.tg-plane{width:46px;height:46px;background:#171a21;border-radius:50%;color:#fff;justify-content:center;flex:none}
 .tg-plane svg{width:26px;height:26px}
 .tg-bot strong{font-size:16px;overflow-wrap:anywhere}
 #tg-bot-description{margin:4px 0 0}
@@ -190,9 +184,9 @@
 #tg-approve{
   padding:24px;width:min(384px,calc(100% - 32px));text-align:center;
   color:var(--ink);background:var(--surface);border:1px solid var(--line);
-  border-radius:16px;box-shadow:var(--pop-shadow)
+  border-radius:12px;box-shadow:var(--pop-shadow)
 }
-#tg-approve::backdrop{background:#10193466}
+#tg-approve::backdrop{background:#10111459}
 #tg-approve-info{font-size:13px;line-height:1.65;margin:8px 0;overflow-wrap:anywhere}
 #tg-approve-request .tg-meta{flex-direction:column;gap:8px}
 #tg-approve-request .tg-check{
@@ -256,7 +250,7 @@
 .usage-tools button{border:0;border-radius:8px;color:var(--sub);background:none;min-height:31px;padding:0 14px;font-size:13px}
 .usage-tools button[aria-pressed=false]{color:var(--pill-idle-fg);background:var(--pill-idle-bg)}
 .usage-tools button[aria-pressed=false]:hover{color:var(--pill-accent-fg);background:var(--pill-accent-bg)}
-.usage-tools button[aria-pressed=true]{color:var(--pill-selected-fg);font-weight:600;background:var(--pill-selected-bg);box-shadow:0 1px 3px #1622401c}
+.usage-tools button[aria-pressed=true]{color:var(--pill-selected-fg);font-weight:600;background:var(--pill-selected-bg);box-shadow:0 1px 3px #171a2112}
 #usage-refresh{display:grid;place-items:center;color:var(--sub);padding:0;width:36px;height:36px}
 #usage-refresh:hover{color:var(--link);background:var(--light)}
 #usage-refresh:disabled{opacity:.45}

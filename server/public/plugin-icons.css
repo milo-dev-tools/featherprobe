@@ -1,7 +1,5 @@
 .np-logo {display:inline-grid;place-items:center;flex:none;vertical-align:middle;line-height:0;border-radius:50%;overflow:hidden}
 .np-logo>img,.np-logo>svg {display:block;grid-area:1/1;aspect-ratio:1}
 .np-logo>img+svg {display:none}
-.np-logo>svg {color:white;background:linear-gradient(140deg,#8b7df9,#4631b8)}
-.np-logo.np-globe>svg {background:linear-gradient(145deg,#40c9e7,#1352ba)}
-.np-logo:is(.np-server,.np-hard-drive,.np-activity)>svg {background:linear-gradient(145deg,#23cdae,#08786b)}
-.np-logo.np-gauge>svg {background:linear-gradient(145deg,#ffbb64,#cd4917)}
+.np-logo>svg {color:#3c424f;background:#eef0f4}
+.np-logo>img {filter:grayscale(1)}

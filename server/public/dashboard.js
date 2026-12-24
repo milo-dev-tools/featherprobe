@@ -8,7 +8,7 @@ const dashboard = (() => {
   const kpis = document.querySelector(".stat-grid");
   const minute = 60000, day = 1440 * minute;
   const names = new Intl.DisplayNames(["zh-CN"], {type:"region"});
-  const palette = {reporting:"#0caa84", cpu:"#7264ef", mem:"#3c8ff7", bytes:"#f19428"};
+  const palette = {reporting:"#2e9e6b", cpu:"#262b36", mem:"#6d7484", bytes:"#8a919f"};
   const dimensions = {reporting:"online", cpu:"cpu", mem:"mem", bytes:"flow"};
   const path = {
     reset:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
@@ -253,7 +253,7 @@ const dashboard = (() => {
     const tip=chart.querySelector("output");
     chart.innerHTML=`<svg viewBox="0 0 480 100" preserveAspectRatio="none" role="img" aria-label="网络吞吐，蓝色下载，紫色上传">
       <path d="M0 10H480M0 38H480M0 66H480M0 95H480" stroke="var(--line)" stroke-dasharray="4 4" fill="none"/>
-      ${line("rx","#3986f7")}${line("tx","#7963eb")}</svg><div>${ticks}</div><output hidden></output>`+
+      ${line("rx","#6d7484")}${line("tx","#b6bcc7")}</svg><div>${ticks}</div><output hidden></output>`+
       (rows.some(r=>r.rx!=null) ? "" : '<span class="atlas-wait">等待网络采样</span>');
     if(tip && !tip.hidden && chart.matches(":hover"))chart.querySelector("output").replaceWith(tip);
   }

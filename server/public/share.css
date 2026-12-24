@@ -294,7 +294,7 @@ figcaption .icon {color:var(--key)}
 }
 @page {margin:5mm 10mm}
 @media print {
-  :root {color-scheme:light;--paper:white;--ink:#131932;--text:#24324a;--muted:#4e5970;--stroke:#ddd;--line:#ddd;--soft:#fafafa;--tint:#f0f0f0;--key:#171a21}
+  :root {color-scheme:light;--paper:white;--ink:#171a21;--text:#262b36;--muted:#666d7a;--stroke:#ddd;--line:#ddd;--soft:#fafafa;--tint:#f0f0f0;--key:#171a21}
   body {padding:0;background:white}
   .masthead {padding:0 0 16px}
   #actions,.filters,#feedback,.arrow {display:none}

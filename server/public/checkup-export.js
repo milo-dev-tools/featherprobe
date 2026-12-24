@@ -61,7 +61,7 @@ const checkupExport = (() => {
   const width=800, pageHeight=1132, top=122, bottom=78, line=24;
   const family='-apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
   const sectionFont="600 18px "+family, labelFont="400 16px "+family, valueFont="500 16px "+family;
-  const ink="#182032", muted="#546077", accent="#544de0";
+  const ink="#171a21", muted="#666d7a", accent="#262b36";
   const segmenter=typeof Intl.Segmenter==="function" ? new Intl.Segmenter("zh") : null;
   function wrap(ctx,text,font,space) {
     ctx.font=font;
