@@ -2,7 +2,7 @@
 
 # FeatherProbe 羽毛探针
 
-**官网** [www.featherprobe.com](https://www.featherprobe.com)
+**官网** [www.featherprobe.com](https://www.featherprobe.com) · [软件许可协议](LICENSE)
 
 **自托管的 Linux VPS 验机与监控面板。** 新机到手查 IP 和回程线路，日常看多台机器的负载和流量，出故障时把告警摘要发给服务商。
 
@@ -27,6 +27,12 @@
 | 提工单时，如何描述故障？ | 在「告警」中点「交接摘要」，复制故障时间和恢复状态。超阈值告警还包含读数与峰值。默认隐藏服务器名。[查看交接示例](docs/images/handoff.png) |
 
 两种摘要都在浏览器中生成。复制文本不会发布报告，转发后也无法撤回。需要让别人查看检测明细时，可单独生成[限时只读链接](docs/plugin-store.md#分享检测报告)，默认有效 24 小时，支持提前撤销。
+
+## 个人使用免费吗？
+
+**源码公开，个人非商业自用免费。** 你可以修改源码、自行部署、监控自己的多台 VPS，也可以把检测报告或只读链接发给服务商排障。
+
+企业及其他组织内部使用、商业使用、为他人提供托管或代监控服务，以及再分发源码、安装包或修改版，都须事先取得书面授权。详见[软件许可协议](LICENSE)。授权事宜可通过 [GitHub Issues](https://github.com/milo-dev-tools/featherprobe/issues) 咨询，请勿公开敏感信息。
 
 ## 不装 Agent，能先试用吗？
 
