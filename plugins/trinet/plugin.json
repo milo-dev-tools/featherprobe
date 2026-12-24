@@ -1,0 +1,293 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-trinet",
+    "name": "全国三网质量",
+    "version": "0.1.0",
+    "schema_version": 1,
+    "category": "network",
+    "permissions": [
+      "network.tcp_connect"
+    ],
+    "parameters": {
+      "regions": {
+        "type": "enum_list",
+        "choices": [
+          "bj",
+          "tj",
+          "he",
+          "sx",
+          "nm",
+          "ln",
+          "jl",
+          "hl",
+          "sh",
+          "js",
+          "zj",
+          "ah",
+          "fj",
+          "jx",
+          "sd",
+          "ha",
+          "hb",
+          "hn",
+          "gd",
+          "gx",
+          "hi",
+          "cq",
+          "sc",
+          "gz",
+          "yn",
+          "xz",
+          "sn",
+          "gs",
+          "qh",
+          "nx",
+          "xj"
+        ],
+        "default": [
+          "bj",
+          "sh",
+          "gd"
+        ]
+      },
+      "carriers": {
+        "type": "enum_list",
+        "choices": [
+          "ct",
+          "cu",
+          "cm"
+        ],
+        "default": [
+          "ct",
+          "cu",
+          "cm"
+        ]
+      },
+      "ip": {
+        "type": "enum",
+        "choices": [
+          "4",
+          "6"
+        ],
+        "default": "4"
+      },
+      "samples": {
+        "type": "integer",
+        "minimum": 3,
+        "maximum": 5,
+        "default": 3
+      }
+    },
+    "limits": {
+      "timeout_sec": 120,
+      "memory_mib": 32,
+      "stdout_bytes": 32768,
+      "stderr_bytes": 1024,
+      "min_interval_sec": 300
+    },
+    "cache_ttl_sec": 120,
+    "artifacts": {
+      "linux-aarch64": {
+        "bytes": 442752,
+        "sha256": "1477dcb7ecd77927d70b8750f1082194d3f32b341b04a0935f8a11293c1c3bdc",
+        "signature": "9a10597266007264b381345fa5826b3a803b358050668b4f82ad63f6b78e672c2072a5238f71cb2e60beb04ece83a9139195fa64a1f936f5156caa6479f54f00"
+      },
+      "linux-x86_64": {
+        "bytes": 493136,
+        "sha256": "d0f203eb109744e7e14fac4b11f0c93e275e41827c41634f906c261be1a65990",
+        "signature": "0a589c456b25e223333260b8a87723b20092c3d9fbd64a76eaed6554a83e1ccdbc867918940787b5b6d9811ccd7f4776dd40654a41a6c08e4ad1a2055599cc0a"
+      }
+    }
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "观察所选节点至 31 个省级地区电信、联通、移动测试点的 TCP 建连时间与超时次数。仅连接 Zstatic 目录固定域名的 80 端口，不发送应用数据。目标可见节点出口 IP。仅供个人连通性测试与研究参考。",
+    "icon": "network",
+    "min_agent_version": "0.13.0"
+  },
+  "report": {
+    "row_key": [
+      "region",
+      "carrier",
+      "ip"
+    ],
+    "min_rows": 1,
+    "max_rows": 93,
+    "fields": {
+      "region": {
+        "type": "enum",
+        "label": "地区",
+        "choices": [
+          "bj",
+          "tj",
+          "he",
+          "sx",
+          "nm",
+          "ln",
+          "jl",
+          "hl",
+          "sh",
+          "js",
+          "zj",
+          "ah",
+          "fj",
+          "jx",
+          "sd",
+          "ha",
+          "hb",
+          "hn",
+          "gd",
+          "gx",
+          "hi",
+          "cq",
+          "sc",
+          "gz",
+          "yn",
+          "xz",
+          "sn",
+          "gs",
+          "qh",
+          "nx",
+          "xj"
+        ]
+      },
+      "carrier": {
+        "type": "enum",
+        "label": "运营商",
+        "choices": [
+          "ct",
+          "cu",
+          "cm"
+        ]
+      },
+      "ip": {
+        "type": "enum",
+        "label": "地址族",
+        "choices": [
+          "4",
+          "6"
+        ]
+      },
+      "status": {
+        "type": "enum",
+        "label": "状态",
+        "choices": [
+          "ok",
+          "partial",
+          "timeout",
+          "refused",
+          "unreachable",
+          "dns_failed",
+          "no_public_address",
+          "deadline",
+          "unavailable"
+        ]
+      },
+      "attempts": {
+        "type": "integer",
+        "label": "尝试",
+        "minimum": 0,
+        "maximum": 5,
+        "unit": "count"
+      },
+      "successful": {
+        "type": "integer",
+        "label": "成功",
+        "minimum": 0,
+        "maximum": 5,
+        "unit": "count"
+      },
+      "timeouts": {
+        "type": "integer",
+        "label": "超时",
+        "minimum": 0,
+        "maximum": 5,
+        "unit": "count"
+      },
+      "refused": {
+        "type": "integer",
+        "label": "拒绝",
+        "minimum": 0,
+        "maximum": 5,
+        "unit": "count"
+      },
+      "unreachable": {
+        "type": "integer",
+        "label": "不可达",
+        "minimum": 0,
+        "maximum": 5,
+        "unit": "count"
+      },
+      "median_ms": {
+        "type": "number",
+        "label": "中位延迟",
+        "minimum": 0,
+        "maximum": 120000,
+        "unit": "ms",
+        "nullable": true
+      },
+      "min_ms": {
+        "type": "number",
+        "label": "最小延迟",
+        "minimum": 0,
+        "maximum": 120000,
+        "unit": "ms",
+        "nullable": true
+      },
+      "max_ms": {
+        "type": "number",
+        "label": "最大延迟",
+        "minimum": 0,
+        "maximum": 120000,
+        "unit": "ms",
+        "nullable": true
+      },
+      "jitter_ms": {
+        "type": "number",
+        "label": "抖动",
+        "minimum": 0,
+        "maximum": 120000,
+        "unit": "ms",
+        "nullable": true
+      }
+    }
+  },
+  "views": [
+    {
+      "type": "table",
+      "columns": [
+        "region",
+        "carrier",
+        "ip",
+        "status",
+        "median_ms",
+        "jitter_ms",
+        "min_ms",
+        "max_ms",
+        "successful",
+        "attempts",
+        "timeouts",
+        "refused",
+        "unreachable"
+      ]
+    },
+    {
+      "type": "status",
+      "field": "status",
+      "positive": [
+        "ok"
+      ],
+      "negative": [
+        "timeout",
+        "refused",
+        "unreachable",
+        "dns_failed",
+        "no_public_address",
+        "deadline",
+        "unavailable"
+      ]
+    }
+  ]
+}

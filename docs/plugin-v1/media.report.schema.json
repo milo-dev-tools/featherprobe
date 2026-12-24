@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "media.report.schema.json",
+  "title": "FeatherProbe Media 报告 v1（0.1.0 和 0.2.0）",
+  "allOf": [
+    { "$ref": "report.schema.json" },
+    {
+      "type": "object",
+      "properties": {
+        "plugin": { "const": "nodepulse-media" },
+        "results": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["service", "ip_version", "status", "reason", "region_hint", "region_source", "http_status", "elapsed_ms", "truncated"],
+            "properties": {
+              "service": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,47}$" },
+              "ip_version": { "enum": [4, 6] },
+              "status": { "enum": ["reachable", "restricted", "unknown", "network_error"] },
+              "reason": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,63}$" },
+              "region_hint": { "type": ["string","null"], "pattern": "^[A-Z]{2}$" },
+              "region_source": { "type": ["string","null"], "maxLength": 48 },
+              "http_status": { "type": ["integer","null"], "minimum": 100, "maximum": 599 },
+              "elapsed_ms": { "type": "integer", "minimum": 0 },
+              "truncated": { "type": "boolean" },
+              "access": { "enum": ["unknown","catalog_visible","originals_only","region_supported","offer_visible","market_visible","entry_verified","region_blocked"] },
+              "dns_evidence": { "enum": ["unknown","consistent","different","non_public"] }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "version": { "const": "0.2.0" } } },
+      "then": {
+        "properties": {
+          "results": {
+            "maxItems": 20,
+            "items": {
+              "required": ["access","dns_evidence"],
+              "properties": {
+                "service": { "enum": ["netflix","disneyplus","youtube_premium","prime_video","hbo_max","spotify","tiktok","chatgpt","claude","gemini"] },
+                "region_source": { "enum": [null,"request_country","page_locale","page_gl","app_context","supported_location","current_territory","market","app_market"] }
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": { "results": { "items": { "properties": { "access": false, "dns_evidence": false } } } }
+      }
+    }
+  ]
+}

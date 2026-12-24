@@ -1,0 +1,192 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-regionspeed",
+    "name": "分地区测速",
+    "version": "0.1.0",
+    "schema_version": 1,
+    "category": "network",
+    "permissions": [
+      "network.bulk"
+    ],
+    "parameters": {
+      "targets": {
+        "type": "enum_list",
+        "choices": [
+          "cloudflare",
+          "tokyo",
+          "frankfurt",
+          "los_angeles",
+          "cn_north",
+          "cn_east",
+          "cn_south"
+        ],
+        "default": [
+          "cloudflare"
+        ]
+      },
+      "direction": {
+        "type": "enum",
+        "choices": [
+          "both",
+          "download",
+          "upload"
+        ],
+        "default": "both"
+      },
+      "ip": {
+        "type": "enum",
+        "choices": [
+          "auto",
+          "4",
+          "6"
+        ],
+        "default": "auto"
+      },
+      "network_mib": {
+        "type": "integer",
+        "minimum": 10,
+        "maximum": 100,
+        "default": 10
+      }
+    },
+    "limits": {
+      "timeout_sec": 90,
+      "memory_mib": 32,
+      "min_interval_sec": 600,
+      "stdout_bytes": 16384,
+      "stderr_bytes": 1024
+    },
+    "cache_ttl_sec": 0
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "按方向比较 Cloudflare 就近、东京、法兰克福、洛杉矶和本机配置的华北、华东、华南 LibreSpeed 测速点。每次确认收发合计 10–100 MiB 的测试负载，协议开销另计。测速点可见出口 IP。",
+    "icon": "gauge",
+    "min_agent_version": "0.13.0"
+  },
+  "cost": {
+    "network_bytes": 104857600
+  },
+  "report": {
+    "row_key": [
+      "target",
+      "direction"
+    ],
+    "min_rows": 1,
+    "max_rows": 14,
+    "fields": {
+      "target": {
+        "type": "enum",
+        "label": "测速点",
+        "choices": [
+          "cloudflare",
+          "tokyo",
+          "frankfurt",
+          "los_angeles",
+          "cn_north",
+          "cn_east",
+          "cn_south"
+        ]
+      },
+      "direction": {
+        "type": "enum",
+        "label": "方向",
+        "choices": [
+          "download",
+          "upload"
+        ]
+      },
+      "ip": {
+        "type": "enum",
+        "label": "实际协议",
+        "choices": [
+          "4",
+          "6",
+          "unknown"
+        ]
+      },
+      "status": {
+        "type": "enum",
+        "label": "状态",
+        "choices": [
+          "ok",
+          "partial",
+          "failed"
+        ]
+      },
+      "reason": {
+        "type": "enum",
+        "label": "原因",
+        "choices": [
+          "none",
+          "dns_failed",
+          "no_public_address",
+          "timeout",
+          "connection_failed",
+          "tls_error",
+          "http_error",
+          "invalid_response",
+          "transfer_failed",
+          "unavailable"
+        ]
+      },
+      "samples": {
+        "type": "integer",
+        "label": "完成样本",
+        "minimum": 0,
+        "maximum": 13,
+        "unit": "count"
+      },
+      "bytes": {
+        "type": "integer",
+        "label": "实际负载",
+        "minimum": 0,
+        "maximum": 104857600,
+        "unit": "bytes"
+      },
+      "elapsed_ms": {
+        "type": "integer",
+        "label": "耗时",
+        "minimum": 0,
+        "maximum": 90000,
+        "unit": "ms"
+      },
+      "mbps": {
+        "type": "number",
+        "label": "有效吞吐（Mbps）",
+        "minimum": 0,
+        "maximum": 1000000000000,
+        "nullable": true
+      }
+    }
+  },
+  "views": [
+    {
+      "type": "table",
+      "columns": [
+        "target",
+        "direction",
+        "ip",
+        "mbps",
+        "samples",
+        "bytes",
+        "elapsed_ms",
+        "status",
+        "reason"
+      ]
+    },
+    {
+      "type": "status",
+      "field": "status",
+      "positive": [
+        "ok"
+      ],
+      "negative": [
+        "partial",
+        "failed"
+      ]
+    }
+  ]
+}

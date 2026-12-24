@@ -1,0 +1,165 @@
+{
+  "cost": {
+    "cpu_threads": 1,
+    "network_bytes": 524288000,
+    "temporary_bytes": 268435456
+  },
+  "manifest": {
+    "cache_ttl_sec": 0,
+    "category": "benchmark",
+    "id": "nodepulse-benchmark",
+    "limits": {
+      "memory_mib": 32,
+      "min_interval_sec": 600,
+      "stderr_bytes": 1024,
+      "stdout_bytes": 8192,
+      "timeout_sec": 60
+    },
+    "manifest_version": 1,
+    "name": "硬件测评",
+    "parameters": {
+      "disk_mib": {
+        "default": 64,
+        "maximum": 256,
+        "minimum": 16,
+        "type": "integer"
+      },
+      "ip": {
+        "choices": [
+          "auto",
+          "4",
+          "6"
+        ],
+        "default": "auto",
+        "type": "enum"
+      },
+      "items": {
+        "choices": [
+          "cpu",
+          "memory",
+          "disk",
+          "network"
+        ],
+        "default": [
+          "cpu",
+          "memory",
+          "disk"
+        ],
+        "type": "enum_list"
+      },
+      "network_mib": {
+        "default": 10,
+        "maximum": 500,
+        "minimum": 10,
+        "type": "integer"
+      },
+      "seconds": {
+        "default": 2,
+        "maximum": 5,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "permissions": [
+      "cpu.benchmark",
+      "disk.temporary",
+      "system.read",
+      "network.bulk"
+    ],
+    "schema_version": 1,
+    "version": "0.2.0"
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "可单测网络，也可与 CPU、内存、磁盘一起测。默认不联网。选择网络时向 Cloudflare 测速，上传和下载合计 10–500 MiB，协议开销另计。磁盘项写入并读回 16–256 MiB 临时数据。每次运行需确认。",
+    "icon": "gauge",
+    "min_agent_version": "0.12.0"
+  },
+  "report": {
+    "fields": {
+      "kind": {
+        "choices": [
+          "cpu_score",
+          "cpu_ops",
+          "memory_mib_s",
+          "disk_write_mib_s",
+          "disk_read_mib_s",
+          "total_score",
+          "cores",
+          "mem_total_mib",
+          "disk_file_mib",
+          "download_mbps",
+          "upload_mbps",
+          "download_peak_mbps",
+          "upload_peak_mbps",
+          "latency_ms",
+          "jitter_ms",
+          "download_bytes",
+          "upload_bytes",
+          "ip_version",
+          "download_sample",
+          "upload_sample"
+        ],
+        "label": "指标",
+        "type": "enum"
+      },
+      "note": {
+        "label": "说明",
+        "max_length": 128,
+        "nullable": true,
+        "type": "string"
+      },
+      "rank": {
+        "label": "样本序号",
+        "maximum": 5,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "status": {
+        "choices": [
+          "ok",
+          "unavailable",
+          "partial"
+        ],
+        "label": "状态",
+        "type": "enum"
+      },
+      "value": {
+        "label": "测量值",
+        "maximum": 1000000000000,
+        "minimum": 0,
+        "nullable": true,
+        "type": "number"
+      }
+    },
+    "max_rows": 28,
+    "min_rows": 18,
+    "row_key": [
+      "kind",
+      "rank"
+    ]
+  },
+  "standard_version": "1.1",
+  "views": [
+    {
+      "columns": [
+        "kind",
+        "rank",
+        "value",
+        "status",
+        "note"
+      ],
+      "type": "table"
+    },
+    {
+      "field": "status",
+      "negative": [
+        "unavailable"
+      ],
+      "positive": [
+        "ok"
+      ],
+      "type": "status"
+    }
+  ]
+}

@@ -1,0 +1,186 @@
+{
+  "cost": {
+    "cpu_threads": 1,
+    "network_bytes": 524288000,
+    "temporary_bytes": 268435456
+  },
+  "manifest": {
+    "cache_ttl_sec": 0,
+    "category": "benchmark",
+    "id": "nodepulse-benchmark",
+    "limits": {
+      "memory_mib": 32,
+      "min_interval_sec": 600,
+      "stderr_bytes": 1024,
+      "stdout_bytes": 8192,
+      "timeout_sec": 60
+    },
+    "manifest_version": 1,
+    "name": "硬件测评",
+    "parameters": {
+      "disk_mib": {
+        "default": 64,
+        "maximum": 256,
+        "minimum": 16,
+        "type": "integer"
+      },
+      "disk_mode": {
+        "choices": [
+          "sequential",
+          "random4k",
+          "both"
+        ],
+        "default": "sequential",
+        "type": "enum"
+      },
+      "ip": {
+        "choices": [
+          "auto",
+          "4",
+          "6"
+        ],
+        "default": "auto",
+        "type": "enum"
+      },
+      "items": {
+        "choices": [
+          "cpu",
+          "memory",
+          "disk",
+          "network"
+        ],
+        "default": [
+          "cpu",
+          "memory",
+          "disk"
+        ],
+        "type": "enum_list"
+      },
+      "network_mib": {
+        "default": 10,
+        "maximum": 500,
+        "minimum": 10,
+        "type": "integer"
+      },
+      "seconds": {
+        "default": 2,
+        "maximum": 5,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "permissions": [
+      "cpu.benchmark",
+      "disk.temporary",
+      "system.read",
+      "network.bulk"
+    ],
+    "schema_version": 1,
+    "version": "0.3.0"
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "检测 CPU、内存、磁盘和网络，显示可见 CPU 配额与缓存影响。磁盘可选顺序或 4 KiB 随机读写，临时文件 16–256 MiB，随机写最多额外 16 MiB。默认不联网。可选 Cloudflare 测速，收发合计 10–500 MiB，目标可见出口 IP。每次运行需确认。",
+    "icon": "gauge",
+    "min_agent_version": "0.13.0"
+  },
+  "report": {
+    "fields": {
+      "kind": {
+        "choices": [
+          "cpu_score",
+          "cpu_ops",
+          "memory_mib_s",
+          "disk_write_mib_s",
+          "disk_read_mib_s",
+          "total_score",
+          "cores",
+          "mem_total_mib",
+          "disk_file_mib",
+          "download_mbps",
+          "upload_mbps",
+          "download_peak_mbps",
+          "upload_peak_mbps",
+          "latency_ms",
+          "jitter_ms",
+          "download_bytes",
+          "upload_bytes",
+          "ip_version",
+          "cpu_quota_pct",
+          "disk_fs",
+          "disk_io_mode",
+          "disk_written_bytes",
+          "random_read_ops",
+          "random_read_iops",
+          "random_read_p95_us",
+          "random_read_p99_us",
+          "random_write_ops",
+          "random_write_iops",
+          "random_write_p95_us",
+          "random_write_p99_us",
+          "download_sample",
+          "upload_sample"
+        ],
+        "label": "指标",
+        "type": "enum"
+      },
+      "note": {
+        "label": "说明",
+        "max_length": 128,
+        "nullable": true,
+        "type": "string"
+      },
+      "rank": {
+        "label": "样本序号",
+        "maximum": 5,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "status": {
+        "choices": [
+          "ok",
+          "unavailable",
+          "partial"
+        ],
+        "label": "状态",
+        "type": "enum"
+      },
+      "value": {
+        "label": "测量值",
+        "maximum": 1000000000000,
+        "minimum": 0,
+        "nullable": true,
+        "type": "number"
+      }
+    },
+    "max_rows": 40,
+    "min_rows": 30,
+    "row_key": [
+      "kind",
+      "rank"
+    ]
+  },
+  "standard_version": "1.1",
+  "views": [
+    {
+      "columns": [
+        "kind",
+        "rank",
+        "value",
+        "status",
+        "note"
+      ],
+      "type": "table"
+    },
+    {
+      "field": "status",
+      "negative": [
+        "unavailable"
+      ],
+      "positive": [
+        "ok"
+      ],
+      "type": "status"
+    }
+  ]
+}

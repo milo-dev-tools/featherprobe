@@ -1,0 +1,137 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-load",
+    "name": "系统性能诊断",
+    "version": "0.2.1",
+    "schema_version": 1,
+    "category": "system",
+    "permissions": [
+      "system.read"
+    ],
+    "parameters": {
+      "seconds": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 2,
+        "default": 1
+      },
+      "processes": {
+        "type": "enum",
+        "choices": [
+          "top",
+          "summary"
+        ],
+        "default": "top"
+      }
+    },
+    "limits": {
+      "timeout_sec": 5,
+      "stdout_bytes": 4096,
+      "stderr_bytes": 1024,
+      "memory_mib": 16,
+      "min_interval_sec": 60
+    },
+    "cache_ttl_sec": 15,
+    "artifacts": {
+      "linux-aarch64": {
+        "bytes": 399592,
+        "sha256": "9f995eec6f0355bf329c644f0bf1ea169c856eb269201fc96e05e8430d271335",
+        "signature": "40ef3856e24899327934be4fab9e25f2fe103cfe56bb1366ce299fc1013ce3b10071d78ce4778a1d67d20608c2e2a8908490f4d62fc8495a051e654746d80807"
+      },
+      "linux-x86_64": {
+        "bytes": 447816,
+        "sha256": "e38ec6f9a7bd9c74898be4e7c31b9906f068dd59f6630be5aa8351d895102937",
+        "signature": "e6a7f0057c32d0980debdafdb4aea698509bd6b34f8438c27194c842eb6ed9bad9006d1cd0f1c8e7c0de03856145c5c4b0578a3eb7d3bf21d0a3ccd97dd0660e"
+      }
+    }
+  },
+  "metadata": {
+    "author": "NodePulse",
+    "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，记录磁盘采样时长，区分空闲和不可读，并提示 PSI 指标缺失原因。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
+    "icon": "activity",
+    "min_agent_version": "0.5.0"
+  },
+  "report": {
+    "row_key": [
+      "kind",
+      "rank"
+    ],
+    "min_rows": 25,
+    "max_rows": 45,
+    "fields": {
+      "kind": {
+        "type": "enum",
+        "label": "指标",
+        "choices": [
+          "cores",
+          "load1",
+          "load5",
+          "load15",
+          "cpu_busy",
+          "iowait",
+          "steal",
+          "mem_total_mib",
+          "mem_available_mib",
+          "swap_total_mib",
+          "swap_free_mib",
+          "read_mib_s",
+          "write_mib_s",
+          "swap_in_mib_s",
+          "swap_out_mib_s",
+          "cpu_psi",
+          "io_psi",
+          "mem_psi",
+          "running",
+          "blocked",
+          "visible",
+          "truncated",
+          "disk_sample_ms",
+          "disk_state",
+          "psi_state",
+          "cpu_top",
+          "rss_top"
+        ]
+      },
+      "rank": {
+        "type": "integer",
+        "label": "排名",
+        "minimum": 0,
+        "maximum": 10
+      },
+      "pid": {
+        "type": "integer",
+        "label": "PID",
+        "minimum": 1,
+        "maximum": 2147483647,
+        "nullable": true
+      },
+      "name": {
+        "type": "string",
+        "label": "进程名",
+        "max_length": 32,
+        "nullable": true
+      },
+      "value": {
+        "type": "number",
+        "label": "测量值",
+        "minimum": 0,
+        "maximum": 1000000000000,
+        "nullable": true
+      }
+    }
+  },
+  "views": [
+    {
+      "type": "table",
+      "columns": [
+        "kind",
+        "rank",
+        "pid",
+        "name",
+        "value"
+      ]
+    }
+  ]
+}
