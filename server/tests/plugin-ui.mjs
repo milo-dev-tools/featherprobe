@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 import { catalog } from "../src/plugins.js";
+import loadDoc from "../public/plugins/load/0.2.0/plugin.json" with { type:"json" };
+import ipDoc from "../public/plugins/ipquality/0.1.0/plugin.json" with { type:"json" };
 import loadReport from "../../plugins/load/previous/report.example.json" with { type:"json" };
 import snapshotDoc from "../public/plugins/load/0.1.0/plugin.json" with { type:"json" };
 import snapshotReport from "../../docs/plugin-v1.1/template/report.example.json" with { type:"json" };
@@ -16,7 +18,7 @@ import securitySample from "../../plugins/security/report.example.json" with { t
 const root = new URL("../public/",import.meta.url);
 const listener = { addEventListener(){} };
 const ui = vm.createContext({
-  document:{ ...listener, getElementById:() => listener }, window:listener,
+  document:{ ...listener, getElementById:() => listener, createElement:() => ({}) }, window:listener,
   api:path => path === "/api/plugins" ? catalog().json() : {latest:null,previous:null},
   scheduleRender(){}, state:{loggedIn:true}, clearTimeout, countryFlag:() => "",
   esc:value => String(value).replaceAll("&","&amp;").replaceAll("<","&lt;")
@@ -27,8 +29,9 @@ for (const file of ["plugin-icons.js","plugins.js","plugin-report.js","plugin-ru
 }
 const plugins = await ui.pluginCatalog();
 const load = plugins.find(p => p.id === "nodepulse-load");
-const snapshot = {...snapshotDoc.manifest,report:snapshotDoc.report,views:snapshotDoc.views,
-  standard_version:snapshotDoc.standard_version,metadata:snapshotDoc.metadata};
+const descriptor = ({manifest,report,views,standard_version,metadata}) =>
+  ({...manifest,report,views,standard_version,metadata});
+const snapshot = descriptor(snapshotDoc);
 const trace = plugins.find(p => p.id === traceSample.plugin);
 const backtrace = plugins.find(p => p.id === backtraceSample.plugin);
 const media = plugins.find(p => p.id === "nodepulse-media");
@@ -123,7 +126,7 @@ const render = (p,rows,windows=["1","5","15"]) => ui.pluginReportViews(p,{params
 async function settings(plugin) {
   const elements = new Map();
   const $ = ui.$ = id => {
-    if (!elements.has(id)) elements.set(id,{dataset:{},replaceChildren(){},querySelector:$,parentElement:{}});
+    if (!elements.has(id)) elements.set(id,{dataset:{},after(){},replaceChildren(){},querySelector:$,parentElement:{}});
     return elements.get(id);
   };
   const installed = {...entry,id:plugin.id,version:plugin.version,descriptor_sha256:plugin.descriptor_sha256};
@@ -236,7 +239,7 @@ test("diagnostic settings default to a one-second sample and allow skipping the 
 });
 
 test("diagnostics render both rankings, treat process names as text and support summary mode", () => {
-  const show = (results,processes="top") => ui.pluginReportViews(load, {
+  const show = (results,processes="top") => ui.pluginReportViews(descriptor(loadDoc), {
     params:{seconds:1,processes},report:{...loadReport,results},
   });
   const rows = loadReport.results;
@@ -275,7 +278,17 @@ test("legacy snapshot respects selected order, per-row metrics, statuses and col
 
 test("official artwork is local, community artwork is hash-addressed and missing icons use the category", async () => {
   const assets = new Set();
+  // New listings without dedicated artwork must render the local metadata symbol.
+  const symbols = new Map([["mailcheck","network"],["netdiag","network"],["regionspeed","gauge"],
+    ["tcproute","network"],["trinet","network"]]);
   for (const p of plugins) {
+    const symbol = symbols.get(p.id.slice(10));
+    if (symbol) {
+      const logo = ui.pluginLogo(p);
+      assert.ok(logo.includes("/vendor/panel-icons.svg#i-"+symbol+'"'),p.id);
+      assert.doesNotMatch(logo,/<img/);
+      continue;
+    }
     const path = "plugins/"+p.id.slice(10)+"/icon.svg";
     assert.ok(ui.pluginLogo(p).includes('src="/'+path+'"'),p.id);
     const svg = await readFile(new URL(path,root),"utf8");
@@ -283,7 +296,7 @@ test("official artwork is local, community artwork is hash-addressed and missing
     assert.doesNotMatch(svg,/<script|href=|<image|onload=/i);
     assets.add(svg);
   }
-  assert.equal(assets.size,plugins.length);
+  assert.equal(assets.size,plugins.length-symbols.size);
   const p = {id:"nodepulse-community",category:"network",metadata:{icon:"puzzle"}};
   assert.match(ui.pluginLogo(p),/#i-globe/);
   p.icon_sha256 = "../data.svg";
@@ -325,7 +338,7 @@ test("IP quality omits the signed paragraph and retains escaped custom store cop
 });
 
 test("IP quality shows one verdict, provider names and the actual trigger, without mutating the report",()=>{
-  const plugin = plugins.find(p=>p.id===ipSample.plugin);
+  const plugin = descriptor(ipDoc);
   const rows = structuredClone(ipSample.results);
   const html = render(plugin,rows);
   assert.deepEqual(rows,ipSample.results);

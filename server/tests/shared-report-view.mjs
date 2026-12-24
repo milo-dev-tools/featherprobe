@@ -6,6 +6,9 @@ import { catalog } from "../src/plugins.js";
 import { shareSnapshot } from "../src/report-shares.js";
 import media from "../../docs/plugin-v1/media.report.example.json" with { type:"json" };
 import load from "../../plugins/load/previous/report.example.json" with { type:"json" };
+import previousLoad from "../public/plugins/load/0.2.0/plugin.json" with { type:"json" };
+import previousIP from "../public/plugins/ipquality/0.1.0/plugin.json" with { type:"json" };
+import previousMedia from "../../plugins/media/previous/manifest.json" with { type:"json" };
 import legacyLoad from "../public/plugins/load/0.1.0/plugin.json" with { type:"json" };
 import trace from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtrace from "../../plugins/backtrace/report.example.json" with { type:"json" };
@@ -17,7 +20,9 @@ for (const file of ["plugin-icons.js","plugin-report.js","share.js"]) {
 }
 const plugins = (await catalog().json()).plugins;
 const find = id => plugins.find(p=>p.id===id);
-function render(report,include=false,plugin=find(report.plugin)) {
+const previous = [previousMedia,...[previousLoad,previousIP].map(({manifest,report,views}) =>
+  ({...manifest,report,views}))];
+function render(report,include=false,plugin=previous.find(p => p.id===report.plugin && p.version===report.version) ?? find(report.plugin)) {
   const reviewed = plugin.report && Object.keys(plugin.report.fields);
   const snapshot = shareSnapshot(plugin,report,include,reviewed);
   return ui.renderSnapshot({...snapshot,finished_at:Date.now(),expires_at:Date.now()+3600000});

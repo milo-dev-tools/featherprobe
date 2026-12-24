@@ -57,7 +57,15 @@ try {
   await api("login", {body:{password}});
   const node = await api("servers", { body:{name:"private-node",group:"private-group"}, status:201 });
   const other = await api("servers", { body:{name:"other"}, status:201 });
-  const {plugins} = await api("plugins");
+  const {plugins:current,previous} = await api("plugins");
+  // Emulate nodes still running the earlier signed releases used by these samples.
+  const plugins = current.map(p => {
+    const sample = [load,media].find(r=>r.plugin===p.id);
+    if (!sample || sample.version===p.version) return p;
+    const installed = previous.find(v=>v.id===p.id && v.version===sample.version);
+    assert.ok(installed,p.id+"@"+sample.version);
+    return installed;
+  });
   agent = new WebSocket(base.replace(/^http/, "ws") + "/ws/agent", {
     headers:{ "x-server-id":node.id, authorization:"Bearer " + node.token },
   });

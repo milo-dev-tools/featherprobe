@@ -7,7 +7,7 @@ import {once} from "node:events";
 import {createRequire} from "node:module";
 import {test} from "node:test";
 import {ruleOptions} from "../src/plugin-alert-rules.js";
-import media from "../../docs/plugin-v1/media.report.example.json" with {type:"json"};
+import media from "../../plugins/media/next/report.example.json" with {type:"json"};
 
 let chromium;
 try { ({chromium} = createRequire(import.meta.url)("playwright-core")); }

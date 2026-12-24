@@ -29,7 +29,13 @@ function fixture(t,report=trace) {
   };
   hub.plugins = new PluginStore(hub);
   hub.plugins.registry = new Map(hub.plugins.registry);
-  const plugin = hub.plugins.registry.get(report.plugin);
+  // Bind legacy samples to the exact installed release, including its pinned digest.
+  const plugin = [...hub.plugins.registry.values(),...hub.plugins.previous.values()]
+    .find(p=>p.id===report.plugin && p.version===report.version);
+  assert.ok(plugin,report.plugin+"@"+report.version);
+  const hello_json = JSON.stringify({plugins:[{id:plugin.id,version:plugin.version,
+    schema_version:plugin.schema_version,descriptor_sha256:plugin.descriptor_sha256,enabled:true}]});
+  hub.serverRow = id => ({id,name:"private",hello_json});
   const run_id = crypto.randomUUID();
   sql.exec(`INSERT INTO plugin_runs
     (run_id,server_id,connection,plugin,version,schema_version,params,status,actor,trigger,

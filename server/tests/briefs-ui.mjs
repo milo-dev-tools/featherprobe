@@ -50,10 +50,10 @@ test("inspection and handoff previews stay read-only, scoped and private by defa
   await page.click("#brief-preview");
   await preview.waitFor();
   const first = await preview.textContent();
-  assert.match(first,/来源分类有分歧.*风险分 35/);
+  assert.match(first,/IPv4 各源分数 ScoreIP 35.*IP99 72.*FFraud 12.*明确命中 IP99 代理/);
   assert.match(first,/12\/13 个目标到达末跳/);
   assert.match(first,/服务可达性 · 暂无报告/);
-  assert.doesNotMatch(first,/HongKong|hk-01|203\.0\.|192\.0\.|2001:|AS64500|EXAMPLE|219\.141|IP99/);
+  assert.doesNotMatch(first,/HongKong|hk-01|203\.0\.|192\.0\.|2001:|AS64500|EXAMPLE|219\.141|https?:\/\/|AS[0-9]{3,}/);
   assert.ok(await page.locator("#brief-identity").isHidden());
   await copy.click();
   assert.equal(await page.evaluate(() => window.copiedText),first);
@@ -82,13 +82,13 @@ test("inspection and handoff previews stay read-only, scoped and private by defa
   assert.match(bad,/未成功/);
   assert.match(bad,/无法核对记录/);
   assert.match(bad,/读取失败/);
-  assert.doesNotMatch(bad,/35|末跳/);
+  assert.doesNotMatch(bad,/ScoreIP 35|末跳/);
   assert.ok(await copy.isDisabled());
   await page.click("#brief-close");
   await page.unroute(reroute);
 
   const media = await inspect("jp");
-  assert.match(media,/可达 .*受限 .*网络异常 .*无法确认|可达 .*受限 .*无法确认 .*网络异常/);
+  assert.match(media,/IPv4 公开页面 8 可达 · 1 受限 · 1 未知 · 0 异常.*IPv6 公开页面 2 可达 · 3 受限 · 4 未知 · 1 异常.*不验证实际播放或账号权限/);
   assert.doesNotMatch(media,/风险分|香港|Tokyo/);
   await page.click("#brief-close");
   await check("ipquality").click();

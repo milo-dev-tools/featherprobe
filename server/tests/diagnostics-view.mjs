@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 import { shareSnapshot } from "../src/report-shares.js";
-import oldDoc from "../../plugins/load/plugin.json" with { type:"json" };
+import oldDoc from "../public/plugins/load/0.2.0/plugin.json" with { type:"json" };
 import oldReport from "../../plugins/load/previous/report.example.json" with { type:"json" };
 import draft from "../../plugins/load/next/plugin.draft.json" with { type:"json" };
 import sample from "../../plugins/load/next/report.example.json" with { type:"json" };
