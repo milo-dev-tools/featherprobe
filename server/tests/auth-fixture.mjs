@@ -17,7 +17,7 @@ function local(origin) {
 }
 
 export async function startLocalWorker({ password, vars = {}, allowedOrigins = [], mockJson = {}, mockFiles = {}, archive = false,
-  testPluginPublicKey, omitBundledPlugin }) {
+  testPluginPublicKey, omitBundledPlugin, testMedia }) {
   allowedOrigins.forEach(local);
   if (testPluginPublicKey !== undefined && !/^[a-f0-9]{64}$/.test(testPluginPublicKey))
     throw Error("Expected hex test public key");
@@ -45,8 +45,12 @@ bucket_name = "audit-local-fixture"
     // Snapshot the source and plugin catalog. Local edits must not reset
     // test WebSockets through Wrangler hot reload during TOTP waits.
     cpSync(join(root, "src"), "server/src", { recursive: true });
-    const legacy = "public/plugins/benchmark/0.1.0/plugin.json";
-    cpSync(join(root, legacy), join("server", legacy));
+    for (const previous of ["benchmark/0.1.0","benchmark/0.2.0","load/0.2.0","ipquality/0.1.0"]) {
+      const path = join("public/plugins", previous, "plugin.json");
+      cpSync(join(root, path), join("server", path));
+    }
+    const oldMedia = "plugins/media/previous/manifest.json";
+    cpSync(join(root, "..", oldMedia), oldMedia);
     // Exercise dynamic enrollment without colliding with a production
     // descriptor of the same ID/version. Only adjust this temporary copy.
     if (testPluginPublicKey && omitBundledPlugin) {
@@ -58,6 +62,9 @@ bucket_name = "audit-local-fixture"
       const manifest = join(root, "../plugins", name, "manifest.json");
       if (existsSync(manifest)) cpSync(manifest, join("plugins", name, "manifest.json"));
     }
+    // The dedicated Media adapter is always bundled. Substitute only the
+    // temporary test release and its ephemeral key inside this isolated copy.
+    if (testMedia) writeFileSync("plugins/media/manifest.json",JSON.stringify(testMedia.manifest));
     mkdirSync("src");
     // Wrangler imports .bin data as ArrayBuffers in this disposable Worker.
     // Only the exact URLs below can return a file. No real network fallback.
@@ -69,6 +76,7 @@ bucket_name = "audit-local-fixture"
       export { default, Hub } from "../server/src/index.js";
       // Isolated test issuer, only in this temporary local Worker entry.
       ${testPluginPublicKey ? 'import {KEYS} from "../server/src/plugin-release.js"; KEYS.generic = '+JSON.stringify(testPluginPublicKey)+';' : ''}
+      ${testMedia ? 'import {KEYS as mediaKeys} from "../server/src/plugin-release.js"; mediaKeys.media = '+JSON.stringify(testMedia.key)+';' : ''}
       ${files.map((_,i) => 'import file' + i + ' from "./fixture-' + i + '.bin";').join("\n")}
       const localFetch = globalThis.fetch.bind(globalThis);
       const mockJson = ${JSON.stringify(mockJson)};

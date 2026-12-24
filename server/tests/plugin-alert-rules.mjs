@@ -4,8 +4,8 @@ import {evaluateReport,ruleOptions,validRule} from "../src/plugin-alert-rules.js
 import {genericManifest} from "../src/plugin-contract.js";
 import approved from "../src/generic-catalog.json" with {type:"json"};
 import media from "../../plugins/media/manifest.json" with {type:"json"};
-import sampleLoad from "../../plugins/load/report.example.json" with {type:"json"};
-import sampleBench from "../../plugins/benchmark/report.example.json" with {type:"json"};
+import sampleLoad from "../../plugins/load/previous/report.example.json" with {type:"json"};
+import sampleBench from "../../plugins/benchmark/previous/report.example.json" with {type:"json"};
 import sampleRoute from "../../plugins/trace/report.example.json" with {type:"json"};
 import sampleReturn from "../../plugins/backtrace/report.example.json" with {type:"json"};
 import template from "../../docs/plugin-v1.1/template/plugin.draft.json" with {type:"json"};

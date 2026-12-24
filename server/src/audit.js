@@ -9,6 +9,7 @@ const CATEGORIES = ["login", "operation", "terminal"];
 const STATUSES = ["success", "failed", "denied", "pending", "cancelled", "expired", "limited", "closed"];
 const METHODS = ["password", "totp", "telegram"];
 const DETAILS = new Set([
+  "targets", "direction", "disk_mode", "disk_write_mib", "cpu_threads", "memory_mode",
   "reason", "verification", "grant_hours", "grant_expires_at", "new_device", "new_region", "from", "to", "seconds", "source",
   "notifications", "schedule", "interval_min", "plugin", "version", "from_version", "items", "disk_mib", "network_mib", "ip", "duration_ms", "group", "threshold", "cooldown_min",
   "share_hours", "include_text", "reviewed",

@@ -40,14 +40,19 @@ test("exactly the reviewed Linux releases have legacy routes with pinned tags", 
     }
   }
   // Keep immutable versioned URLs for previously reviewed installations.
-  for (const slug of ["security","benchmark"]) {
-    const base = "/plugins/"+slug+"/0.1.0/";
+  for (const [slug,version] of [
+    ["security","0.1.0"],["benchmark","0.1.0"],["benchmark","0.2.0"],
+    ["ipquality","0.1.0"],["load","0.2.0"],
+  ]) {
+    const base = "/plugins/"+slug+"/"+version+"/";
     const descriptor = name => readFileSync(new URL("../public"+base+name,import.meta.url));
     for (const name of ["plugin.json","plugin.json.sig"]) {
-      expected[base+name] = "nodepulse-"+slug+"-v0.1.0";
+      expected[base+name] = "nodepulse-"+slug+"-v"+version;
       assert.equal(lock.files[base+name].sha256, createHash("sha256").update(descriptor(name)).digest("hex"));
     }
     const historical = JSON.parse(descriptor("plugin.json")).manifest;
+    assert.equal(historical.id,"nodepulse-"+slug);
+    assert.equal(historical.version,version);
     for (const arch of ["linux-aarch64","linux-x86_64"]) {
       const key = base + historical.id + "-" + arch;
       expected[key] = historical.id + "-v" + historical.version;

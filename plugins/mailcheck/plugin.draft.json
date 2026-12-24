@@ -1,0 +1,212 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-mailcheck",
+    "name": "邮件可用性",
+    "version": "0.1.0",
+    "schema_version": 1,
+    "category": "network",
+    "permissions": [
+      "network.https",
+      "network.smtp"
+    ],
+    "parameters": {
+      "checks": {
+        "type": "enum_list",
+        "choices": [
+          "smtp",
+          "dns",
+          "reputation"
+        ],
+        "default": [
+          "smtp"
+        ]
+      },
+      "ip": {
+        "type": "enum",
+        "choices": [
+          "4",
+          "6",
+          "both"
+        ],
+        "default": "4"
+      }
+    },
+    "limits": {
+      "timeout_sec": 60,
+      "memory_mib": 32,
+      "min_interval_sec": 300,
+      "stdout_bytes": 16384,
+      "stderr_bytes": 1024
+    },
+    "cache_ttl_sec": 300
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "默认检查 Microsoft 365 与 Gmail 的 SMTP 出站连接和欢迎响应，不登录、不发信。可选通过 ipify 获取出口 IP，使用 Google 公共 DNS 核对反向解析，或向 ipto 查询一般信誉。所选服务可见出口 IP。",
+    "icon": "network",
+    "min_agent_version": "0.13.0"
+  },
+  "report": {
+    "row_key": [
+      "kind",
+      "ip"
+    ],
+    "min_rows": 1,
+    "max_rows": 10,
+    "fields": {
+      "kind": {
+        "type": "enum",
+        "label": "检测项",
+        "choices": [
+          "office25",
+          "gmail465",
+          "office587",
+          "dns",
+          "reputation"
+        ]
+      },
+      "ip": {
+        "type": "enum",
+        "label": "地址族",
+        "choices": [
+          "4",
+          "6"
+        ]
+      },
+      "status": {
+        "type": "enum",
+        "label": "状态",
+        "choices": [
+          "ok",
+          "notice",
+          "partial",
+          "unavailable"
+        ]
+      },
+      "source": {
+        "type": "enum",
+        "label": "来源",
+        "choices": [
+          "office",
+          "gmail",
+          "ipify",
+          "google",
+          "ipto"
+        ]
+      },
+      "reason": {
+        "type": "enum",
+        "label": "原因",
+        "choices": [
+          "none",
+          "dns_failed",
+          "no_public_address",
+          "timeout",
+          "refused",
+          "connection_failed",
+          "tls_error",
+          "no_greeting",
+          "invalid_response",
+          "smtp_temporary",
+          "smtp_rejected",
+          "http_error",
+          "rate_limited",
+          "response_limit",
+          "address_mismatch",
+          "dns_error",
+          "no_ptr",
+          "forward_mismatch",
+          "multiple_ptr",
+          "incomplete",
+          "flagged",
+          "deadline"
+        ]
+      },
+      "tcp_ms": {
+        "type": "integer",
+        "label": "建连耗时",
+        "minimum": 0,
+        "maximum": 60000,
+        "nullable": true
+      },
+      "tls": {
+        "type": "enum",
+        "label": "隐式 TLS",
+        "choices": [
+          "verified",
+          "failed"
+        ],
+        "nullable": true
+      },
+      "code": {
+        "type": "integer",
+        "label": "欢迎响应",
+        "minimum": 100,
+        "maximum": 599,
+        "nullable": true
+      },
+      "ptr": {
+        "type": "enum",
+        "label": "反向解析",
+        "choices": [
+          "confirmed",
+          "mismatch",
+          "missing",
+          "unverified"
+        ],
+        "nullable": true
+      },
+      "blocklist": {
+        "type": "enum",
+        "label": "黑名单",
+        "choices": [
+          "hit",
+          "clear",
+          "unknown"
+        ],
+        "nullable": true
+      },
+      "abuse": {
+        "type": "enum",
+        "label": "滥用记录",
+        "choices": [
+          "hit",
+          "clear",
+          "unknown"
+        ],
+        "nullable": true
+      }
+    }
+  },
+  "views": [
+    {
+      "type": "table",
+      "columns": [
+        "kind",
+        "ip",
+        "status",
+        "source",
+        "reason",
+        "tcp_ms",
+        "tls",
+        "code",
+        "ptr",
+        "blocklist",
+        "abuse"
+      ]
+    },
+    {
+      "type": "status",
+      "field": "status",
+      "positive": [
+        "ok"
+      ],
+      "negative": [
+        "notice",
+        "unavailable"
+      ]
+    }
+  ]
+}

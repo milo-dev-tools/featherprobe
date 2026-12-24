@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
 use std::time::Instant;
 
@@ -29,6 +29,45 @@ pub struct Stats {
     pub mem_psi: Option<f64>,
     pub running: Option<f64>,
     pub blocked: Option<f64>,
+    pub disk_sample_ms: u64,
+    pub disk_state: DiskState,
+    pub psi_state: PsiState,
+}
+
+// These discriminants are part of the report format. Never send raw errors,
+// device names, paths, or inferred kernel configuration to the panel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum DiskState {
+    Ready = 0,
+    Missing = 1,
+    Denied = 2,
+    NoDevices = 3,
+    Changed = 4,
+    Reset = 5,
+    #[default]
+    Invalid = 6,
+}
+
+impl From<io::Error> for DiskState {
+    fn from(error: io::Error) -> Self {
+        match error.kind() {
+            io::ErrorKind::NotFound => Self::Missing,
+            io::ErrorKind::PermissionDenied => Self::Denied,
+            _ => Self::Invalid,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum PsiState {
+    Ready = 0,
+    Missing = 1,
+    Denied = 2,
+    Partial = 3,
+    #[default]
+    Invalid = 4,
 }
 
 type Disks = BTreeMap<OsString, [u64; 2]>;
@@ -38,19 +77,20 @@ pub struct Snapshot {
     cpu: Option<[u64; 8]>,
     swap: [Option<u64>; 2],
     swap_at: Instant,
-    disks: Option<Disks>,
+    disks: Result<Disks, DiskState>,
     disks_at: Instant,
 }
 
-fn read(path: impl AsRef<Path>) -> Option<String> {
+fn read(path: impl AsRef<Path>) -> io::Result<String> {
     const LIMIT: u64 = 512 * 1024;
     let mut text = String::new();
-    File::open(path)
-        .ok()?
+    File::open(path)?
         .take(LIMIT + 1)
-        .read_to_string(&mut text)
-        .ok()?;
-    (text.len() <= LIMIT as usize).then_some(text)
+        .read_to_string(&mut text)?;
+    if text.len() > LIMIT as usize {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok(text)
 }
 
 fn counter(text: &str, key: &str) -> Option<u64> {
@@ -94,6 +134,30 @@ fn psi(text: &str) -> Option<f64> {
         .filter(|v| (0.0..=100.0).contains(v))
 }
 
+fn pressure(stats: &mut Stats, files: [io::Result<String>; 3]) {
+    let mut missing = 0;
+    let mut denied = 0;
+    let values = files.map(|file| match file {
+        Ok(text) => psi(&text),
+        Err(e) => {
+            match e.kind() {
+                io::ErrorKind::NotFound => missing += 1,
+                io::ErrorKind::PermissionDenied => denied += 1,
+                _ => {}
+            }
+            None
+        }
+    });
+    [stats.cpu_psi, stats.io_psi, stats.mem_psi] = values;
+    stats.psi_state = match values.iter().flatten().count() {
+        3 => PsiState::Ready,
+        0 if missing == 3 => PsiState::Missing,
+        0 if denied > 0 => PsiState::Denied,
+        0 => PsiState::Invalid,
+        _ => PsiState::Partial,
+    };
+}
+
 fn gauges(stat: &str, memory: &str, load: &str) -> Stats {
     let cores = stat
         .lines()
@@ -128,15 +192,15 @@ fn disk_sectors(stat: &str) -> Option<[u64; 2]> {
     Some([fields.nth(2)?.parse().ok()?, fields.nth(3)?.parse().ok()?])
 }
 
-fn disks(root: &Path) -> Option<Disks> {
+fn disks(root: &Path) -> Result<Disks, DiskState> {
     // /sys/block contains whole devices only. Skip stacked devices (LVM,
     // RAID, etc.) with backing disks, plus RAM and file-backed loop devices.
     let mut out = Disks::new();
-    for (index, item) in fs::read_dir(root).ok()?.enumerate() {
+    for (index, item) in fs::read_dir(root)?.enumerate() {
         if index >= 1024 {
-            return None;
+            return Err(DiskState::Invalid);
         }
-        let item = item.ok()?;
+        let item = item?;
         let name = item.file_name();
         if ["loop", "ram", "zram"]
             .iter()
@@ -145,32 +209,40 @@ fn disks(root: &Path) -> Option<Disks> {
             continue;
         }
         let path = item.path();
-        if fs::read_dir(path.join("slaves"))
-            .ok()?
+        if fs::read_dir(path.join("slaves"))?
             .next()
-            .transpose()
-            .ok()?
+            .transpose()?
             .is_some()
         {
             continue;
         }
-        out.insert(name, disk_sectors(&read(path.join("stat"))?)?);
+        let sectors = disk_sectors(&read(path.join("stat"))?).ok_or(DiskState::Invalid)?;
+        out.insert(name, sectors);
     }
-    (!out.is_empty()).then_some(out)
+    Ok(out)
 }
 
-fn disk_rate(old: &Disks, new: &Disks, seconds: f64) -> Option<[f64; 2]> {
-    if seconds <= 0. || old.len() != new.len() || old.is_empty() {
-        return None;
+fn disk_rate(old: &Disks, new: &Disks, seconds: f64) -> Result<[f64; 2], DiskState> {
+    if seconds <= 0. || !seconds.is_finite() {
+        return Err(DiskState::Invalid);
+    }
+    if old.keys().ne(new.keys()) {
+        return Err(DiskState::Changed);
+    }
+    if old.is_empty() {
+        return Err(DiskState::NoDevices);
     }
     let mut delta = [0.; 2];
-    for (name, b) in new {
-        let a = old.get(name)?;
+    for (a, b) in old.values().zip(new.values()) {
         for i in 0..2 {
-            delta[i] += b[i].checked_sub(a[i])? as f64;
+            delta[i] += b[i].checked_sub(a[i]).ok_or(DiskState::Reset)? as f64;
         }
     }
-    Some(delta.map(|n| n / 2048. / seconds))
+    let rates = delta.map(|n| n / 2048. / seconds);
+    if rates.iter().any(|rate| *rate > crate::MAX_VALUE) {
+        return Err(DiskState::Invalid);
+    }
+    Ok(rates)
 }
 
 pub fn sample() -> Snapshot {
@@ -184,10 +256,15 @@ pub fn sample() -> Snapshot {
         &read("/proc/meminfo").unwrap_or_default(),
         &read("/proc/loadavg").unwrap_or_default(),
     );
-    let pressure = |file| read(file).as_deref().and_then(psi);
-    gauges.cpu_psi = pressure("/proc/pressure/cpu");
-    gauges.io_psi = pressure("/proc/pressure/io");
-    gauges.mem_psi = pressure("/proc/pressure/memory");
+    pressure(
+        &mut gauges,
+        [
+            "/proc/pressure/cpu",
+            "/proc/pressure/io",
+            "/proc/pressure/memory",
+        ]
+        .map(read),
+    );
     Snapshot {
         gauges,
         cpu: cpu_times(&stat),
@@ -208,18 +285,19 @@ pub fn summarize(a: &Snapshot, b: &Snapshot) -> Stats {
         stats.iowait = Some(wait);
         stats.steal = Some(steal);
     }
-    let elapsed = b
-        .disks_at
-        .saturating_duration_since(a.disks_at)
-        .as_secs_f64();
-    if let Some([read, write]) = a
-        .disks
-        .as_ref()
-        .zip(b.disks.as_ref())
-        .and_then(|(x, y)| disk_rate(x, y, elapsed))
-    {
-        stats.read_mib_s = Some(read);
-        stats.write_mib_s = Some(write);
+    let elapsed = b.disks_at.saturating_duration_since(a.disks_at);
+    stats.disk_sample_ms = elapsed.as_millis() as u64;
+    let rates = match (&a.disks, &b.disks) {
+        (Ok(old), Ok(new)) => disk_rate(old, new, elapsed.as_secs_f64()),
+        (Err(state), _) | (_, Err(state)) => Err(*state),
+    };
+    match rates {
+        Ok([read, write]) => {
+            stats.read_mib_s = Some(read);
+            stats.write_mib_s = Some(write);
+            stats.disk_state = DiskState::Ready;
+        }
+        Err(state) => stats.disk_state = state,
     }
     let seconds = b.swap_at.saturating_duration_since(a.swap_at).as_secs_f64();
     // SAFETY: sysconf(_SC_PAGESIZE) takes no pointers or process state.
@@ -279,7 +357,7 @@ mod tests {
             cpu: None,
             swap,
             swap_at,
-            disks: None,
+            disks: Err(DiskState::Missing),
             disks_at: now,
         };
         let first = fixture([Some(5), Some(3)], now);
@@ -300,9 +378,106 @@ mod tests {
         let first = disk_sectors("10 11 4096 5 6 7 2048 9").unwrap();
         let a = Disks::from([("vda".into(), first), ("vdb".into(), [0, 0])]);
         let b = Disks::from([("vda".into(), [8192, 2048]), ("vdb".into(), [0, 8192])]);
-        assert_eq!(disk_rate(&a, &b, 2.), Some([1., 2.]));
-        assert_eq!(disk_rate(&a, &b, 0.), None);
-        assert_eq!(disk_rate(&b, &a, 2.), None);
-        assert_eq!(disk_rate(&a, &Disks::new(), 2.), None);
+        assert_eq!(disk_rate(&a, &b, 2.), Ok([1., 2.]));
+        assert_eq!(disk_rate(&a, &a, 2.), Ok([0., 0.]));
+        assert_eq!(disk_rate(&a, &b, 0.), Err(DiskState::Invalid));
+        assert_eq!(disk_rate(&b, &a, 2.), Err(DiskState::Reset));
+        assert_eq!(disk_rate(&a, &Disks::new(), 2.), Err(DiskState::Changed));
+        let replaced = Disks::from([("vda".into(), first), ("vdc".into(), [0, 0])]);
+        assert_eq!(disk_rate(&a, &replaced, 2.), Err(DiskState::Changed));
+    }
+
+    #[test]
+    fn disk_directory_excludes_stacked_devices_and_rejects_partial_reads() {
+        let root =
+            std::env::temp_dir().join(format!("nodepulse-load-block-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        assert_eq!(disks(&root.join("missing")), Err(DiskState::Missing));
+        fs::create_dir(root.join("loop0")).unwrap();
+        fs::create_dir_all(root.join("dm-0/slaves/vda")).unwrap();
+        assert_eq!(disks(&root), Ok(Disks::new()));
+
+        fs::create_dir_all(root.join("vda/slaves")).unwrap();
+        fs::write(root.join("vda/stat"), "1 2 3 4 5 6 7 8\n").unwrap();
+        assert_eq!(disks(&root), Ok(Disks::from([("vda".into(), [3, 7])])));
+        fs::create_dir_all(root.join("vdb/slaves")).unwrap();
+        fs::write(root.join("vdb/stat"), "1 2 3").unwrap();
+        assert_eq!(disks(&root), Err(DiskState::Invalid));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn disk_states_keep_the_measured_window_and_null_failed_rates() {
+        let now = Instant::now();
+        let fixture = |disks, disks_at| Snapshot {
+            gauges: Stats::default(),
+            cpu: None,
+            swap: [None; 2],
+            swap_at: now,
+            disks,
+            disks_at,
+        };
+        let then = now + std::time::Duration::from_millis(1234);
+        let first = fixture(Ok(Disks::from([("vda".into(), [1, 1])])), now);
+        let idle = summarize(&first, &fixture(first.disks.clone(), then));
+        assert_eq!(idle.disk_state, DiskState::Ready);
+        assert_eq!((idle.read_mib_s, idle.write_mib_s), (Some(0.), Some(0.)));
+        let empty = summarize(
+            &fixture(Ok(Disks::new()), now),
+            &fixture(Ok(Disks::new()), then),
+        );
+        assert_eq!(empty.disk_state, DiskState::NoDevices);
+        for (input, state) in [
+            (
+                Err(io::Error::from(io::ErrorKind::NotFound).into()),
+                DiskState::Missing,
+            ),
+            (
+                Err(io::Error::from(io::ErrorKind::PermissionDenied).into()),
+                DiskState::Denied,
+            ),
+            (
+                Err(io::Error::from(io::ErrorKind::InvalidData).into()),
+                DiskState::Invalid,
+            ),
+            (Ok(Disks::new()), DiskState::Changed),
+            (Ok(Disks::from([("vda".into(), [0, 2])])), DiskState::Reset),
+            (
+                Ok(Disks::from([("vda".into(), [u64::MAX, 2])])),
+                DiskState::Invalid,
+            ),
+        ] {
+            let s = summarize(&first, &fixture(input, then));
+            assert_eq!(s.disk_sample_ms, 1234);
+            assert_eq!(s.disk_state, state);
+            assert_eq!((s.read_mib_s, s.write_mib_s), (None, None));
+        }
+    }
+
+    #[test]
+    fn pressure_availability_describes_only_the_observed_files() {
+        let mut s = Stats::default();
+        let zero = || Ok("some avg10=0.00 avg60=1.00".into());
+        let missing = || Err(io::ErrorKind::NotFound.into());
+        let denied = || Err(io::ErrorKind::PermissionDenied.into());
+        let malformed = || Ok("some avg10=NaN".into());
+        pressure(&mut s, [zero(), zero(), zero()]);
+        assert_eq!(s.psi_state, PsiState::Ready);
+        assert_eq!(
+            (s.cpu_psi, s.io_psi, s.mem_psi),
+            (Some(0.), Some(0.), Some(0.))
+        );
+        pressure(&mut s, [missing(), zero(), denied()]);
+        assert_eq!(s.psi_state, PsiState::Partial);
+        assert_eq!((s.cpu_psi, s.io_psi, s.mem_psi), (None, Some(0.), None));
+        for (files, expected) in [
+            ([missing(), missing(), missing()], PsiState::Missing),
+            ([denied(), missing(), denied()], PsiState::Denied),
+            ([malformed(), missing(), missing()], PsiState::Invalid),
+        ] {
+            pressure(&mut s, files);
+            assert_eq!(s.psi_state, expected);
+            assert_eq!((s.cpu_psi, s.io_psi, s.mem_psi), (None, None, None));
+        }
     }
 }

@@ -1,0 +1,218 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-netdiag",
+    "name": "网络环境诊断",
+    "version": "0.1.0",
+    "schema_version": 1,
+    "category": "network",
+    "permissions": [
+      "system.read",
+      "network.https",
+      "network.stun"
+    ],
+    "parameters": {
+      "checks": {
+        "type": "enum_list",
+        "choices": [
+          "local",
+          "bgp",
+          "nat"
+        ],
+        "default": [
+          "local"
+        ]
+      },
+      "ip": {
+        "type": "enum",
+        "choices": [
+          "both",
+          "4",
+          "6"
+        ],
+        "default": "both"
+      }
+    },
+    "limits": {
+      "timeout_sec": 60,
+      "memory_mib": 32,
+      "min_interval_sec": 120,
+      "stdout_bytes": 16384,
+      "stderr_bytes": 1024
+    },
+    "cache_ttl_sec": 120,
+    "artifacts": {
+      "linux-aarch64": {
+        "bytes": 1531320,
+        "sha256": "66cbe17795b9d48355b65a4e6d01e2ef10ababa3eb38aab29fef2fe9fbce1ca2",
+        "signature": "b785a93274cbb03d2240380b4fc17812fc9410bfd5e2615fdc2800ce54b48600e8fcbed28e39210bb955b1b6343f308fe9e561e1f2b8ad7de76caa627582ad0c"
+      },
+      "linux-x86_64": {
+        "bytes": 1803920,
+        "sha256": "1002164a3568fb379671599e5728d0221e3c6d0f135d3b5c84c3dacb8fd964cb",
+        "signature": "d99090f3453c495d4290d3eaa5358b75af4fc051dc5a4e2088e19a1374b20849fa208ec80dc6007b7d66d772dcfcfe13f091bf85fa9e33ee2da64bde94a59e06"
+      }
+    }
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "默认仅读取 Linux 的 TCP 拥塞控制与默认队列。可选经 ipify 和 RIPEstat 查询出口的 BGP 路径，或通过 Cloudflare 和 Google STUN 比较 UDP 映射。外部服务可见出口 IP，报告不保存地址或端口。",
+    "icon": "network",
+    "min_agent_version": "0.13.0"
+  },
+  "report": {
+    "row_key": [
+      "kind",
+      "ip",
+      "rank"
+    ],
+    "min_rows": 1,
+    "max_rows": 13,
+    "fields": {
+      "kind": {
+        "type": "enum",
+        "label": "检测项",
+        "choices": [
+          "congestion",
+          "available",
+          "qdisc",
+          "bgp",
+          "neighbor",
+          "nat"
+        ]
+      },
+      "ip": {
+        "type": "enum",
+        "label": "地址族",
+        "choices": [
+          "system",
+          "4",
+          "6"
+        ]
+      },
+      "rank": {
+        "type": "integer",
+        "label": "序号",
+        "minimum": 0,
+        "maximum": 3
+      },
+      "status": {
+        "type": "enum",
+        "label": "状态",
+        "choices": [
+          "ok",
+          "partial",
+          "unavailable"
+        ]
+      },
+      "source": {
+        "type": "enum",
+        "label": "来源",
+        "choices": [
+          "procfs",
+          "ipify",
+          "ripe",
+          "stun",
+          "cloudflare",
+          "google"
+        ]
+      },
+      "reason": {
+        "type": "enum",
+        "label": "原因",
+        "choices": [
+          "none",
+          "missing",
+          "denied",
+          "invalid_data",
+          "unsupported",
+          "dns_failed",
+          "no_public_address",
+          "timeout",
+          "connection_failed",
+          "tls_error",
+          "http_error",
+          "rate_limited",
+          "invalid_response",
+          "response_limit",
+          "no_route",
+          "multiple_origins",
+          "no_neighbor",
+          "no_reply",
+          "single_reply",
+          "source_changed",
+          "local_unavailable",
+          "deadline"
+        ]
+      },
+      "value": {
+        "type": "string",
+        "label": "本机设置",
+        "max_length": 128,
+        "nullable": true
+      },
+      "asn": {
+        "type": "integer",
+        "label": "AS 号",
+        "minimum": 1,
+        "maximum": 4294967294,
+        "nullable": true
+      },
+      "samples": {
+        "type": "integer",
+        "label": "有效样本",
+        "minimum": 0,
+        "maximum": 100000
+      },
+      "translation": {
+        "type": "enum",
+        "label": "地址或端口转换",
+        "choices": [
+          "unchanged",
+          "translated",
+          "unknown"
+        ],
+        "nullable": true
+      },
+      "mapping": {
+        "type": "enum",
+        "label": "双点映射",
+        "choices": [
+          "stable",
+          "changed",
+          "unknown"
+        ],
+        "nullable": true
+      }
+    }
+  },
+  "views": [
+    {
+      "type": "table",
+      "columns": [
+        "kind",
+        "ip",
+        "rank",
+        "status",
+        "source",
+        "reason",
+        "value",
+        "asn",
+        "samples",
+        "translation",
+        "mapping"
+      ]
+    },
+    {
+      "type": "status",
+      "field": "status",
+      "positive": [
+        "ok"
+      ],
+      "negative": [
+        "unavailable"
+      ]
+    }
+  ]
+}

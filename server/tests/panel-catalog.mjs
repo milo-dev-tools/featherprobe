@@ -22,8 +22,8 @@ test("documented catalog exactly matches the four verified bootstrap releases an
   assert.equal(read("../../plugins/media/release-key.hex"),KEYS.media);
   assert.deepEqual(await snapshot(plugins),sample);
   assert.equal(plugins.length,4);
-  assert.equal(load.descriptor_json,readFileSync(new URL("../../plugins/load/plugin.json",import.meta.url),"utf8"));
-  assert.equal(load.descriptor_signature,read("../../plugins/load/plugin.json.sig"));
+  assert.equal(load.descriptor_json,readFileSync(new URL("../public/plugins/load/0.2.0/plugin.json",import.meta.url),"utf8"));
+  assert.equal(load.descriptor_signature,read("../public/plugins/load/0.2.0/plugin.json.sig"));
   const malformed = {descriptor_json:load.descriptor_json+" ",descriptor_signature:load.descriptor_signature};
   await assert.rejects(verifiedRelease(malformed),/签名/);
   await assert.rejects(verifiedRelease(load,"nodepulse-load-v9.0.0"),/不匹配/);
@@ -50,7 +50,7 @@ test("a fixed public request, five-minute cache, coalesced refresh and origin-lo
   assert.equal(init.redirect,"manual");
   assert(init.signal instanceof AbortSignal);
   assert.equal(init.body,undefined);
-  assert.deepEqual(init.headers,{accept:"application/json"});
+  assert.deepEqual(init.headers,{accept:"application/json","x-featherprobe-catalog":"2"});
   now += 299999;
   assert.equal((await client.read()).items,first.items);
   assert.equal(get.mock.callCount(),1);
@@ -58,13 +58,13 @@ test("a fixed public request, five-minute cache, coalesced refresh and origin-lo
   now++;
   assert.equal((await client.read()).items,first.items);
   assert.equal(get.mock.callCount(),2);
-  assert.deepEqual(get.mock.calls[1].arguments[1].headers,{accept:"application/json","if-none-match":tag(sample)});
+  assert.deepEqual(get.mock.calls[1].arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"2","if-none-match":tag(sample)});
   get.mock.mockImplementation(async () => unchanged());
   assert.equal((await client.read(true)).status,"ok");
   assert.equal(get.mock.callCount(),3);
   const other = new ProjectCatalog("https://other.example.org");
   assert.deepEqual(await other.read(),{status:"failed",items:null});
-  assert.deepEqual(get.mock.calls.at(-1).arguments[1].headers,{accept:"application/json"});
+  assert.deepEqual(get.mock.calls.at(-1).arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"2"});
 });
 
 test("a legacy catalog accepts only the original exact release link and emits the renamed repository",async t => {

@@ -1,7 +1,7 @@
 // Ephemeral issuer and loopback only. No production key or real node is used.
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {generateKeyPairSync,sign,createHash,randomUUID} from "node:crypto";
+import {randomUUID} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
 import {createServer} from "node:http";
 import {once} from "node:events";
@@ -9,30 +9,22 @@ import {setTimeout as delay} from "node:timers/promises";
 import WebSocket from "ws";
 import {startLocalWorker} from "./auth-fixture.mjs";
 import prior from "../public/plugins/benchmark/0.1.0/plugin.json" with {type:"json"};
-import draft from "../../plugins/benchmark/plugin.draft.json" with {type:"json"};
-import report from "../../plugins/benchmark/report.example.json" with {type:"json"};
+import draft from "../../plugins/benchmark/previous/plugin.draft.json" with {type:"json"};
+import report from "../../plugins/benchmark/previous/report.example.json" with {type:"json"};
 import {KEYS,verifiedRelease,displayFields,officialPlugin} from "../src/plugin-release.js";
 import {snapshot} from "./feed-fixture.mjs";
-import {benchmark,benchmarkNetworkUpgrade} from "../src/plugin-contract.js";
+import {benchmark,benchmarkUpgradePermissions} from "../src/plugin-contract.js";
 import {BenchmarkConfirmations,benchmarkPlan} from "../src/benchmark-confirmations.js";
 import {catalog,inventory,validReport} from "../src/plugins.js";
+import {installDraft,signedDraft} from "./signed-plugin-fixture.mjs";
+import * as advanced from "./benchmark-advanced-fixture.mjs";
+import * as deep from "./benchmark-deep-fixture.mjs";
 
-const {publicKey,privateKey} = generateKeyPairSync("ed25519");
-KEYS.generic = Buffer.from(publicKey.export({format:"jwk"}).x,"base64url").toString("hex");
 const {id:plugin,version,capability} = benchmark;
-const signature = s => sign(null,Buffer.from(s),privateKey).toString("hex");
 function signed(edit = () => {}) {
   const doc = structuredClone(draft);
   edit(doc);
-  const m = doc.manifest;
-  m.artifacts = {};
-  for (const platform of ["linux-x86_64","linux-aarch64"]) {
-    const sha256 = createHash("sha256").update(platform).digest("hex");
-    const message = ["nodepulse-release-v1",m.id,m.version,"1",platform,10,sha256,""].join("\n");
-    m.artifacts[platform] = {bytes:10,sha256,signature:signature(message)};
-  }
-  const descriptor_json = JSON.stringify(doc)+"\n";
-  return {descriptor_json,descriptor_signature:signature("nodepulse-plugin-v1.1\n"+descriptor_json)};
+  return signedDraft(doc);
 }
 
 test("only the reviewed, signed hardware profile is eligible, never a display override",async () => {
@@ -61,8 +53,9 @@ test("only the reviewed, signed hardware profile is eligible, never a display ov
   assert.deepEqual(inventory({capabilities:["plugins_v1",capability],plugins:[]}).capabilities,["plugins_v1"]);
 });
 
-test("only authorized payload, family and ordered speed samples enter the report",async () => {
-  const manifest = (await catalog().json()).plugins.find(p=>p.id===plugin);
+test("only authorized payload, family and ordered speed samples enter the report",t => {
+  const {old:manifest} = installDraft(t,deep.manifest);
+  assert.equal(manifest.version,report.version);
   const params = {items:["cpu","memory","disk","network"],network_mib:10,ip:"4"};
   assert(validReport(report,params,manifest));
   assert(!validReport(report,{...params,ip:"6"},manifest));
@@ -94,9 +87,9 @@ test("one-use approvals survive hibernation and fail on expiry, connection, inve
   assert.equal(plan.budget.network_bytes,0);
   const offline = benchmarkPlan(node,{...prior.manifest,cost:prior.cost},{items:["cpu"],seconds:1,disk_mib:64});
   assert(!Object.hasOwn(offline.budget,"network_bytes"));
-  assert(benchmarkNetworkUpgrade(prior.manifest,draft.manifest));
+  assert.deepEqual(benchmarkUpgradePermissions(prior.manifest,draft.manifest),["network.bulk"]);
   for (const patch of [{id:"nodepulse-other"},{version:"0.2.1"},{permissions:[...draft.manifest.permissions,"network.https"]}])
-    assert(!benchmarkNetworkUpgrade(prior.manifest,{...draft.manifest,...patch}));
+    assert(!benchmarkUpgradePermissions(prior.manifest,{...draft.manifest,...patch}));
   const now = Date.now();
   const issue = () => new BenchmarkConfirmations(hub).prepare("alice",att,plan,()=>1,now);
   const fresh = new BenchmarkConfirmations(hub);
@@ -135,8 +128,12 @@ async function until(check) {
   assert.fail("Agent handoff timed out");
 }
 
-test("local Worker installs, asks for each run, dispatches once and audits without retaining the token",async t => {
-  const password = randomUUID(), entry = await verifiedRelease(signed());
+for (const next of [null,advanced,deep]) test("local Worker install, dispatch, audit and upgrades for " +
+  (next?.manifest.version ?? benchmark.version),async t => {
+  const version = next?.manifest.version ?? benchmark.version;
+  const parallel = next === deep;
+  const agent = next ? "0.13.0" : "0.12.0";
+  const password = randomUUID(), entry = await verifiedRelease(next ? signedDraft(next.draft) : signed());
   const feed = await snapshot([entry]);
   const source = createServer((req,res)=>{
     assert.equal(req.url,"/api/plugins");
@@ -174,7 +171,7 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   const list = await api("plugins?refresh=1");
   assert(list.supported.includes(plugin));
   assert.equal(list.permission_profiles[plugin].high_cost,true);
-  assert.deepEqual(list.plugins.find(p=>p.id===plugin).cost,draft.cost);
+  assert.deepEqual(list.plugins.find(p=>p.id===plugin).cost,next?.draft.cost ?? draft.cost);
   const caps = ["plugins_v1","plugin_generic_v1","plugin_install_v1","plugin_manage_v1",capability];
   const {descriptor_sha256} = entry;
   const installed = {id:plugin,version,descriptor_sha256,enabled:true,schema_version:1};
@@ -201,15 +198,16 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   const path = "servers/"+a.id+"/plugin-runs", second = "servers/"+b.id+"/plugin-runs";
   const manage = "servers/"+a.id+"/plugins/"+plugin+"/manage";
   const prepare = {plugin,confirmation:"prepare"};
-  const run = ({params,confirmation_id}) => ({plugin,params,confirmation_id,confirm:true});
-  await connect(a,"0.11.0",caps,[]);
+  const run = ({params,confirmation_id}) => ({plugin,params,confirmation_id,confirm:true,
+    ...(params.cpu_threads > 1 && {multithread_confirmed:true})});
+  await connect(a,next ? "0.12.0" : "0.11.0",caps,[]);
   assert.equal((await api(manage,{action:"install"},409)).error,"unsupported_version");
-  const legacy = await connect(a,"0.12.0",caps.slice(0,-1),[installed]);
+  const legacy = await connect(a,agent,caps.slice(0,-1),[installed]);
   legacy.send({type:"plugins_updated",capabilities:caps});
   assert.equal((await api(path,prepare,409)).error,"benchmark_unsupported");
   assert.equal((await api(manage,{action:"install"},409)).error,"benchmark_unsupported");
   assert.equal(frames.length,0);
-  let live = await connect(a,"0.12.0",caps,[]);
+  let live = await connect(a,agent,caps,[]);
   await api(manage,{action:"install"},202);
   await until(()=>frames.length);
   const job = frames.shift();
@@ -222,7 +220,7 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   await until(()=>frames.length);
   live.send({...frames.shift(),type:"plugin_managed",ok:true,plugins:[installed]});
   await until(async()=> (await live.hello()).plugins[0].enabled);
-  const peer = await connect(b,"0.12.0",caps,[installed]);
+  const peer = await connect(b,agent,caps,[installed]);
   for (const body of [{plugin},{plugin,refresh:true},{plugin,confirm:true},{plugin,benchmark:{confirmed:true}}])
     assert.equal((await api(path,body,403)).error,"confirmation_required");
   await api(path,{...prepare,params:{disk_mib:257}},400);
@@ -241,26 +239,50 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   await until(async()=>(await live.hello()).plugins[0].enabled);
   await api(path,run(invalidated),409);
   const stale = await api(path,prepare);
-  live = await connect(a,"0.12.1",caps,[installed]);
+  live = await connect(a,next ? "0.13.1" : "0.12.1",caps,[installed]);
   assert.equal((await api(path,run(stale),409)).error,"confirmation_invalid");
   const revoked = await api(path,prepare,200,other);
   await api("logout",{},200,other);
   await api(path,run(revoked),401,other);
   const basePlan = await api(path,prepare);
-  assert.deepEqual(basePlan.budget,{cpu_threads:1,temporary_bytes:64*1048576,network_bytes:0});
+  assert.deepEqual(basePlan.budget,{cpu_threads:1,temporary_bytes:64*1048576,...(next && {disk_write_bytes:64*1048576}),network_bytes:0});
   assert(!basePlan.params.items.includes("network"));
   await api(path,{...prepare,params:{items:["network"],network_mib:501}},400);
   await api(path,{...prepare,params:{items:["network"],ip:"bad"}},400);
   const speed = await api(path,{...prepare,params:{items:["network"],network_mib:500,ip:"4"}});
-  assert.deepEqual(speed.budget,{cpu_threads:1,temporary_bytes:0,network_bytes:524288000});
+  assert.deepEqual(speed.budget,{cpu_threads:1,temporary_bytes:0,...(next && {disk_write_bytes:0}),network_bytes:524288000});
   await api(path,{...run(speed),params:{...speed.params,ip:"6"}},409);
   await api(path,run(speed),409);
-  const challenge = await api(path,{...prepare,params:{items:["cpu","memory","disk","network"]}});
+  if (next) {
+    const first = await api(path,{...prepare,params:{disk_mode:"random4k"}});
+    await api(path,{...run(first),params:{...first.params,disk_mode:"both"}},409);
+    await api(path,run(first),409);
+  }
+  const one = await api(path,prepare);
+  assert.equal((await api(path,{...run(one),multithread_confirmed:true},409)).error,"confirmation_invalid");
+  if (parallel) {
+    await api(path,{...prepare,multithread_confirmed:true},400);
+    for (const params of [{cpu_threads:5},{items:["memory"],cpu_threads:2},{items:["cpu"],memory_mode:"deep"}])
+      await api(path,{...prepare,params},400);
+    for (const multithread_confirmed of [undefined,false,1,"true"]) {
+      const extra = await api(path,{...prepare,params:{cpu_threads:2}});
+      assert.equal((await api(path,{...run(extra),multithread_confirmed},409)).error,"confirmation_required");
+      await api(path,run(extra),409);
+    }
+    for (const change of [{cpu_threads:4},{memory_mode:"copy"}]) {
+      const extra = await api(path,{...prepare,params:{cpu_threads:2,memory_mode:"deep"}});
+      await api(path,{...run(extra),params:{...extra.params,...change}},409);
+      await api(path,run(extra),409);
+    }
+    assert.equal(frames.length,0);
+  }
+  const challenge = await api(path,{...prepare,params:{items:["cpu","memory","disk","network"],
+    ...(next && {disk_mode:"both"}),...(parallel && {cpu_threads:4,memory_mode:"deep"})}});
   assert.equal(challenge.server_id,a.id);
   assert.equal(challenge.server_name,"测评 A");
   assert.equal(challenge.version,version);
   assert.equal(challenge.descriptor_sha256,descriptor_sha256);
-  assert.deepEqual(challenge.budget,{cpu_threads:1,temporary_bytes:64*1048576,network_bytes:10485760});
+  assert.deepEqual(challenge.budget,{cpu_threads:parallel ? 4 : 1,temporary_bytes:64*1048576,...(next && {disk_write_bytes:80*1048576}),network_bytes:10485760});
   await api(path,run(challenge),409,await api("login",{password}));
   await api(second,run(challenge),409);
   assert.equal(frames.length,0);
@@ -271,10 +293,11 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   assert.equal(frames.length,1);
   const dispatched = frames.shift();
   assert.equal(dispatched.run_id,run_id);
-  assert.deepEqual(dispatched.benchmark,{...challenge.budget,confirmed:true,expires_at:challenge.expires_at});
+  assert.deepEqual(dispatched.benchmark,{...challenge.budget,confirmed:true,...(parallel && {multithread_confirmed:true}),expires_at:challenge.expires_at});
   assert.deepEqual(dispatched.params,challenge.params);
   assert.equal(dispatched.timeout_sec,60);
-  live.send({type:"plugin_result",run_id,report});
+  live.send({type:"plugin_result",run_id,report:next
+    ? {...next.sample,results:next.benchmarkRows(challenge.params)} : report});
   await until(async()=> (await api(path+"/"+run_id)).status==="succeeded");
   assert.equal((await api(path,prepare,429)).error,"rate_limited");
   const history = await api(path+"?plugin="+plugin);
@@ -289,14 +312,36 @@ test("local Worker installs, asks for each run, dispatches once and audits witho
   const c = await api("servers",{name:"测评升级"},201);
   const upgrade = "servers/"+c.id+"/plugins/"+plugin+"/manage";
   const old = {id:plugin,version:"0.1.0",descriptor_sha256:"029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be",enabled:true,schema_version:1};
-  await connect(c,"0.12.0",caps,[old]);
+  await connect(c,agent,caps,[old]);
   for (const approved_permissions of [undefined,[],["network.bulk","network.https"]])
     assert.equal((await api(upgrade,{action:"update",approved_permissions},403)).error,"confirmation_required");
-  await api(upgrade,{action:"update",approved_permissions:["network.bulk"]},202);
+  const additions = parallel ? ["network.bulk","cpu.multithread"] : ["network.bulk"];
+  if (parallel) for (const approved_permissions of [["network.bulk"],["cpu.multithread"],[...additions].reverse()])
+    await api(upgrade,{action:"update",approved_permissions},403);
+  await api(upgrade,{action:"update",approved_permissions:additions},202);
   await until(()=>frames.length);
-  assert.deepEqual(frames.shift().approved_permissions,["network.bulk"]);
+  assert.deepEqual(frames.shift().approved_permissions,additions);
+  if (next) {
+    const d = await api("servers",{name:"测评已授权"},201);
+    const previous = list.previous.find(p=>p.id===plugin && p.version===benchmark.version);
+    assert(previous);
+    const update = "servers/"+d.id+"/plugins/"+plugin+"/manage";
+    const previousLive = await connect(d,agent,caps,[{...installed,version:previous.version,descriptor_sha256:previous.descriptor_sha256}]);
+    await api(update,{action:"update",approved_permissions:["network.bulk"]},parallel ? 403 : 400);
+    if (parallel) await api(update,{action:"update"},403);
+    await api(update,{action:"update",...(parallel && {approved_permissions:["cpu.multithread"]})},202);
+    await until(()=>frames.length);
+    const frame = frames.shift();
+    assert.equal(frame.action,"update");
+    assert.equal(frame.version,version);
+    assert.deepEqual(frame.approved_permissions,parallel ? ["cpu.multithread"] : undefined);
+    previousLive.send({...frame,type:"plugin_managed",ok:true,plugins:[installed]});
+    await until(async()=> (await previousLive.hello()).plugins[0].version===version);
+  }
   const {events} = await api("audit?category=operation&limit=100");
   const approvals = events.filter(e=>e.action==="plugin.benchmark_confirm");
+  if (parallel) assert(approvals.some(e=>e.status==="success" && e.detail.cpu_threads===4 && e.detail.memory_mode==="deep"));
+  if (next) assert(approvals.some(e=>e.detail.disk_mode==="both" && e.detail.disk_write_mib===80));
   for (const status of ["cancelled","success","denied"]) assert(approvals.some(e=>e.status===status),status);
   assert(approvals.some(e=>e.detail.network_mib===500 && e.detail.ip==="4" && e.detail.seconds===0));
   assert(approvals.some(e=>e.detail.disk_mib===0 && e.detail.items==="cpu"));

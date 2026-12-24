@@ -1,6 +1,6 @@
 {
   "cost": {
-    "cpu_threads": 1,
+    "cpu_threads": 4,
     "network_bytes": 524288000,
     "temporary_bytes": 268435456
   },
@@ -18,11 +18,26 @@
     "manifest_version": 1,
     "name": "硬件测评",
     "parameters": {
+      "cpu_threads": {
+        "default": 1,
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer"
+      },
       "disk_mib": {
         "default": 64,
         "maximum": 256,
         "minimum": 16,
         "type": "integer"
+      },
+      "disk_mode": {
+        "choices": [
+          "sequential",
+          "random4k",
+          "both"
+        ],
+        "default": "sequential",
+        "type": "enum"
       },
       "ip": {
         "choices": [
@@ -47,6 +62,14 @@
         ],
         "type": "enum_list"
       },
+      "memory_mode": {
+        "choices": [
+          "copy",
+          "deep"
+        ],
+        "default": "copy",
+        "type": "enum"
+      },
       "network_mib": {
         "default": 10,
         "maximum": 500,
@@ -64,28 +87,29 @@
       "cpu.benchmark",
       "disk.temporary",
       "system.read",
-      "network.bulk"
+      "network.bulk",
+      "cpu.multithread"
     ],
     "schema_version": 1,
-    "version": "0.2.0",
+    "version": "0.4.0",
     "artifacts": {
       "linux-aarch64": {
-        "bytes": 1483296,
-        "sha256": "cd6a1d217d4c3545f385534ab2b69833d8c7bd9e29953f979ff946bb41d179fc",
-        "signature": "a465b946ce62b1014cd902196e53208e654d6796a276a14636f7eb2965c696e9f3f971369fd8a1b28f15462877cc4e17e204505a37f56f75d076bb5522ff6008"
+        "bytes": 1518488,
+        "sha256": "752a9c42956d6f7d9f1710827adeee0d1409aaa08fde5b960add18c678e559f4",
+        "signature": "da3619294e0b069c4ca09af46b96917f73df25107696bb5d8cae9521b141150a705d5976291ceae3ffaa5255bc6f01faf3556e7565dcb7773bd8fe341d2c1603"
       },
       "linux-x86_64": {
-        "bytes": 1767120,
-        "sha256": "9be3e076e3bb991ef35123c21a855a98387c645f3a23aa739a7873f60541487d",
-        "signature": "a8e44008e452075f7d68b0c2a4dfe48f66da9538c408f87c49678e80c91250fb562a2a7fe52474c409b462e2bc0b4c66e36dd2e7ebdbc69b6c9e526e39b3380c"
+        "bytes": 1805184,
+        "sha256": "64929e0f2a66e8556566016ffacf26261a34f4b4a506c4c7092868ab1c0d646c",
+        "signature": "619c7b25ece97d94528b3aadce114590180f35a37ed4b853a1c76b650ca36686c7f85f7af2dd5b0e547378c7bc780d8b01c01ae8a3fcf5eca794f78f029c4c05"
       }
     }
   },
   "metadata": {
     "author": "FeatherProbe",
-    "description": "可单测网络，也可与 CPU、内存、磁盘一起测。默认不联网。选择网络时向 Cloudflare 测速，上传和下载合计 10–500 MiB，协议开销另计。磁盘项写入并读回 16–256 MiB 临时数据。每次运行需确认。",
+    "description": "测评 CPU、内存和磁盘。默认单线程，可单独授权 2–4 线程对照，内存深测增加顺序读写与随机访问延迟。临时文件 16–256 MiB，4 KiB 随机写最多额外 16 MiB。默认不联网。可选 Cloudflare 测速，收发合计 10–500 MiB，目标可见出口 IP。每次运行需确认。",
     "icon": "gauge",
-    "min_agent_version": "0.12.0"
+    "min_agent_version": "0.13.0"
   },
   "report": {
     "fields": {
@@ -109,6 +133,23 @@
           "download_bytes",
           "upload_bytes",
           "ip_version",
+          "cpu_quota_pct",
+          "disk_fs",
+          "disk_io_mode",
+          "disk_written_bytes",
+          "random_read_ops",
+          "random_read_iops",
+          "random_read_p95_us",
+          "random_read_p99_us",
+          "random_write_ops",
+          "random_write_iops",
+          "random_write_p95_us",
+          "random_write_p99_us",
+          "cpu_threads",
+          "cpu_multi_ops",
+          "memory_read_mib_s",
+          "memory_write_mib_s",
+          "memory_latency_ns",
           "download_sample",
           "upload_sample"
         ],
@@ -144,8 +185,8 @@
         "type": "number"
       }
     },
-    "max_rows": 28,
-    "min_rows": 18,
+    "max_rows": 45,
+    "min_rows": 35,
     "row_key": [
       "kind",
       "rank"

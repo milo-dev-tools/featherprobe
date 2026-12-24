@@ -54,3 +54,33 @@ fn check_json_contract() {
         assert!(r["reason"].is_string());
     }
 }
+
+#[test]
+fn version_help_and_fixed_arguments_do_not_require_network() {
+    let cli = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_nodepulse-media"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let version = cli(&["--version"]);
+    assert!(version.status.success());
+    assert_eq!(version.stdout, b"nodepulse-media 0.2.0\n");
+    let help = cli(&["--help"]);
+    assert!(help.status.success());
+    let text = String::from_utf8(help.stdout).unwrap();
+    assert!(text.contains("Anonymous HTTPS") && text.contains("DNS"));
+    for args in [
+        ["--url", "https://example.invalid"],
+        ["--services", "https://example.invalid"],
+        ["--token", "unused"],
+        ["--cookie", "unused"],
+        ["--jobs", "4"],
+        ["--timeout", "16"],
+        ["--ip", "127.0.0.1"],
+    ] {
+        let result = cli(&args);
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+    }
+}

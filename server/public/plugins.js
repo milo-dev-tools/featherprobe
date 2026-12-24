@@ -31,10 +31,18 @@ function pluginCatalog(refresh = false) {
           pluginProfiles.set(p,profile);
       }
       for (const p of list) bindProfile(p,permission_profiles?.[p.id]);
-      previousPlugins = new Map((Array.isArray(previous) ? previous : [])
-        .filter(p => pluginDirectory.has(p?.id) && p.standard_version === "1.1" &&
-          /^[a-f0-9]{64}$/.test(p.descriptor_sha256))
-        .map(p => [p.descriptor_sha256,p]));
+      previousPlugins = new Map();
+      for (const p of Array.isArray(previous) ? previous : []) {
+        const latest = pluginDirectory.get(p?.id);
+        if (!latest || p.schema_version !== 1 || p.manifest_version !== 1) continue;
+        if (p.id === "nodepulse-media") {
+          // Only this reviewed Media transition has no descriptor digest.
+          if (latest.version === "0.2.0" && p.version === "0.1.0" &&
+              p.standard_version == null && p.descriptor_sha256 == null)
+            previousPlugins.set("nodepulse-media@0.1.0",p);
+        } else if (p.standard_version === "1.1" && /^[a-f0-9]{64}$/.test(p.descriptor_sha256))
+          previousPlugins.set(p.descriptor_sha256,p);
+      }
       for (const [digest,p] of previousPlugins) bindProfile(p,previous_permission_profiles?.[digest]);
       scheduleRender();
     }
@@ -63,8 +71,9 @@ function pluginLogo(p, size = 40) {
   return pluginArtwork.render(p,size);
 }
 const pluginPermissions = {
-  "network.https":"出站 HTTPS", "network.icmp":"IPv4 ICMP 探测", "network.bulk":"网络测速", "system.read":"系统只读",
-  "cpu.benchmark":"CPU 测试", "disk.temporary":"临时磁盘读写",
+  "network.smtp":"固定服务 SMTP 检测", "network.stun":"固定目标 STUN（UDP）",
+  "network.tcp_route":"Agent 代测 TCP 回程", "network.tcp_connect":"固定目标 TCP 建连", "network.https":"出站 HTTPS", "network.icmp":"IPv4 ICMP 探测", "network.bulk":"网络测速", "system.read":"系统只读",
+  "cpu.benchmark":"CPU 测试", "cpu.multithread":"多线程测评", "disk.temporary":"临时磁盘读写",
 };
 function pluginPermissionText(p) {
   return p.permissions.map(k => pluginPermissions[k] || k).join("、") || "无需额外权限";
@@ -74,10 +83,11 @@ function pluginAccess(p) {
   const profile = pluginProfiles.get(p);
   const advanced = profile?.tier === "advanced" ||
     !!p.permissions?.some(key => !Object.hasOwn(pluginPermissions,key));
-  const ssh = !advanced && ["nodepulse-load","nodepulse-security"].includes(p.id) && p.version === "0.2.0" &&
+  const ssh = !advanced && ((p.id === "nodepulse-load" && ["0.2.0","0.2.1"].includes(p.version)) ||
+    (p.id === "nodepulse-security" && p.version === "0.2.0")) &&
     p.standard_version === "1.1" && !!profile?.optional.includes("ssh_summary");
   const highCost = profile?.high_cost === true ||
-    !!p.permissions?.some(key => ["cpu.benchmark","network.bulk","disk.temporary"].includes(key));
+    !!p.permissions?.some(key => ["cpu.benchmark","cpu.multithread","network.bulk","disk.temporary"].includes(key));
   const label = advanced ? "高级权限" : ssh ? "普通权限 · 可选高级权限" : "普通权限";
   return {label,advanced,ssh,highCost};
 }
@@ -88,26 +98,132 @@ function pluginAccessBadges(p) {
     (highCost ? '<span class="np-access" data-pill="warning">高消耗</span>' : "");
 }
 
-// Only the audited benchmark gets a cost review and a dedicated executor.
-// Unrecognized costly releases must never fall back to the ordinary runner.
+// Only reviewed high-cost releases can use the one-shot budget workflow.
+// Unrecognized releases must never fall back to the ordinary runner.
 function benchmarkPlugin(p) {
-  const legacy = p.version === "0.1.0";
+  const legacy = p.version === "0.1.0", deep = p.version === "0.4.0", advanced = deep || p.version === "0.3.0";
   const permissions = ["cpu.benchmark","disk.temporary","system.read"];
   if (!legacy) permissions.push("network.bulk");
-  return p.id === "nodepulse-benchmark" && (legacy || p.version === "0.2.0") && p.standard_version === "1.1" &&
+  if (deep) permissions.push("cpu.multithread");
+  return p.id === "nodepulse-benchmark" && (legacy || p.version === "0.2.0" || advanced) && p.standard_version === "1.1" &&
     p.category === "benchmark" && pluginProfiles.get(p)?.high_cost === true &&
-    p.metadata?.min_agent_version === (legacy ? "0.10.0" : "0.12.0") && p.cache_ttl_sec === 0 &&
-    p.cost?.cpu_threads === 1 && p.cost.temporary_bytes === 256 * 1024 ** 2 &&
+    p.metadata?.min_agent_version === (legacy ? "0.10.0" : advanced ? "0.13.0" : "0.12.0") && p.cache_ttl_sec === 0 &&
+    p.cost?.cpu_threads === (deep ? 4 : 1) && p.cost.temporary_bytes === 256 * 1024 ** 2 &&
     Object.keys(p.cost).length === (legacy ? 2 : 3) &&
     p.permissions.length === permissions.length && permissions.every(k => p.permissions.includes(k)) &&
     JSON.stringify(p.parameters?.items?.default) === '["cpu","memory","disk"]' &&
     JSON.stringify(p.parameters.items.choices) === (legacy ? '["cpu","memory","disk"]' : '["cpu","memory","disk","network"]') &&
+    (deep ? p.parameters.cpu_threads?.type === "integer" && p.parameters.cpu_threads.default === 1 &&
+      p.parameters.cpu_threads.minimum === 1 && p.parameters.cpu_threads.maximum === 4 &&
+      p.parameters.memory_mode?.type === "enum" && p.parameters.memory_mode.default === "copy" &&
+      JSON.stringify(p.parameters.memory_mode.choices) === '["copy","deep"]' :
+      !p.parameters.cpu_threads && !p.parameters.memory_mode) &&
+    (advanced ? Object.keys(p.parameters).length === (deep ? 8 : 6) && p.parameters.seconds?.type === "integer" &&
+      p.parameters.seconds.minimum === 1 && p.parameters.seconds.maximum === 5 && p.parameters.seconds.default === 2 &&
+      p.parameters.disk_mib?.type === "integer" && p.parameters.disk_mib.minimum === 16 &&
+      p.parameters.disk_mib.maximum === 256 && p.parameters.disk_mib.default === 64 &&
+      p.parameters.disk_mode?.type === "enum" && p.parameters.disk_mode.default === "sequential" &&
+      JSON.stringify(p.parameters.disk_mode.choices) === '["sequential","random4k","both"]' : !p.parameters.disk_mode) &&
     (legacy || (p.cost.network_bytes === 500 * 1024 ** 2 && p.parameters.network_mib?.minimum === 10 &&
       p.parameters.network_mib.maximum === 500 && p.parameters.network_mib.default === 10 &&
       p.parameters.ip?.default === "auto" && JSON.stringify(p.parameters.ip.choices) === '["auto","4","6"]'));
 }
 
-const benchmarkUpgradeHint = p => `需要 Agent v${p.metadata.min_agent_version} 或更高版本，且节点须上报硬件测评能力。`;
+function regionSpeedPlugin(p) {
+  if (p.id !== "nodepulse-regionspeed" || p.name !== "分地区测速" || p.version !== "0.1.0" || p.standard_version !== "1.1" ||
+      p.category !== "network" || p.metadata?.min_agent_version !== "0.13.0" || p.metadata.author !== "FeatherProbe" ||
+      pluginProfiles.get(p)?.tier !== "normal" || pluginProfiles.get(p).high_cost !== true ||
+      p.permissions?.length !== 1 || p.permissions[0] !== "network.bulk" || p.cache_ttl_sec !== 0) return false;
+  const {cost,parameters:spec,limits} = p;
+  const choice = (key,options,initial) => spec[key]?.type === "enum" &&
+    JSON.stringify(spec[key].choices) === JSON.stringify(options) && spec[key].default === initial;
+  return cost?.network_bytes === 100*1024**2 && Object.keys(cost).length === 1 &&
+    limits?.min_interval_sec === 600 && limits.memory_mib === 32 && limits.timeout_sec === 90 &&
+    limits.stdout_bytes === 16384 && limits.stderr_bytes === 1024 &&
+    Object.keys(spec || {}).length === 4 && spec.targets?.type === "enum_list" &&
+    JSON.stringify(spec.targets.choices) === '["cloudflare","tokyo","frankfurt","los_angeles","cn_north","cn_east","cn_south"]' &&
+    JSON.stringify(spec.targets.default) === '["cloudflare"]' &&
+    choice("direction",["both","download","upload"],"both") && choice("ip",["auto","4","6"],"auto") &&
+    spec.network_mib?.type === "integer" && spec.network_mib.minimum === 10 &&
+    spec.network_mib.maximum === 100 && spec.network_mib.default === 10;
+}
+
+// SMTP is limited to the reviewed service list. DNS and reputation are opt-in.
+function mailcheckPlugin(p) {
+  if (p.id !== "nodepulse-mailcheck" || p.name !== "邮件可用性" || p.version !== "0.1.0" ||
+      p.manifest_version !== 1 || p.schema_version !== 1 ||
+      p.standard_version !== "1.1" || p.category !== "network" || p.metadata?.min_agent_version !== "0.13.0" ||
+      p.metadata.author !== "FeatherProbe" || p.cache_ttl_sec !== 300 || Object.hasOwn(p,"cost")) return false;
+  const profile = pluginProfiles.get(p);
+  const {parameters:spec,limits} = p;
+  return profile?.tier === "normal" && profile.high_cost === false &&
+    JSON.stringify(p.permissions) === '["network.https","network.smtp"]' &&
+    limits?.min_interval_sec === 300 && limits.timeout_sec === 60 && limits.memory_mib === 32 &&
+    limits.stdout_bytes === 16384 && limits.stderr_bytes === 1024 &&
+    Object.keys(spec || {}).length === 2 && spec.checks?.type === "enum_list" &&
+    JSON.stringify(spec.checks.choices) === '["smtp","dns","reputation"]' && JSON.stringify(spec.checks.default) === '["smtp"]' &&
+    spec.ip?.type === "enum" && JSON.stringify(spec.ip.choices) === '["4","6","both"]' && spec.ip.default === "4";
+}
+
+const mailcheckNotice = "默认只读取 Microsoft 365 和 Gmail 的 SMTP 欢迎语，不登录、不发信。可选通过 ipify 获取出口 IP，再向 Google 公共 DNS 查询反向解析，或向 ipto 查询一般信誉。所选服务可见出口 IP。";
+
+// Both the individual runner and checkup disclose just the selected services.
+function mailcheckExposure(selected,dual) {
+  const providers = [];
+  if (selected.has("smtp")) providers.push("Microsoft 365","Gmail");
+  if (selected.has("dns") || selected.has("reputation")) providers.push("ipify");
+  if (selected.has("dns")) providers.push("Google 公共 DNS");
+  if (selected.has("reputation")) providers.push("ipto");
+  const smtp = selected.has("smtp") ? `最多 ${dual ? 6 : 3} 次 SMTP 连接，只读欢迎语，不登录、不发信。` : "";
+  return smtp + providers.join("、") + " 可见节点出口 IP。";
+}
+
+// Only this reviewed release may opt in to the two STUN services. The
+// default selection must remain completely local, even after a reset.
+function netdiagPlugin(p) {
+  if (p.id !== "nodepulse-netdiag" || p.name !== "网络环境诊断" || p.version !== "0.1.0" ||
+      p.standard_version !== "1.1" || p.category !== "network" || p.metadata?.min_agent_version !== "0.13.0" ||
+      p.metadata.author !== "FeatherProbe" || p.cache_ttl_sec !== 120 || Object.hasOwn(p,"cost")) return false;
+  const profile = pluginProfiles.get(p);
+  const {parameters:spec,limits} = p;
+  return profile?.tier === "normal" && profile.high_cost === false &&
+    JSON.stringify(p.permissions) === '["system.read","network.https","network.stun"]' &&
+    limits?.min_interval_sec === 120 && limits.timeout_sec === 60 && limits.memory_mib === 32 &&
+    limits.stdout_bytes === 16384 && limits.stderr_bytes === 1024 &&
+    Object.keys(spec || {}).length === 2 && spec.checks?.type === "enum_list" &&
+    JSON.stringify(spec.checks.choices) === '["local","bgp","nat"]' && JSON.stringify(spec.checks.default) === '["local"]' &&
+    spec.ip?.type === "enum" && JSON.stringify(spec.ip.choices) === '["both","4","6"]' && spec.ip.default === "both";
+}
+
+const netdiagNotice = "默认仅读取本机设置。选中 BGP 时，ipify 和 RIPEstat 可见节点出口 IP。选中 NAT 时，Cloudflare 和 Google 的 STUN 服务可见节点出口 IP。";
+
+function trinetPlugin(p) {
+  return p.id === "nodepulse-trinet" && p.version === "0.1.0" && p.standard_version === "1.1" &&
+    p.category === "network" && p.metadata?.min_agent_version === "0.13.0" && pluginProfiles.get(p)?.tier === "normal" &&
+    p.permissions?.length === 1 && p.permissions[0] === "network.tcp_connect" &&
+    p.parameters?.regions?.choices?.length === 31 && p.parameters?.carriers?.choices?.length === 3 &&
+    p.parameters?.samples?.minimum === 3 && p.parameters?.samples?.maximum === 5 &&
+    JSON.stringify(p.parameters?.ip?.choices) === '["4","6"]';
+}
+
+// This permission is valid for one reviewed, broker-only profile. Neither
+// the existing ICMP plugin nor a generic TCP plugin can stand in for it.
+function tcpRoutePlugin(p) {
+  if (p.id !== "nodepulse-tcproute" || p.version !== "0.1.0" || p.standard_version !== "1.1" ||
+      p.category !== "network" || p.metadata?.min_agent_version !== "0.13.0" || p.metadata.author !== "FeatherProbe" ||
+      pluginProfiles.get(p)?.tier !== "normal" || p.permissions?.length !== 1 || p.permissions[0] !== "network.tcp_route") return false;
+  const spec = p.parameters;
+  const range = (key,lo,hi,initial) => spec[key]?.type === "integer" && spec[key].minimum === lo &&
+    spec[key].maximum === hi && spec[key].default === initial;
+  return Object.keys(spec || {}).length === 6 &&
+    spec.region?.type === "enum" && JSON.stringify(spec.region.choices) === '["bj","sh","gd","sc"]' && spec.region.default === "bj" &&
+    spec.carriers?.type === "enum_list" && JSON.stringify(spec.carriers.choices) === '["ct","cu","cm"]' &&
+    JSON.stringify(spec.carriers.default) === '["ct","cu","cm"]' &&
+    spec.ip?.type === "enum" && JSON.stringify(spec.ip.choices) === '["4","6"]' && spec.ip.default === "4" &&
+    range("rounds",1,3,2) && range("max_hops",1,25,24) && range("timeout_ms",100,800,500);
+}
+
+const benchmarkUpgradeHint = p => `需要 Agent v${p.metadata.min_agent_version} 或更高版本，且节点须上报${regionSpeedPlugin(p) ? "分地区测速所需的测评" : "硬件测评"}能力。`;
 
 // Compare stable release components numerically (0.10.0 comes after 0.5.0).
 function pluginAgentAtLeast(version, minimum) {
@@ -147,8 +263,10 @@ function pluginAuthor(p) {
 // The store always targets the latest listed version, even before the next hello.
 function nodePlugin(server,id) {
   const item = server?.hello?.plugins?.find(p => p.id === id);
-  const old = item && previousPlugins.get(item.descriptor_sha256);
-  return old && old.id === id && old.version === item.version ? old : pluginDirectory.get(id);
+  const old = item && previousPlugins.get(id === "nodepulse-media" && item.descriptor_sha256 == null
+    ? "nodepulse-media@0.1.0" : item.descriptor_sha256);
+  return old && old.id === id && old.version === item.version && old.schema_version === item.schema_version &&
+    (old.descriptor_sha256 ?? null) === (item.descriptor_sha256 ?? null) ? old : pluginDirectory.get(id);
 }
 
 function installedPlugins(server) {
@@ -172,17 +290,26 @@ function pluginInfo(node, manifest) {
   const generic = manifest.standard_version === "1.1";
   const {advanced,highCost} = pluginAccess(manifest);
   const benchmark = benchmarkPlugin(manifest);
+  const regionSpeed = regionSpeedPlugin(manifest);
+  const mailcheck = mailcheckPlugin(manifest);
+  const netdiag = netdiagPlugin(manifest);
+  const trinet = trinetPlugin(manifest), tcpRoute = tcpRoutePlugin(manifest);
   // The regular runner must never dispatch a standalone privileged task.
   const unsupported = advanced || !supportedPlugins?.has(manifest.id) || (manifest.standard_version != null && !generic) ||
-    (!benchmark && (highCost || manifest.category === "benchmark" || manifest.id === "nodepulse-benchmark" || manifest.cost != null)) ||
+    (!mailcheck && (manifest.id === "nodepulse-mailcheck" || manifest.permissions?.includes("network.smtp"))) ||
+    (!netdiag && (manifest.id === "nodepulse-netdiag" || manifest.permissions?.includes("network.stun"))) ||
+    (!tcpRoute && (manifest.id === "nodepulse-tcproute" || manifest.permissions?.includes("network.tcp_route"))) ||
+    (!trinet && (manifest.id === "nodepulse-trinet" || manifest.permissions?.includes("network.tcp_connect"))) ||
+    (!regionSpeed && manifest.id === "nodepulse-regionspeed") ||
+    (!benchmark && !regionSpeed && (highCost || manifest.category === "benchmark" || manifest.id === "nodepulse-benchmark" || manifest.cost != null)) ||
     (generic && (!/^[a-f0-9]{64}$/.test(manifest.descriptor_sha256) || !manifest.metadata ||
-      (!benchmark && !manifest.permissions.every(p => ["system.read","network.https","network.icmp"].includes(p)))));
+      (!benchmark && !regionSpeed && !mailcheck && !netdiag && !trinet && !tcpRoute && !manifest.permissions.every(p => ["system.read","network.https","network.icmp"].includes(p)))));
   const agentUnsupported = !!(hello && !waiting && (!supported || (generic &&
     (!hello.capabilities.includes("plugin_generic_v1") ||
-     (benchmark && !hello.capabilities.includes("plugin_benchmark_v1")) ||
+     ((benchmark || regionSpeed) && !hello.capabilities.includes("plugin_benchmark_v1")) ||
      !pluginAgentAtLeast(hello.agent_version,manifest.metadata?.min_agent_version)))));
   const validArch = ["x86_64","aarch64"].includes(hello?.arch);
-  const badArch = generic && reported && !validArch;
+  const badArch = reported && !validArch && (generic || !entry || !!entry.update_available);
   const mismatch = !!(generic && entry && (!/^[a-f0-9]{64}$/.test(entry.descriptor_sha256) ||
     (entry.version === manifest.version && entry.descriptor_sha256 !== manifest.descriptor_sha256)));
   const compatible = !unsupported && !agentUnsupported && !badArch && !mismatch;
@@ -191,7 +318,7 @@ function pluginInfo(node, manifest) {
   // Store restrictions gate downloads only. Previously installed plugins
   // keep the same runtime, management and removal checks after delisting.
   const listed = pluginListed(manifest);
-  const minimum = pluginListings && listed && (!entry || entry.update_available) && pluginMinimum(manifest);
+  const minimum = listed && (!entry || entry.update_available) && pluginMinimum(manifest);
   // Only 0.8.0 pins the old GitHub URL. Earlier Agents use the panel's
   // verified download path. Do not restrict use of a current local plugin.
   const oldOrigin = !!(reported && listed && compatible && hello.agent_version === "0.8.0" &&
@@ -247,6 +374,7 @@ async function copyPluginCommand(text) {
 }
 
 const mediaErrors = {
+  tcp_route_disabled:"此节点尚未开启 TCP 回程代测。须由管理员在本机设置 FEATHERPROBE_TCP_ROUTE_BROKER=1 并重启 Agent，仅支持已审核的插件版本。",
   invalid_params:"请检查服务选择和检测参数", disabled:"此节点已停用插件",
   unsupported_version:"请检查 Agent 版本和插件文件摘要", not_installed:"请在此节点安装插件",
   offline:"节点已断开，检测未完成", policy_denied:"请检查文件权限、内核支持和执行限制",
@@ -266,7 +394,7 @@ const mediaErrors = {
   verification_failed:"签名或文件校验失败，已中止操作", install_failed:"写入失败，请检查磁盘空间和目录权限",
   invalid_report:"节点回执或报告未通过校验", plugin_failed:"插件操作失败"
 };
-const mediaFailure = e => mediaErrors[e.message] || "插件请求失败，请重试";
+const mediaFailure = e => Object.hasOwn(mediaErrors,e.message) ? mediaErrors[e.message] : "插件请求失败，请重试";
 const mediaVerbs = { install:"安装", update:"更新", enable:"启动", disable:"停用", uninstall:"卸载" };
 
 // The collector and its read capability have separate lifecycles. A
@@ -280,6 +408,10 @@ function sshCollectorState(node,info) {
     has("plugin_manage_v1") && has("plugin_generic_v1");
   if (!node?.online || !info.reported)
     return {label:"待上报",hint:"节点上线并上报清单后可查看采集器状态。"};
+  if (info.pluginId === "nodepulse-load" && info.entry?.version === "0.2.1" &&
+      !pluginAgentAtLeast(node.hello?.agent_version,"0.13.0"))
+    return {label:"需 Agent 0.13.0+",tone:"warning",hint:"请升级至 Agent 0.13.0 或更高版本，以使用系统性能诊断 0.2.1 的 SSH 统计。普通检测不受影响。",
+      action:managed && supported ? "ssh_summary_remove" : null};
   // Legacy manually pinned collectors only recognize the load descriptor.
   if (info.pluginId === "nodepulse-security" && !pluginAgentAtLeast(node.hello?.agent_version,"0.11.0"))
     return {label:"需 Agent 0.11.0+",tone:"warning",hint:"通过安全巡检统计 SSH 登录失败次数需要 Agent 0.11.0 或更高版本。"};
@@ -472,6 +604,58 @@ function sshActionTask({nodeId,plugin,action,allowed,progress,finish}) {
   return task;
 }
 
+// Only a confirmed response for this job can add detail. Neither the Agent
+// nor the upstream HTTP response supplies user-visible text or links.
+function pluginInstallFailure(code, detail, agentVersion) {
+  const failure = (stage,title,hint,diagnostic) => ({stage,title,hint,diagnostic});
+  if (code === "download_failed") {
+    const origin = typeof detail === "string" &&
+      /^(github|cdn)_(dns|tls|timeout|connect|forbidden|missing|limited|http)$/.exec(detail);
+    if (origin) {
+      const cdn = origin[1] === "cdn";
+      const host = cdn ? "release-assets.githubusercontent.com 或 objects.githubusercontent.com" : "github.com";
+      const stage = cdn ? "下载附件" : "访问 GitHub";
+      const source = cdn ? "GitHub 附件服务器" : "GitHub";
+      const [title,hint] = ({
+        dns:["域名解析失败","检查节点的 DNS 能否解析 "+host+"。"],
+        tls:["TLS 握手失败","检查节点时间、证书信任链，以及到 "+host+" 的 HTTPS 连接是否被拦截。"],
+        timeout:["请求超时","检查节点到 "+host+" 的 HTTPS 连接和出口质量，稍后重试。"],
+        connect:["连接失败","检查节点能否通过 TCP 443 端口连接 "+host+"，以及防火墙和出口规则。"],
+        forbidden:["拒绝访问（401 / 403）","核对发布附件是否公开，检查节点到 "+host+" 的访问限制。"],
+        missing:["未找到发布文件（404 / 410）","核对当前版本的发布标签和对应架构的附件是否仍可下载，再刷新商店目录。"],
+        limited:["请求受限（429）","请等待 GitHub 解除限流后再重试，避免连续提交。"],
+        http:["返回异常响应","检查发布文件是否可用，以及节点访问 "+host+" 时是否收到代理或网关的错误页。"],
+      })[origin[2]];
+      return failure(stage,source+" "+title,hint,detail);
+    }
+    if (detail === "redirect_blocked") return failure("下载跳转","下载地址的跳转不符合要求",
+      "仅允许 GitHub 跳转一次到受信任的附件域名。请核对仓库地址和网络重定向规则，勿改用第三方镜像。",detail);
+    if (detail === "transfer_interrupted") return failure("下载附件","文件传输中断",
+      "检查节点出口连接和代理的下载限制，网络恢复后重试。",detail);
+    if (agentVersion === "0.8.0") return failure("下载地址","Agent 使用旧仓库地址",pluginOriginHint);
+    const legacy = pluginAgentAtLeast(agentVersion,"0.0.0") && !pluginAgentAtLeast(agentVersion,"0.8.0");
+    return failure("下载附件","未能下载发布文件",legacy ?
+      "这个版本由面板转发附件。请检查节点到面板的 HTTPS 连接，以及面板能否从 GitHub 获取该版本。旧 Agent 未上报具体原因。" :
+      "请在节点检查 github.com、release-assets.githubusercontent.com 和 objects.githubusercontent.com 的 HTTPS 连接。未收到具体原因。");
+  }
+  if (code === "verification_failed") {
+    const checks = {
+      signature_invalid:["发布签名无效","请核对官方签名和当前版本的发布文件。签名无效时不要手动覆盖插件。"],
+      descriptor_mismatch:["插件描述不匹配","请刷新商店目录，核对插件 ID、版本及描述摘要是否与签名发布一致。"],
+      size_mismatch:["文件大小不匹配","可能下载不完整或收到了网关错误页。请核对发布附件大小和节点出口。"],
+      digest_mismatch:["文件 SHA-256 摘要不匹配","请核对对应架构的附件是否与签名清单一致，检查中间缓存。不要跳过校验。"],
+    };
+    if (typeof detail === "string" && Object.hasOwn(checks,detail)) return failure("发布校验",...checks[detail],detail);
+    return failure("发布校验","签名或文件校验失败","请核对商店版本、节点上的插件描述、发布签名和对应架构的文件摘要。不要跳过校验。");
+  }
+  if (code === "install_failed") return failure("写入文件","无法完成本地安装",
+    "请检查节点可用磁盘空间、目录写权限和只读挂载，然后刷新节点清单确认安装状态。");
+  if (code === "unsupported_arch") return failure("安装条件","节点架构不支持","请选择具有对应 Linux 安装包的节点。");
+  if (code === "unsupported_version") return failure("版本检查","版本不兼容",
+    "请刷新目录，核对 Agent 要求和节点已有版本。不能直接覆盖未知版本或降级。");
+  return failure("安装条件",mediaFailure({message:code}),"请刷新节点清单，核对版本和安装授权后再试。");
+}
+
 // Keep each task bound to its original server, even across view changes.
 // A management request is never retried. Only poll the returned request ID.
 const pluginChanges = new Map();
@@ -487,19 +671,33 @@ async function changePlugin(id, pluginId, action) {
   if (!node?.online || pluginChanges.get(key)?.pending) return;
   if (download ? info.action !== action : !info.managed || !info.current) return;
   const verb = mediaVerbs[action];
-  const speedTest = benchmarkPlugin(manifest) && manifest.version === "0.2.0";
-  if (speedTest && (download || action === "enable") &&
-      !window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n权限　${pluginPermissionText(manifest)}\n\n网络测速（network.bulk）默认关闭。仅在勾选并单次确认后消耗流量，speed.cloudflare.com 可见节点出口 IP。安装或更新不会自动执行测评。`)) return;
-  if (manifest.standard_version === "1.1" && manifest.permissions.some(p => ["network.https","network.icmp"].includes(p)) &&
+  const speedTest = benchmarkPlugin(manifest) && manifest.version !== "0.1.0";
+  const threaded = speedTest && manifest.version === "0.4.0";
+  if (regionSpeedPlugin(manifest) && ["install","enable","update"].includes(action) &&
+      !window.confirm(`确认在 ${node.name} 上${verb}「分地区测速」？\n\n`+
+        "网络测速（network.bulk）会消耗流量，测试点可见节点出口 IP。每次测速前须单独确认合计上限，安装或启用不会自动测速。")) return;
+  const additions = [];
+  if (speedTest && action === "update") {
+    if (info.entry?.version === "0.1.0") additions.push("network.bulk");
+    if (threaded) additions.push("cpu.multithread");
+  }
+  if (speedTest && (additions.length || action === "install" || action === "enable") &&
+      !window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n权限　${pluginPermissionText(manifest)}\n\n`+
+        (threaded ? "多线程测评（cpu.multithread）默认关闭。启用后最多同时使用 4 个线程，每次需单独授权。\n\n" : "")+
+        "网络测速（network.bulk）默认关闭。仅在勾选并单次确认后消耗流量，speed.cloudflare.com 可见节点出口 IP。安装或更新不会自动执行测评。")) return;
+  if (manifest.standard_version === "1.1" && manifest.permissions.some(p => ["network.https","network.icmp","network.tcp_connect","network.tcp_route"].includes(p)) &&
       (action === "enable" || (action === "update" && info.entry.enabled))) {
     const ipQuality = manifest.id === "nodepulse-ipquality";
     const description = ipQuality ? "" : manifest.metadata.description + "\n\n";
-    const notice = ipQuality ? "检测时会向第三方服务发送本机公网 IP。" : "运行时会从此节点向外部服务发起请求。";
+    const notice = mailcheckPlugin(manifest) ? mailcheckNotice : netdiagPlugin(manifest) ? netdiagNotice :
+      ipQuality ? "检测时会向第三方服务发送本机公网 IP。" : "运行时会从此节点向外部服务发起请求。";
     if (!window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n${description}权限　${pluginPermissionText(manifest)}\n${notice}`)) return;
   }
   const path = `/api/servers/${encodeURIComponent(id)}/plugins/${encodeURIComponent(pluginId)}/manage`;
   const notify = () => { syncPluginViews(); nodePlugins.onChange(id); };
-  const task = { action, pending:true };
+  const task = { action, pending:true, version:manifest.version, agent_version:node.hello.agent_version,
+    arch:node.hello.arch, from_version:info.entry?.version, from_enabled:info.entry?.enabled,
+    from_descriptor:info.entry?.descriptor_sha256, descriptor:manifest.descriptor_sha256 };
   pluginChanges.set(key, task);
   notify();
   const controller = new AbortController();
@@ -507,7 +705,7 @@ async function changePlugin(id, pluginId, action) {
   const timeout = setTimeout(() => controller.abort(), download ? 65000 : 15000);
   try {
     const body = action === "uninstall" ? {action, confirm:true} : {action};
-    if (speedTest && action === "update") body.approved_permissions = ["network.bulk"];
+    if (additions.length) body.approved_permissions = additions;
     let job = await api(path, {method:"POST",body:JSON.stringify(body),signal});
     const request = job.request_id;
     if (!request || job.action !== action) throw new Error("invalid_report");
@@ -524,12 +722,23 @@ async function changePlugin(id, pluginId, action) {
       if (job.request_id !== request || job.action !== action) throw new Error("invalid_report");
       if (download) delay = Math.min(delay + 500, 2500);
     }
-    if (job.status !== "succeeded") throw new Error(job.code || "plugin_failed");
+    if (job.status !== "succeeded") {
+      if (download && job.status === "failed") {
+        task.diagnostic = pluginInstallFailure(job.code,job.diagnostic,task.agent_version).diagnostic;
+        if (action === "update" && job.retained_version === task.from_version)
+          task.retained_version = job.retained_version;
+      }
+      throw new Error(job.code || "plugin_failed");
+    }
     if (state.loggedIn) toast(`${node.name} · ${pluginName(manifest)} 已${verb}`);
   } catch (e) {
-    const uncertain = signal.aborted || e instanceof TypeError || ["timeout","offline"].includes(e.message);
+    const uncertain = signal.aborted || e instanceof TypeError ||
+      ["timeout","offline","request_not_found","invalid_report"].includes(e.message) || /^HTTP /.test(e.message);
+    task.uncertain = uncertain;
+    task.code = Object.hasOwn(mediaErrors,e.message) ? e.message : "plugin_failed";
     task.error = uncertain ? `${verb}未确认，请核对节点状态` : `${verb}失败 · ${mediaFailure(e)}`;
-    if (state.loggedIn) toast(`${node.name} · ${task.error}`);
+    if (download && !uncertain) task.error = verb+"失败 · "+pluginInstallFailure(task.code,task.diagnostic,task.agent_version).title;
+    if (state.loggedIn && pluginChanges.get(key) === task) toast(`${node.name} · ${task.error}`);
   } finally {
     clearTimeout(timeout);
     // Reconcile even if the browser missed the inventory push.
@@ -573,10 +782,13 @@ function renderDrawerPlugins(server) {
   const wait = server.online && (server.plugins_pending || !server.hello);
   const tip = wait ? "等待 Agent 上报插件清单" : !server.online ? "服务器离线，显示上次上报的插件" :
     installedPlugins(server).length ? "点击图标，查看报告或管理插件" : "点击加号，从商店安装插件";
-  const html = pluginAvatars(server) + `<p class="small muted">${tip}</p>`;
+  const html = `<button type="button" id="d-checkup" class="cu-entry">
+    ${pluginIcon("badge-check",22)}<span><b>一键验机</b><small>组合检测，生成脱敏报告</small></span>
+    ${pluginIcon("chevron-right")}</button>` + nodeBriefs.checklist(server) + '<h3>插件管理</h3>' + pluginAvatars(server) + `<p class="small muted">${tip}</p>`;
   if (box.dataset.key !== html) {
     box.innerHTML = html;
     box.dataset.key = html;
+    box.querySelector("#d-checkup").onclick = () => openCheckup(server.id);
   }
 }
 
@@ -593,7 +805,7 @@ function openPluginStore(serverId, pluginId, help = false) {
 let runnerVisit;
 let runnerSequence = Date.now(); // Avoid reusing a history marker after a reload.
 
-function openPluginRunner(serverId, pluginId, forward = false, runId = null) {
+function openPluginRunner(serverId, pluginId, forward = false, runId = null, preset = null) {
   if (!state.servers.has(serverId)) return;
   const switching = state.view === "runner";
   if (!switching && !forward) {
@@ -616,7 +828,7 @@ function openPluginRunner(serverId, pluginId, forward = false, runId = null) {
   showView("runner");
   state.runnerServer = serverId;
   setWorkspaceTrail("服务器", state.servers.get(serverId).name + " · 插件", returnToServers);
-  nodePlugins.open(serverId,pluginId,switching,runId);
+  nodePlugins.open(serverId,pluginId,switching,runId,preset);
   $("pr-back").focus({preventScroll:true});
   window.scrollTo(0,0);
 }
@@ -646,7 +858,7 @@ function restorePluginOrigin(visit, toServers) {
     const root = drawer ? $("d-plugin-panel") : $("grid");
     const anchor = [...root.querySelectorAll("[data-plugin-server]")].find(el => el.dataset.pluginServer === serverId);
     const button = [...(anchor?.querySelectorAll("[data-node-plugin]") || [])].find(el => el.dataset.nodePlugin === pluginId);
-    (button || anchor?.querySelector(".np-add") || $("search")).focus({preventScroll:true});
+    (pluginId==="checkup" && drawer && $("d-checkup") || button || anchor?.querySelector(".np-add") || $("search")).focus({preventScroll:true});
   });
 }
 

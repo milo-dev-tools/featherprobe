@@ -1,13 +1,17 @@
+import {mailcheckID} from "./mailcheck.js";
+import {netdiagID} from "./netdiag.js";
 // Only administrator choices control scheduling and delivery. The Agent
 // and plugin never receive credentials, callback URLs or alert policy.
-import {benchmark, permissionProfile, normalizeParameters, readPluginBody, sameStructure} from "./plugin-contract.js";
+import {benchmark, trinet, tcpRoute, permissionProfile, normalizeParameters, readPluginBody, sameStructure} from "./plugin-contract.js";
 import {evaluateReport, ruleOptions, validRule} from "./plugin-alert-rules.js";
+import {supportsRouteHistory} from "./route-history.js";
 
 const MINUTE = 60_000;
 const MAX_INTERVAL = 7*24*60;
 const defaults = {enabled:false,channels:[],events:[],cooldown_min:30,rule:null,
   schedule:false,interval_min:60,params:null};
-const labels = {abnormal:"检测异常",recovered:"恢复正常",changed:"状态变化",completed:"检测完成",failed:"执行失败"};
+const labels = {abnormal:"检测异常",recovered:"恢复正常",changed:"状态变化",completed:"检测完成",failed:"执行失败",
+  route_changed:"线路变更"};
 const exact = (v,keys) => v && typeof v==="object" && !Array.isArray(v) &&
   Object.keys(v).length===keys.length && keys.every(k=>Object.hasOwn(v,k));
 const list = (v,items) => Array.isArray(v) && v.length<=items.length &&
@@ -23,7 +27,7 @@ function channels(hub) {
 }
 function schedulable(m) {
   const p=permissionProfile(m);
-  return p.tier==="normal" && !p.high_cost && m.id!==benchmark.id && minInterval(m)<=MAX_INTERVAL;
+  return p.tier==="normal" && !p.high_cost && m.id!==benchmark.id && m.id!==mailcheckID && m.id!==netdiagID && m.id!==trinet.id && m.id!==tcpRoute.id && minInterval(m)<=MAX_INTERVAL;
 }
 function scheduledParams(m,c) {
   if (!schedulable(m) || !between(c.interval_min,minInterval(m),MAX_INTERVAL) || !c.params) return null;
@@ -38,16 +42,19 @@ function validate(m,c,available) {
       !list(c.channels,["telegram","webhook"]) || !list(c.events,Object.keys(labels)) ||
       !between(c.cooldown_min,1,1440) || !between(c.interval_min,5,MAX_INTERVAL) ||
       (c.enabled && (!c.events.length || !c.channels.length)) || (!c.schedule && c.params!==null)) return "invalid_params";
+  if (c.schedule && !schedulable(m)) return "schedule_denied";
+  if (c.events.includes("route_changed") && !supportsRouteHistory(m)) return "invalid_params";
+  // TCP return paths allow one opt-in, count-only event after a manual run.
+  if (m.id===tcpRoute.id && (c.rule!==null || c.events.some(k=>k!=="route_changed"))) return "invalid_rule";
   if (c.enabled && c.channels.some(k=>!available[k])) return "alert_channel_unavailable";
   if (c.schedule) {
-    if (!schedulable(m)) return "schedule_denied";
     const params=scheduledParams(m,c);
     if (!params) return "invalid_params";
     c.params=params;
   }
   if (!validRule(m,c.rule)) return "invalid_rule";
-  if (c.enabled && !c.rule && !ruleOptions(m).status &&
-      c.events.some(k=>!["completed","failed"].includes(k))) return "invalid_rule";
+  if (c.enabled && !c.rule && c.events.some(k=>!["completed","failed","route_changed"].includes(k)) &&
+      !ruleOptions(m).status) return "invalid_rule";
 }
 
 // Keep distinct baselines for different normalized parameters. A manual
@@ -108,7 +115,8 @@ export class PluginAutomation {
       config:row && !stale?JSON.parse(row.config):{...defaults,interval_min:Math.max(60,minInterval(m))},
       revision:row?.revision ?? null,version:m.version,descriptor_sha256:m.descriptor_sha256 ?? null,
       stale,channels:channels(this.hub),can_schedule:schedulable(m),min_interval_min:minInterval(m),
-      rule_options:ruleOptions(m),next_at:stale?null:row?.next_at ?? null,last_at:row?.last_at ?? null,
+      rule_options:m.id===tcpRoute.id || m.id===mailcheckID || m.id===netdiagID?{fields:[],selectors:[],status:false}:ruleOptions(m),
+      next_at:stale?null:row?.next_at ?? null,last_at:row?.last_at ?? null,
       last_status:stale?"changed":row?.last_status ?? null,last_delivery:JSON.parse(row?.last_delivery || "null"),
     };
   }
@@ -130,6 +138,7 @@ export class PluginAutomation {
     if (!exact(body,["config","version","descriptor_sha256","revision"])) return reject("invalid_params");
     if (body.revision!==(row?.revision ?? null) || !matches(body,m)) return reject("conflict",409);
     const c=body.config;
+    if ((m.id===mailcheckID || m.id===netdiagID) && c?.enabled && !c.schedule) return reject("policy_denied",403);
     const error=validate(m,c,channels(this.hub));
     if (error) return reject(error,error==="schedule_denied"?403:400);
     const prior=row && !row.stale && matches(row,m)?JSON.parse(row.config):null;
@@ -213,8 +222,8 @@ export class PluginAutomation {
   }
 
   // Called only for a row actually transitioned by the guarded SQL UPDATE.
-  finish(run,report,now) {
-    if (!run.automation_rev || run.status==="cancelled" || run.trigger==="manage") return;
+  finish(run,report,now,routeChanges=[]) {
+    if (run.plugin===mailcheckID || run.plugin===netdiagID || !run.automation_rev || run.status==="cancelled" || run.trigger==="manage") return;
     const row=this.get(run.server_id,run.plugin);
     if (!row || row.stale || row.revision!==run.automation_rev) return;
     // Close/error can be the first event after hibernation. Failure notices
@@ -223,13 +232,28 @@ export class PluginAutomation {
     const m=report ? this.store.resolve(run.plugin,run) : {id:run.plugin,version:run.version};
     const config=JSON.parse(row.config);
     if (!config.enabled || (report && (!m || !matches(run,m)))) return;
-    const result=outcome(row,config,run,m,report,now);
-    this.sql.exec("UPDATE plugin_automation SET baselines=? WHERE server=? AND plugin=?",
-      result.baselines,row.server,row.plugin);
-    if (!result.event) return;
+    // The Hub supplies confirmed transitions, never the Agent. Only their
+    // count can enter a notice. Keep the ICMP status/threshold state current
+    // even when a more specific route event takes precedence.
+    const changes=run.status==="succeeded" && report && config.events.includes("route_changed") &&
+      supportsRouteHistory(m) ? routeChanges.filter(c=>c.status==="changed").length : 0;
+    let event,summary;
+    if (m.id===tcpRoute.id) {
+      if (!["manual","refresh"].includes(run.trigger)) return;
+    } else {
+      const result=outcome(row,config,run,m,report,now);
+      this.sql.exec("UPDATE plugin_automation SET baselines=? WHERE server=? AND plugin=?",
+        result.baselines,row.server,row.plugin);
+      event=result.event;
+      summary=result.summary;
+    }
+    if (changes) {
+      event="route_changed";
+      summary=changes+" 条回程线路的可见路径发生变化";
+    }
+    if (!event) return;
     const node=this.hub.serverRow(row.server);
     if (!node) return;
-    const event=result.event;
     // A notice is a navigation hint only. Do not send a public share token,
     // raw run ID, parameters, free-form plugin text or private report data.
     let report_url;
@@ -242,11 +266,12 @@ export class PluginAutomation {
     const name=clean(node.name);
     const title=m.id==="nodepulse-media"?"流媒体检测":
       m.id==="nodepulse-load"?(m.version==="0.1.0"?"系统负载快照":"系统性能诊断"):
+      m.id===tcpRoute.id?"TCP 回程线路检测":m.id===trinet.id?"全国三网质量":
       m.id==="nodepulse-benchmark"?"硬件测评":m.id==="nodepulse-backtrace"?"回程线路检测":
       m.id==="nodepulse-trace"?"HTTPS 路由跟踪":m.id==="nodepulse-docker"?"Docker 容器监控":
       m.id==="nodepulse-security"?"安全巡检":m.id==="nodepulse-ipquality"?"IP 质量检测":m.id;
     const message=["FeatherProbe · "+labels[event],name+" · "+title,new Date(now).toISOString(),
-      result.summary,report_url && "登录查看报告 "+report_url].filter(Boolean).join("\n");
+      summary,report_url && "登录查看报告 "+report_url].filter(Boolean).join("\n");
     const data={event:"plugin_"+event,server_id:row.server,server_name:name,plugin:m.id,version:m.version,
       ts:now,trigger:run.trigger,message,...(report_url && {report_url})};
     this.hub.ctx.waitUntil(this.deliver(row,config,data));

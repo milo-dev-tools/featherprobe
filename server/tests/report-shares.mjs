@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { PluginStore, normalize } from "../src/plugins.js";
 import { ReportShares, sharePolicy, shareSnapshot } from "../src/report-shares.js";
 import trace from "../../plugins/trace/report.example.json" with { type:"json" };
-import load from "../../plugins/load/report.example.json" with { type:"json" };
+import load from "../../plugins/load/previous/report.example.json" with { type:"json" };
 
 const origin = "https://panel.invalid";
 const hour = 3600000;

@@ -1,6 +1,6 @@
 {
   "cost": {
-    "cpu_threads": 1,
+    "cpu_threads": 4,
     "network_bytes": 524288000,
     "temporary_bytes": 268435456
   },
@@ -18,11 +18,26 @@
     "manifest_version": 1,
     "name": "硬件测评",
     "parameters": {
+      "cpu_threads": {
+        "default": 1,
+        "maximum": 4,
+        "minimum": 1,
+        "type": "integer"
+      },
       "disk_mib": {
         "default": 64,
         "maximum": 256,
         "minimum": 16,
         "type": "integer"
+      },
+      "disk_mode": {
+        "choices": [
+          "sequential",
+          "random4k",
+          "both"
+        ],
+        "default": "sequential",
+        "type": "enum"
       },
       "ip": {
         "choices": [
@@ -47,6 +62,14 @@
         ],
         "type": "enum_list"
       },
+      "memory_mode": {
+        "choices": [
+          "copy",
+          "deep"
+        ],
+        "default": "copy",
+        "type": "enum"
+      },
       "network_mib": {
         "default": 10,
         "maximum": 500,
@@ -64,16 +87,17 @@
       "cpu.benchmark",
       "disk.temporary",
       "system.read",
-      "network.bulk"
+      "network.bulk",
+      "cpu.multithread"
     ],
     "schema_version": 1,
-    "version": "0.2.0"
+    "version": "0.4.0"
   },
   "metadata": {
     "author": "FeatherProbe",
-    "description": "可单测网络，也可与 CPU、内存、磁盘一起测。默认不联网。选择网络时向 Cloudflare 测速，上传和下载合计 10–500 MiB，协议开销另计。磁盘项写入并读回 16–256 MiB 临时数据。每次运行需确认。",
+    "description": "测评 CPU、内存和磁盘。默认单线程，可单独授权 2–4 线程对照，内存深测增加顺序读写与随机访问延迟。临时文件 16–256 MiB，4 KiB 随机写最多额外 16 MiB。默认不联网。可选 Cloudflare 测速，收发合计 10–500 MiB，目标可见出口 IP。每次运行需确认。",
     "icon": "gauge",
-    "min_agent_version": "0.12.0"
+    "min_agent_version": "0.13.0"
   },
   "report": {
     "fields": {
@@ -97,6 +121,23 @@
           "download_bytes",
           "upload_bytes",
           "ip_version",
+          "cpu_quota_pct",
+          "disk_fs",
+          "disk_io_mode",
+          "disk_written_bytes",
+          "random_read_ops",
+          "random_read_iops",
+          "random_read_p95_us",
+          "random_read_p99_us",
+          "random_write_ops",
+          "random_write_iops",
+          "random_write_p95_us",
+          "random_write_p99_us",
+          "cpu_threads",
+          "cpu_multi_ops",
+          "memory_read_mib_s",
+          "memory_write_mib_s",
+          "memory_latency_ns",
           "download_sample",
           "upload_sample"
         ],
@@ -132,8 +173,8 @@
         "type": "number"
       }
     },
-    "max_rows": 28,
-    "min_rows": 18,
+    "max_rows": 45,
+    "min_rows": 35,
     "row_key": [
       "kind",
       "rank"

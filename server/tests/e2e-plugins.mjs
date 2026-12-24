@@ -7,7 +7,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
 import { startLocalWorker } from "./auth-fixture.mjs";
 import lock from "../src/release-lock.json" with { type:"json" };
-import loadReport from "../../plugins/load/report.example.json" with { type:"json" };
+import loadReport from "../../plugins/load/next/report.example.json" with { type:"json" };
+import mediaReport from "../../plugins/media/next/report.example.json" with { type:"json" };
+import previousMedia from "../../plugins/media/previous/manifest.json" with { type:"json" };
 import traceReport from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceReport from "../../plugins/backtrace/report.example.json" with { type:"json" };
 
@@ -32,7 +34,7 @@ async function login() {
 }
 let cookie;
 const nodes = [], sockets = [];
-const report = JSON.parse(readFileSync(new URL("../../docs/plugin-v1/media.report.example.json", import.meta.url)));
+const report = {...mediaReport,results:mediaReport.results.filter(row=>row.service==="netflix")};
 const manifest = JSON.parse(readFileSync(new URL("../../plugins/media/manifest.json", import.meta.url)));
 const request = async (path, body, status = 200, headers = {}, method = body ? "POST" : "GET") => {
   const response = await fetch(base + "/api/" + path, { method, redirect:"error", body:JSON.stringify(body),
@@ -154,7 +156,7 @@ async function complete(browser, n, ws, job, inventory) {
   assert.deepEqual((await helloOf(n)).plugins, inventory.plugins);
   assert.equal((await request(job.url)).status, "succeeded");
   const result = await lastJob(n, job.ack.action, job.ack.request_id, "success");
-  if (job.ack.action === "update") assert.equal(result.detail.from_version, "0.0.9");
+  if (job.ack.action === "update") assert.equal(result.detail.from_version, previousMedia.version);
 }
 
 async function testInstallation() {
@@ -166,12 +168,14 @@ async function testInstallation() {
   const inventory = (enabled, version = manifest.version) => ({
     ...installable, plugins:[{ ...info.plugins[0], version, enabled }],
   });
-  const failed = async (socket, job, state, code) => {
-    send(socket, { ...job.ack, ...state, ...(code ? { ok:false, code } : {}) });
+  const failed = async (socket, job, state, code, diagnostic) => {
+    send(socket, { ...job.ack, ...state, ...(code ? { ok:false, code, diagnostic, retained_version:"9.9.9" } : {}) });
     await flush(socket);
     const result = await request(job.url);
     assert.equal(result.status, "failed");
     assert.equal(result.code, code || "invalid_report");
+    assert.equal(result.diagnostic, diagnostic);
+    assert.equal(result.retained_version, code && job.ack.action === "update" ? previousMedia.version : undefined);
     await lastJob(job.node, job.ack.action, job.ack.request_id, "failed", result.code);
   };
 
@@ -194,11 +198,12 @@ async function testInstallation() {
   assert.equal((await request(n.manage, update, 409)).error, "not_installed");
   assert(!ws.messages.some(m => m.type === "plugin_manage"));
   for (const code of ["download_failed", "verification_failed", "install_failed"]) {
-    await failed(ws, await dispatch(n, ws, install, "x86_64"), installable, code);
+    await failed(ws, await dispatch(n, ws, install, "x86_64"), installable, code,
+      code === "download_failed" ? "cdn_tls" : undefined);
     assert.deepEqual((await helloOf(n)).plugins, []);
   }
   // A new installation must arrive disabled and at the signed release version.
-  for (const invalid of [inventory(true), inventory(false, "0.0.9")]) {
+  for (const invalid of [inventory(true), inventory(false, previousMedia.version)]) {
     await failed(ws, await dispatch(n, ws, install, "x86_64"), invalid);
     assert.deepEqual((await helloOf(n)).plugins, []);
   }
@@ -218,12 +223,15 @@ async function testInstallation() {
   }
   for (const enabled of [false, true]) {
     // Only hello may choose the architecture. Later inventory frames cannot switch it.
-    send(peer, { type:"plugins_updated", arch:"x86_64", ...inventory(enabled, "0.0.9") });
+    send(peer, { type:"plugins_updated", arch:"x86_64", ...inventory(enabled, previousMedia.version) });
     await flush(peer);
     const old = (await helloOf(arm)).plugins[0];
-    assert.equal(old.version, "0.0.9");
+    assert.equal(old.version, previousMedia.version);
     assert.equal(old.update_available, true);
     assert.equal((await request(arm.manage, install, 409)).error, "already_installed");
+    await failed(peer, await dispatch(arm, peer, update, "aarch64"), inventory(enabled, previousMedia.version),
+      "verification_failed", "digest_mismatch");
+    assert.deepEqual((await helloOf(arm)).plugins[0], old);
     await failed(peer, await dispatch(arm, peer, update, "aarch64"), inventory(!enabled));
     assert.deepEqual((await helloOf(arm)).plugins[0], old);
     await complete(browser, arm, peer, await dispatch(arm, peer, update, "aarch64"), inventory(enabled));
@@ -403,7 +411,7 @@ async function testGeneric() {
       {address:"127.0.0.1"}, {max_hops:0}, {max_hops:31}, {timeout_ms:99}, {timeout_ms:801}], "0.6.0");
   const load = await checkGenericAssets(directory, loadReport.plugin);
   const { id, version, descriptor_sha256 } = load;
-  assert.equal(version,"0.2.0");
+  assert.equal(version,loadReport.version);
   assert.equal(load.metadata.min_agent_version,"0.5.0");
   assert.deepEqual(load.permissions,["system.read"]);
   const n = await node("generic");
@@ -520,7 +528,11 @@ async function testGeneric() {
   const summaryFrame = () => summaryAgent.messages.find(m => m.run_id === summaryJob.run_id);
   await waitFor(summaryFrame);
   assert.deepEqual(summaryFrame().params,summary.params);
-  const minimal = results.slice(0,22).map(r => ["visible","truncated"].includes(r.kind) ? {...r,value:null} : r);
+  const minimal = results.filter(r=>r.rank===0).map(r => {
+    if (["visible","truncated"].includes(r.kind)) return {...r,value:null};
+    if (r.kind==="disk_sample_ms") return {...r,value:summary.params.seconds*1000+1};
+    return r;
+  });
   const summaryReport = {...loadReport,duration_ms:2018,results:minimal};
   send(summaryAgent,{type:"plugin_result",run_id:summaryJob.run_id,report:summaryReport});
   await flush(summaryAgent);
@@ -535,7 +547,7 @@ async function testGeneric() {
     await flush(agent);
     const {run_id} = await request(other.path, change === "summary-leak" ? summary : query, 202);
     if (change === "descriptor") send(agent, {type:"plugins_updated", ...state({...row, descriptor_sha256:wrong})});
-    const report = change === "summary-leak" ? {...summaryReport,results:[...minimal,...results.slice(22)]} :
+    const report = change === "summary-leak" ? {...summaryReport,results:[...minimal,...results.filter(r=>r.rank>0)]} :
       change === "order" ? {...loadReport,results:[results[1],results[0],...results.slice(2)]} : loadReport;
     const raw = JSON.stringify({type:"plugin_result",protocol_version:1,run_id,report});
     agent.send(change === "duplicate" ? raw.replace('"rank":', '"rank":0,"rank":') : raw);

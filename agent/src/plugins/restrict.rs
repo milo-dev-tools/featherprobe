@@ -72,6 +72,37 @@ fn socket_rules(network: Network) -> Vec<sock_filter> {
     rules
 }
 
+// Only the reviewed musl pthread worker shares all these resources with
+// its caller. Neither creating a process nor passing an opaque clone3
+// argument block is necessary. Both supported ABIs pass flags in arg 0.
+fn worker_rules() -> [sock_filter; 7] {
+    let flags = CLONE_VM
+        | CLONE_FS
+        | CLONE_FILES
+        | CLONE_SIGHAND
+        | CLONE_THREAD
+        | CLONE_SYSVSEM
+        | CLONE_SETTLS
+        | CLONE_PARENT_SETTID
+        | CLONE_CHILD_CLEARTID
+        | CLONE_DETACHED;
+    let arg = std::mem::offset_of!(seccomp_data, args) as u32;
+    let load = BPF_LD | BPF_W | BPF_ABS;
+    let require = |n| sock_filter {
+        jt: 1,
+        ..op(BPF_JMP | BPF_JEQ | BPF_K, n)
+    };
+    [
+        op(load, arg + 4),
+        require(0),
+        deny(),
+        op(load, arg),
+        require(flags as u32),
+        deny(),
+        op(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+    ]
+}
+
 pub(super) struct Filter(Vec<sock_filter>);
 impl Filter {
     #[cfg(test)]
@@ -90,10 +121,10 @@ impl Filter {
 
     // Assemble outside pre_exec so the child never allocates after fork.
     pub(super) fn new(network: Network) -> Self {
-        Self::build(network, false)
+        Self::build(network, None)
     }
 
-    pub(super) fn benchmark(allow_network: bool) -> Self {
+    pub(super) fn benchmark(allow_network: bool, cpu_threads: u64) -> Self {
         // network.bulk does not grant ordinary socket access by itself.
         // Only a confirmed, selected network item needs DNS and HTTPS.
         Self::build(
@@ -102,11 +133,11 @@ impl Filter {
             } else {
                 Network::None
             },
-            true,
+            Some(cpu_threads),
         )
     }
 
-    fn build(network: Network, benchmark: bool) -> Self {
+    fn build(network: Network, benchmark: Option<u64>) -> Self {
         let load = BPF_LD | BPF_W | BPF_ABS;
         let mut rules = vec![
             op(load, std::mem::offset_of!(seccomp_data, arch) as u32),
@@ -123,11 +154,18 @@ impl Filter {
             },
             deny(),
         ];
-        if benchmark {
-            // The disk test uses only read/write/seek/sync on an anonymous
-            // regular file. Do not permit extra workers or preallocation.
+        if let Some(threads) = benchmark {
+            if threads > 1 {
+                let workers = worker_rules();
+                rules.push(skip_unless(SYS_clone, workers.len() as u8));
+                rules.extend(workers);
+            } else {
+                rules.extend([skip_unless(SYS_clone, 1), deny()]);
+            }
+            // Never enter other namespaces, fork or preallocate storage.
             for syscall in [
-                SYS_clone,
+                SYS_unshare,
+                SYS_setns,
                 SYS_clone3,
                 SYS_fallocate,
                 SYS_memfd_create,
@@ -284,7 +322,7 @@ mod tests {
     fn benchmark_network_retains_single_thread_and_file_restrictions() {
         std::thread::spawn(|| {
             assert_eq!(unsafe { prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) }, 0);
-            Filter::benchmark(true).apply().unwrap();
+            Filter::benchmark(true, 1).apply().unwrap();
             open_socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, IPPROTO_TCP).unwrap();
             open_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP).unwrap();
             assert_eq!(open_socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP), Err(EPERM));

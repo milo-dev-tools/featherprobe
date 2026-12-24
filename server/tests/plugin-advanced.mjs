@@ -319,3 +319,23 @@ test("installation is bound to its exact entry, but the collector can be revoked
   update();
   assert.equal((await read()).status,"succeeded");
 });
+
+test("new load SSH actions bind the signed 0.2.1 release and require the compatible Agent",async t=>{
+  const {state,commands,start,send,read}=fixture(t);
+  const load=policy.releases.find(r=>r.id===plugin && r.version==="0.2.1");
+  assert.ok(load);
+  Object.assign(state.plugins[0],load);
+  state.agent_version="0.12.0";
+  assert.equal((await (await start()).json()).error,"unsupported_version");
+  assert.equal(commands.length,0);
+  state.agent_version="0.13.0";
+  state.plugins[0].descriptor_sha256=descriptor_sha256;
+  assert.equal((await (await start()).json()).error,"unsupported_version");
+  state.plugins[0].descriptor_sha256=load.descriptor_sha256;
+  assert.equal((await start()).status,202);
+  assert.equal(commands[0].descriptor_sha256,load.descriptor_sha256);
+  assert.equal(commands[0].version,load.version);
+  send("plugin_started",{plugin,version:load.version});
+  send("plugin_result",{report});
+  assert.deepEqual((await read()).report,report);
+});

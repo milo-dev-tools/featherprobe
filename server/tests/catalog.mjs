@@ -190,23 +190,23 @@ test("generic inventory requires the descriptor digest and never accepts duplica
 test("diagnostics enforce metric order, privacy mode and independently ranked process lists", () => {
   const plugin = genericManifest(load);
   const params = normalize({},plugin);
-  assert.equal(plugin.version,"0.2.0");
+  assert.equal(plugin.version,"0.2.1");
   assert.deepEqual(params,{seconds:1,processes:"top"});
   const summary = {seconds:2,processes:"summary"};
   assert.deepEqual(normalize(summary,plugin),summary);
   for (const bad of [{windows:["1"]},{seconds:0},{seconds:3},{seconds:"1"},{processes:"all"}]) {
     assert.equal(normalize(bad,plugin),null);
   }
-  const valid = (results,opts=params) => validReport({...loadReport,results},opts,plugin);
+  const valid = (results,opts=params) => validReport({...loadReport,duration_ms:opts.seconds*1000+18,results},opts,plugin);
   const rows = loadReport.results;
-  const metrics = rows.slice(0,22);
+  const metrics = rows.slice(0,25);
   assert.equal(metrics[0].kind,"cores");
   assert(metrics.every(r => r.rank === 0 && r.pid === null && r.name === null));
   assert(valid(rows));
-  const minimal = metrics.map(r => ["visible","truncated"].includes(r.kind) ? {...r,value:null} : r);
+  const minimal = metrics.map(r => r.kind === "disk_sample_ms" ? {...r,value:2001} : ["visible","truncated"].includes(r.kind) ? {...r,value:null} : r);
   assert(valid(minimal,summary));
   assert(!valid(metrics,summary));
-  assert(!valid([...minimal,...rows.slice(22)],summary));
+  assert(!valid([...minimal,...rows.slice(25)],summary));
   assert(!valid(rows,summary));
   assert(!valid(snapshotReport.results));
   assert(!valid(rows.slice(1)));

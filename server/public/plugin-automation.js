@@ -5,15 +5,18 @@
 function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,optionLabels}) {
   const endpoint = "/api/servers/"+encodeURIComponent(server)+"/plugins/"+encodeURIComponent(plugin.id)+"/automation";
   const {highCost,ssh} = pluginAccess(plugin);
-  const load = plugin.id === "nodepulse-load" && plugin.version === "0.2.0";
+  const load = plugin.id === "nodepulse-load" && ["0.2.0","0.2.1"].includes(plugin.version);
   const security = plugin.id === "nodepulse-security" && plugin.parameters.detail;
+  const tcp = plugin.id === "nodepulse-tcproute" && plugin.version === "0.1.0";
+  const routes = tcp || (plugin.id === "nodepulse-backtrace" && plugin.version === "0.2.0");
   if (load) params.processes = "summary";
   if (security) params.detail = "summary";
   const dialog = document.createElement("dialog");
   const controller = new AbortController();
   const options = {signal:controller.signal,cache:"no-store",redirect:"error"};
   const channels = {telegram:"Telegram",webhook:"Webhook"};
-  const events = {completed:"每次检测完成",failed:"执行失败",abnormal:"检测异常",recovered:"恢复正常",changed:"状态变化"};
+  const events = tcp ? {} : {completed:"每次检测完成",failed:"执行失败",abnormal:"检测异常",recovered:"恢复正常",changed:"状态变化"};
+  if (routes) events.route_changed = "线路变更";
   const skipped = {
     offline:"节点离线",busy:"节点忙碌",disabled:"插件已停用",not_installed:"未安装",
     rate_limited:"未到最短检测间隔",inventory_pending:"等待清单",unsupported_version:"版本不兼容",
@@ -66,7 +69,7 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
 
   dialog.id = "pr-automation-panel";
   dialog.setAttribute("aria-labelledby","pa-title");
-  dialog.innerHTML = `<header><div><h2 id="pa-title">${highCost ? "消息通知" : "通知与定时"}</h2>
+  dialog.innerHTML = `<header><div><h2 id="pa-title">${tcp ? "线路变更提醒" : highCost ? "消息通知" : "通知与定时"}</h2>
     ${hint(name+" · "+pluginName(plugin)+" v"+plugin.version)}</div>
     <button type="button" id="pa-close" aria-label="关闭">${icon("x")}</button></header>
     <div id="pa-body"></div>`;
@@ -98,17 +101,18 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
     const {config:c,rule_options:{fields,selectors,status},last_delivery:delivery} = data;
     const available = k => data.channels[k] === true;
     const missing = Object.keys(channels).filter(k=>!available(k));
-    const canSchedule = data.can_schedule && !highCost;
+    const canSchedule = data.can_schedule && !highCost && !tcp;
     const saved = !data.stale && c.schedule && c.params;
     const differs = saved && Object.keys(plugin.parameters).some(key=>JSON.stringify(saved[key]) !== JSON.stringify(params[key]));
     const minimum = data.min_interval_min;
     const metrics = selectors.flatMap(({key,label,choices,labels}) => choices.map(value=>({
       key,value,title:label+" · "+(labels && Object.hasOwn(labels,value) ? labels[value] : optionName(key,value)),
     })));
-    const metricRequired = (load || highCost) && selectors.some(s=>s.key==="kind");
+    const ipMatrix = plugin.id === "nodepulse-ipquality" && plugin.version === "0.2.0";
+    const metricRequired = (load || highCost || ipMatrix) && selectors.some(s=>s.key==="kind");
     const rule = data.stale ? null : c.rule;
     const selected = metrics.findIndex(({key,value}) => key === rule?.match?.key && value === rule?.match?.value);
-    const conditional = k => !["completed","failed"].includes(k);
+    const conditional = k => !["completed","failed","route_changed"].includes(k);
     const sent = delivery && Object.keys(channels).filter(k=>delivery[k]).map(k=>
       channels[k]+(delivery[k]==="ok" ? " 成功" : delivery[k]==="disabled" ? " 已关闭" : " 未送达"));
     mark(c);
@@ -118,7 +122,8 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
         ${data.stale ? '<p class="pa-warn">插件已停用、卸载或更新，旧规则已失效。请按当前版本重新配置。</p>' : ""}
         <section>
           ${toggle("enabled","消息通知",c.enabled && !data.stale,"settings-2")}
-          ${hint(security ? "仅通知普通巡检摘要，不发送高级统计或来源 IP。" :
+          ${hint(tcp ? "仅在手动检测后提醒。摘要只显示变更数量，登录面板可查看具体路径。" :
+            security ? "仅通知普通巡检摘要，不发送高级统计或来源 IP。" :
             ssh ? "仅通知普通检测。SSH 统计和进程排行不会发送。" : "通过面板已配置的渠道发送摘要，缓存命中不会通知。")}
           <fieldset id="pa-notifications">
             <legend>通知渠道</legend>
@@ -126,8 +131,10 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
             ${missing.length ? `<div class="pa-links">未启用渠道可在设置中开启 ${missing.map(channelLink).join("")}</div>` : ""}
             <fieldset><legend>通知条件</legend>
               <div class="pa-options">${group(events,"event",c.events,k=>!conditional(k) || status || fields.length)}</div>
+              ${routes ? hint("同一目标的新 AS 路径需观测到两次，单次未响应不会触发线路变更提醒。" +
+                (tcp ? "" : "与其他条件同时触发时，优先发送线路变更提醒。")) : ""}
             </fieldset>
-            <fieldset id="pa-rule">
+            ${tcp ? "" : `<fieldset id="pa-rule">
               <legend>告警规则</legend>
               <select id="pa-field" aria-label="判断依据" required>
                 ${pick("",status ? "按报告状态判断" : "请选择数值指标",rule?.field)}
@@ -145,7 +152,7 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
                 ${hint("范围内任一有效数值满足条件即为异常，改用阈值后不再按报告状态判断。")}
               </fieldset>
             </fieldset>
-            ${duration("cooldown","重复异常或失败冷却",1,1440,c.cooldown_min)}
+            ${duration("cooldown","重复异常或失败冷却",1,1440,c.cooldown_min)}`}
           </fieldset>
           ${sent?.length ? hint("上次通知 "+fmtDateTime(delivery.at)+" · "+sent.join("，")) : ""}
         </section>
@@ -177,6 +184,7 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
     const field = find("field"), value = find("value");
     const update = () => {
       visible("notifications",enabled.checked);
+      if (tcp) return;
       visible("rule",selectedValues("event").some(conditional));
       field.required = !status;
       const target = fields.find(f=>f.key === field.value);
@@ -205,8 +213,9 @@ function openPluginAutomation(button,{server,name,plugin,params,fieldLabels,opti
       if (enabled.checked && !conditions.length) return fail("请至少选择一个通知条件。");
       const match = metrics[find("match")?.value];
       const config = {
-        enabled:enabled.checked,channels:chosen,events:conditions,cooldown_min:enabled.checked ? find("cooldown").valueAsNumber : c.cooldown_min,
-        rule:!find("rule").disabled && field.value ? {field:field.value,op:find("op").value,value:value.valueAsNumber,
+        enabled:enabled.checked,channels:chosen,events:conditions,
+        cooldown_min:enabled.checked && !tcp ? find("cooldown").valueAsNumber : c.cooldown_min,
+        rule:!tcp && !find("rule").disabled && field.value ? {field:field.value,op:find("op").value,value:value.valueAsNumber,
           match:match ? {key:match.key,value:match.value} : null} : null,
         schedule:!!schedule?.checked,interval_min:schedule?.checked ? find("interval").valueAsNumber : c.interval_min,
         params:schedule?.checked ? (saved && !find("replace")?.checked ? saved : params) : null,

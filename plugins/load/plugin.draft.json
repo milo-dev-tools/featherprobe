@@ -4,7 +4,7 @@
     "manifest_version": 1,
     "id": "nodepulse-load",
     "name": "系统性能诊断",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "schema_version": 1,
     "category": "system",
     "permissions": ["system.read"],
@@ -17,16 +17,16 @@
   },
   "metadata": {
     "author": "NodePulse",
-    "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，分析可能的瓶颈。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
+    "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，记录磁盘采样时长，区分空闲和不可读，并提示 PSI 指标缺失原因。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
     "icon": "activity",
     "min_agent_version": "0.5.0"
   },
   "report": {
     "row_key": ["kind", "rank"],
-    "min_rows": 22,
-    "max_rows": 42,
+    "min_rows": 25,
+    "max_rows": 45,
     "fields": {
-      "kind": {"type": "enum", "label": "指标", "choices": ["cores", "load1", "load5", "load15", "cpu_busy", "iowait", "steal", "mem_total_mib", "mem_available_mib", "swap_total_mib", "swap_free_mib", "read_mib_s", "write_mib_s", "swap_in_mib_s", "swap_out_mib_s", "cpu_psi", "io_psi", "mem_psi", "running", "blocked", "visible", "truncated", "cpu_top", "rss_top"]},
+      "kind": {"type": "enum", "label": "指标", "choices": ["cores", "load1", "load5", "load15", "cpu_busy", "iowait", "steal", "mem_total_mib", "mem_available_mib", "swap_total_mib", "swap_free_mib", "read_mib_s", "write_mib_s", "swap_in_mib_s", "swap_out_mib_s", "cpu_psi", "io_psi", "mem_psi", "running", "blocked", "visible", "truncated", "disk_sample_ms", "disk_state", "psi_state", "cpu_top", "rss_top"]},
       "rank": {"type": "integer", "label": "排名", "minimum": 0, "maximum": 10},
       "pid": {"type": "integer", "label": "PID", "minimum": 1, "maximum": 2147483647, "nullable": true},
       "name": {"type": "string", "label": "进程名", "max_length": 32, "nullable": true},

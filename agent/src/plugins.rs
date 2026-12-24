@@ -2,9 +2,14 @@
 mod benchmark;
 mod descriptor;
 mod icmp;
+mod mailcheck;
 mod management;
+mod netdiag;
+mod regionspeed;
 mod restrict;
 mod ssh_summary;
+mod tcproute;
+mod trinet;
 pub(crate) use benchmark::recover as recover_benchmark;
 use descriptor::Descriptor;
 use management::install::{self, generic};
@@ -218,6 +223,7 @@ fn drain(pipe: &mut impl Read, data: &mut Vec<u8>, limit: usize) -> Result<()> {
 
 enum Input {
     Icmp(icmp::Plan),
+    TcpRoute(tcproute::Plan),
     Benchmark(benchmark::Permit),
 }
 
@@ -237,6 +243,7 @@ struct Job {
     reaped: bool,
     kind: JobKind,
     broker: Option<icmp::Broker>,
+    tcp_route: Option<tcproute::Broker>,
 }
 impl Job {
     fn start(id: &str, v: &Value, guard: &mut Guard, managed: bool) -> Result<Self> {
@@ -245,8 +252,9 @@ impl Job {
                 .as_str()
                 .filter(|s| descriptor::valid_id(s))
                 .ok_or("unsupported_version")?;
+            let needs_grant = benchmark::requires_confirmation(plugin);
             if !v.as_object().is_some_and(|obj| {
-                obj.len() == 8 + usize::from(plugin == benchmark::ID)
+                obj.len() == 8 + usize::from(needs_grant)
                     && obj.keys().all(|k| {
                         matches!(
                             k.as_str(),
@@ -258,7 +266,7 @@ impl Job {
                                 | "params"
                                 | "timeout_sec"
                                 | "descriptor_sha256"
-                        ) || (k == "benchmark" && plugin == benchmark::ID)
+                        ) || (k == "benchmark" && needs_grant)
                     })
             }) {
                 return Err("invalid_params");
@@ -276,8 +284,15 @@ impl Job {
             }
             let until = now + Duration::from_secs(desc.limit("min_interval_sec"));
             let version = desc.version().to_owned();
-            let plan = if desc.id() == benchmark::ID {
+            let plan = if needs_grant {
                 Some(Input::Benchmark(benchmark::prepare(v, &params)?))
+            } else if desc.id() == tcproute::ID {
+                Some(Input::TcpRoute(tcproute::Plan::for_job(
+                    &desc,
+                    &v["descriptor_sha256"],
+                    &params,
+                    managed,
+                )?))
             } else {
                 icmp::Plan::for_job(&desc, &v["descriptor_sha256"], &params, managed)?
                     .map(Input::Icmp)
@@ -358,13 +373,20 @@ impl Job {
             .stderr(Stdio::piped());
         let (memory_mib, network) = match &kind {
             JobKind::Media => (40, None),
-            JobKind::Generic(d, _) => {
+            JobKind::Generic(d, params) => {
+                if d.id() == regionspeed::ID && matches!(plan, Some(Input::Benchmark(_))) {
+                    regionspeed::configure(&mut cmd, params);
+                }
                 let network = if matches!(plan, Some(Input::Icmp(_))) {
                     // Delegated ping passes rows, never an open socket.
                     cmd.env("NODEPULSE_ICMP_INPUT", "1").stdin(Stdio::piped());
                     restrict::Network::None
+                } else if matches!(plan, Some(Input::TcpRoute(_))) {
+                    cmd.env("NODEPULSE_TCP_ROUTE_INPUT", "1")
+                        .stdin(Stdio::piped());
+                    restrict::Network::None
                 } else {
-                    d.network()
+                    d.network_for(params)
                 };
                 (d.limit("memory_mib"), Some(network))
             }
@@ -379,8 +401,11 @@ impl Job {
                 cmd.env("FEATHERPROBE_BENCHMARK_FD", "0").stdin(scratch);
             }
             (
-                Some(restrict::Filter::benchmark(permit.allow_network)),
-                Some((std::process::id() as i32, permit.bytes)),
+                Some(restrict::Filter::benchmark(
+                    permit.allow_network,
+                    permit.cpu_threads,
+                )),
+                Some((std::process::id() as i32, permit.bytes, permit.cpu_threads)),
             )
         } else {
             (network.map(restrict::Filter::new), None)
@@ -388,7 +413,8 @@ impl Job {
         unsafe {
             cmd.pre_exec(move || {
                 isolate(memory_mib)?;
-                if let Some((parent, bytes)) = benchmark {
+                if let Some((parent, bytes, threads)) = benchmark {
+                    benchmark::limit_threads(threads)?;
                     // Set the death signal after setuid (which clears it).
                     // A dying agent cannot orphan a CPU- or disk-heavy child.
                     let limit = libc::rlimit {
@@ -419,12 +445,16 @@ impl Job {
             err: vec![],
             reaped: false,
             broker: None,
+            tcp_route: None,
         };
         nonblocking(job.child.stdout.as_ref().unwrap())?;
         nonblocking(job.child.stderr.as_ref().unwrap())?;
         if let Some(Input::Icmp(plan)) = plan {
             let pipe = job.child.stdin.take().ok_or("plugin_failed")?;
             job.broker = Some(plan.start(pipe, job.deadline)?);
+        } else if let Some(Input::TcpRoute(plan)) = plan {
+            let pipe = job.child.stdin.take().ok_or("plugin_failed")?;
+            job.tcp_route = Some(plan.start(pipe, job.deadline)?);
         }
         Ok(job)
     }
@@ -449,6 +479,9 @@ impl Job {
                 self.broker = None; // Deliver EOF to the sandboxed reader.
             }
         }
+        if let Some(broker) = &mut self.tcp_route {
+            broker.poll()?;
+        }
         self.read()?;
         let Some(status) = self.child.try_wait().map_err(|_| "plugin_failed")? else {
             return Ok(None);
@@ -469,7 +502,18 @@ impl Job {
         }
         self.read()?;
         match &self.kind {
-            JobKind::Generic(desc, params) => return desc.report(&self.out, params).map(Some),
+            JobKind::Generic(desc, params) => {
+                let report = desc.report(&self.out, params)?;
+                if desc.id() == tcproute::ID
+                    && !self
+                        .tcp_route
+                        .as_ref()
+                        .is_some_and(|b| b.matches(&report["results"]))
+                {
+                    return Err("invalid_report");
+                }
+                return Ok(Some(report));
+            }
             JobKind::SshSummary => return ssh_summary::report(&self.out).map(Some),
             JobKind::Media => {}
         }
@@ -488,6 +532,7 @@ impl Job {
 impl Drop for Job {
     fn drop(&mut self) {
         self.broker.take();
+        self.tcp_route.take();
         if !self.reaped {
             unsafe {
                 libc::kill(-(self.child.id() as i32), libc::SIGKILL);
@@ -639,7 +684,10 @@ impl Runner {
         if v["type"] != "plugin_run" {
             return Some(error(id, "invalid_params"));
         }
-        if v["plugin"] == benchmark::ID {
+        if v["plugin"]
+            .as_str()
+            .is_some_and(benchmark::requires_confirmation)
+        {
             if !self.benchmark {
                 return Some(error(id, "policy_denied"));
             }

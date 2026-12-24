@@ -1,14 +1,13 @@
 //! v1.1 packages have a separate, pinned public key. A digest-indexed receipt
 //! keeps the old pair valid until the verified binary is atomically switched.
 use super::{
-    hex, protected_file, transfer, trusted_dir, unlink_checked, version, Artifact, Asset, Download,
-    GitHubRelease, Previous, Result, Temp, ARCH, DENIED, FAILED, INVALID, MAX_BYTES, NETWORK,
+    hex, protected_file, transfer, trusted_dir, unlink_checked, verify_signature, version,
+    Artifact, Asset, Download, GitHubRelease, InstallError, InstallResult, Previous, Result, Temp,
+    ARCH, DENIED, FAILED, INVALID, MAX_BYTES,
 };
+use crate::plugins::benchmark;
 use crate::plugins::descriptor::{parse, valid_id, Descriptor, MAX_DESCRIPTOR};
-use ring::{
-    digest,
-    signature::{UnparsedPublicKey, ED25519},
-};
+use ring::digest;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::ffi::CString;
@@ -45,13 +44,11 @@ fn descriptor_hash(data: &[u8]) -> String {
         .collect()
 }
 
-fn signed_descriptor(data: &[u8], sig: &str) -> Result<Descriptor> {
+fn signed_descriptor(data: &[u8], sig: &str) -> InstallResult<Descriptor> {
     if data.len() > MAX_DESCRIPTOR {
-        return Err(INVALID);
+        return Err(InstallError::Verification("size_mismatch"));
     }
-    let key = UnparsedPublicKey::new(&ED25519, hex::<32>(KEY.trim())?);
-    key.verify(&[PREFIX, data].concat(), &hex::<64>(sig)?)
-        .map_err(|_| INVALID)?;
+    verify_signature(KEY, &[PREFIX, data].concat(), sig)?;
     let desc = Descriptor::new(parse(data)?)?;
     for (name, item) in desc.manifest()["artifacts"].as_object().ok_or(INVALID)? {
         if name == "macos-aarch64" && item.get("signature").is_none() {
@@ -60,7 +57,7 @@ fn signed_descriptor(data: &[u8], sig: &str) -> Result<Descriptor> {
                     .as_u64()
                     .is_some_and(|n| (1..=MAX_BYTES).contains(&n))
             {
-                return Err(INVALID);
+                return Err(INVALID.into());
             }
             hex::<32>(item["sha256"].as_str().ok_or(INVALID)?)?;
         } else {
@@ -76,7 +73,7 @@ pub(super) struct Package {
     bytes: Vec<u8>,
 }
 
-pub(super) fn check_request(msg: &Value) -> Result<()> {
+pub(super) fn check_request(msg: &Value) -> InstallResult<()> {
     let id = msg["plugin"].as_str().ok_or(INVALID)?;
     filename(id)?;
     let target = msg["version"].as_str().ok_or(INVALID)?;
@@ -87,17 +84,21 @@ pub(super) fn check_request(msg: &Value) -> Result<()> {
 }
 
 impl Package {
-    fn from_bytes(msg: &Value, raw: &[u8], sig: &[u8]) -> Result<Self> {
+    fn from_bytes(msg: &Value, raw: &[u8], sig: &[u8]) -> InstallResult<Self> {
         if descriptor_hash(raw) != msg["descriptor_sha256"] {
-            return Err(INVALID);
+            return Err(InstallError::Verification("descriptor_mismatch"));
         }
         let sig = sig.strip_suffix(b"\n").unwrap_or(sig);
-        let desc = signed_descriptor(raw, std::str::from_utf8(sig).map_err(|_| INVALID)?)?;
+        let desc = signed_descriptor(
+            raw,
+            std::str::from_utf8(sig)
+                .map_err(|_| InstallError::Verification("signature_invalid"))?,
+        )?;
         if msg["plugin"] != desc.id()
             || msg["version"] != desc.version()
             || msg["release"] != desc.manifest()["artifacts"][platform()]
         {
-            return Err(INVALID);
+            return Err(InstallError::Verification("descriptor_mismatch"));
         }
         Ok(Self {
             desc,
@@ -106,7 +107,7 @@ impl Package {
     }
 }
 
-fn small(release: &GitHubRelease, asset: Asset, limit: usize) -> Result<Vec<u8>> {
+fn small(release: &GitHubRelease, asset: Asset, limit: usize) -> InstallResult<Vec<u8>> {
     let mut bytes = Vec::new();
     release
         .fetch(asset, 8)?
@@ -114,14 +115,14 @@ fn small(release: &GitHubRelease, asset: Asset, limit: usize) -> Result<Vec<u8>>
         .as_reader()
         .take(limit as u64 + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| NETWORK)?;
+        .map_err(|_| InstallError::Download("transfer_interrupted"))?;
     if bytes.len() > limit {
-        return Err(INVALID);
+        return Err(InstallError::Verification("size_mismatch"));
     }
     Ok(bytes)
 }
 
-pub(super) fn download(msg: &Value, temp: &mut Temp) -> Result<Package> {
+pub(super) fn download(msg: &Value, temp: &mut Temp) -> InstallResult<Package> {
     check_request(msg)?;
     let id = msg["plugin"].as_str().ok_or(INVALID)?;
     let release = GitHubRelease::new(id, msg["version"].as_str().ok_or(INVALID)?)?;
@@ -153,7 +154,8 @@ fn inspect(dir: &File, id: &str) -> Result<Installed> {
         return Err(INVALID);
     }
     let raw = &data[129..];
-    let desc = signed_descriptor(raw, std::str::from_utf8(&data[..128]).map_err(|_| INVALID)?)?;
+    let desc = signed_descriptor(raw, std::str::from_utf8(&data[..128]).map_err(|_| INVALID)?)
+        .map_err(InstallError::code)?;
     let item = &desc.manifest()["artifacts"][platform()];
     if desc.id() != id || item["bytes"] != stat.len() || item["sha256"] != hash {
         return Err(INVALID);
@@ -172,12 +174,17 @@ fn inspect(dir: &File, id: &str) -> Result<Installed> {
     })
 }
 
+pub(super) enum Check<'a> {
+    Request(&'a Value),
+    Package(&'a Descriptor),
+}
+
 pub(super) fn previous(
     dir: &File,
     update: bool,
     id: &str,
     target: &str,
-    next: Option<&Descriptor>,
+    check: Check<'_>,
 ) -> Result<Option<Previous>> {
     if !update {
         return match protected_file(dir, &filename(id)?) {
@@ -193,13 +200,21 @@ pub(super) fn previous(
     if version(old.desc.version())? > version(target)? {
         return Err("unsupported_version");
     }
-    // The receipt name includes the program digest. Replacing a receipt in
-    // place would break atomic rollback if the executable never changed.
-    if let Some(desc) = next {
-        if !old.desc.allows_update(desc)
-            || desc.manifest()["artifacts"][platform()]["sha256"] == old.snapshot.hash
-        {
-            return Err(DENIED);
+    match check {
+        Check::Request(msg) if id == benchmark::ID => {
+            // At commit the same snapshot, including its signed descriptor
+            // digest, is required. A swapped local version cannot reuse this grant.
+            benchmark::check_upgrade(Some(old.desc.version()), target, msg)?;
+        }
+        Check::Request(_) => (),
+        // Replacing a receipt in place would break atomic rollback if the
+        // executable never changed. Its name includes the program digest.
+        Check::Package(desc) => {
+            if !old.desc.allows_update(desc)
+                || desc.manifest()["artifacts"][platform()]["sha256"] == old.snapshot.hash
+            {
+                return Err(DENIED);
+            }
         }
     }
     Ok(Some(old.snapshot))
@@ -221,7 +236,7 @@ pub(super) fn commit(job: &Download, dir: &File, temp: &mut Temp, package: Packa
     if (here.dev(), here.ino()) != (original.dev(), original.ino())
         || package.desc.id() != id
         || package.desc.version() != job.version
-        || previous(dir, update, id, &job.version, Some(&package.desc))? != job.before
+        || previous(dir, update, id, &job.version, Check::Package(&package.desc))? != job.before
     {
         return Err(DENIED);
     }
@@ -403,15 +418,27 @@ mod tests {
         check_request(&req).unwrap();
         Package::from_bytes(&req, RAW, SIG).unwrap();
         assert_eq!(descriptor_hash(BINARY), req["release"]["sha256"]);
-        assert!(Package::from_bytes(&req, RAW, &[b'0'; 128]).is_err());
+        assert!(matches!(
+            Package::from_bytes(&req, RAW, &[b'0'; 128]),
+            Err(InstallError::Verification("signature_invalid"))
+        ));
         let changed = [RAW, b" "].concat();
-        assert!(Package::from_bytes(&req, &changed, SIG).is_err());
+        assert!(matches!(
+            Package::from_bytes(&req, &changed, SIG),
+            Err(InstallError::Verification("descriptor_mismatch"))
+        ));
         req["descriptor_sha256"] = descriptor_hash(&changed).into();
-        assert!(Package::from_bytes(&req, &changed, SIG).is_err());
+        assert!(matches!(
+            Package::from_bytes(&req, &changed, SIG),
+            Err(InstallError::Verification("signature_invalid"))
+        ));
         let mut req = request();
         req["release"]["bytes"] = json!(101);
         assert!(Package::from_bytes(&req, RAW, SIG).is_err());
-        assert_eq!(check_request(&req), Err(INVALID));
+        assert_eq!(
+            check_request(&req),
+            Err(InstallError::Verification("signature_invalid"))
+        );
         for id in [
             "nodepulse-media",
             "nodepulse-../bin",
@@ -584,27 +611,60 @@ mod tests {
     #[test]
     #[ignore = "offline disposable VM with signed benchmark fixtures in /upgrade"]
     fn signed_benchmark_upgrade_in_offline_vm() {
-        use crate::plugins::benchmark::{ID, LEGACY, WITH_NETWORK};
+        use crate::plugins::benchmark::{ID, LEGACY, WITH_DEEP, WITH_NETWORK, WITH_RANDOM};
         assert_eq!(std::env::var("FP_OFFLINE_BENCHMARK").as_deref(), Ok("1"));
         // All files are fixtures in a temporary VM, never the live plugin dir.
         let dir = File::open("/upgrade/installed").unwrap();
         let old = inspect(&dir, ID).unwrap();
-        assert_eq!(old.desc.version(), LEGACY);
         let raw = fs::read("/upgrade/plugin.json").unwrap();
         let sig = fs::read("/upgrade/plugin.json.sig").unwrap();
+        let manifest = &parse(&raw).unwrap()["manifest"];
+        let target = manifest["version"].as_str().unwrap();
+        assert!(matches!(
+            (old.desc.version(), target),
+            (LEGACY, WITH_NETWORK | WITH_RANDOM | WITH_DEEP)
+                | (WITH_NETWORK, WITH_RANDOM | WITH_DEEP)
+                | (WITH_RANDOM, WITH_DEEP)
+        ));
         let token = "12345678-dada-4000-b000-123456789abc";
-        let msg = json!({"type":"plugin_manage","protocol_version":1,"request_id":token,
-            "plugin":ID,"action":"update","version":WITH_NETWORK,
-            "approved_permissions":["network.bulk"],"descriptor_sha256":descriptor_hash(&raw),
-            "release":parse(&raw).unwrap()["manifest"]["artifacts"][platform()]});
+        let mut msg = json!({"type":"plugin_manage","protocol_version":1,"request_id":token,
+            "plugin":ID,"action":"update","version":target,
+            "descriptor_sha256":descriptor_hash(&raw), "release":manifest["artifacts"][platform()]});
         check_request(&msg).unwrap();
+        if old.desc.version() == LEGACY || target == WITH_DEEP {
+            assert!(matches!(
+                previous(&dir, true, ID, target, Check::Request(&msg)),
+                Err("confirmation_required")
+            ));
+            if target == WITH_DEEP {
+                msg["approved_permissions"] = json!(["network.bulk"]);
+                assert!(matches!(
+                    previous(&dir, true, ID, target, Check::Request(&msg)),
+                    Err("confirmation_required")
+                ));
+                msg["approved_permissions"] = if old.desc.version() == LEGACY {
+                    json!(["network.bulk", "cpu.multithread"])
+                } else {
+                    json!(["cpu.multithread"])
+                };
+            } else {
+                msg["approved_permissions"] = json!(["network.bulk"]);
+            }
+        } else {
+            let mut extra = msg.clone();
+            extra["approved_permissions"] = json!(["network.bulk"]);
+            assert!(matches!(
+                previous(&dir, true, ID, target, Check::Request(&extra)),
+                Err("invalid_params")
+            ));
+        }
         let pkg = Package::from_bytes(&msg, &raw, &sig).unwrap();
         let job = Download {
             request_id: token.into(),
             plugin: ID.into(),
-            version: WITH_NETWORK.into(),
+            version: target.into(),
             action: "update".into(),
-            before: previous(&dir, true, ID, WITH_NETWORK, None).unwrap(),
+            before: previous(&dir, true, ID, target, Check::Request(&msg)).unwrap(),
             deadline: Instant::now() + Duration::from_secs(60),
             rx: std::sync::mpsc::sync_channel(1).1,
         };
@@ -614,8 +674,82 @@ mod tests {
         commit(&job, &dir, &mut temp, pkg).unwrap();
         let updated = matching(&dir, &msg).unwrap();
         assert_eq!(updated.snapshot.enabled, old.snapshot.enabled);
-        assert_eq!(updated.desc.version(), WITH_NETWORK);
+        assert_eq!(updated.desc.version(), target);
         assert_eq!(fs::read_dir("/upgrade/installed").unwrap().count(), 2);
+    }
+
+    #[test]
+    #[ignore = "root-owned isolated scratch volume and /proc in a Linux VM"]
+    fn failed_update_retains_verified_binary_receipt_and_enabled_state() {
+        let path = std::env::temp_dir().join(format!("np-update-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&path).unwrap();
+        let dir = File::open(&path).unwrap();
+        trusted_dir(&dir).unwrap();
+        super::super::super::SCRATCH.with(|s| *s.borrow_mut() = Some(dir.try_clone().unwrap()));
+        let req = request();
+        let id = req["plugin"].as_str().unwrap();
+        let token = req["request_id"].as_str().unwrap();
+        let program = path.join(id);
+        fs::write(&program, BINARY).unwrap();
+        let record = receipt(id, &descriptor_hash(BINARY));
+        fs::write(
+            path.join(record.to_str().unwrap()),
+            Package::from_bytes(&req, RAW, SIG).unwrap().bytes,
+        )
+        .unwrap();
+        let artifact: Artifact = serde_json::from_value(req["release"].clone()).unwrap();
+        let mut corrupted = BINARY.to_vec();
+        corrupted[0] ^= 1;
+        for (mode, enabled) in [(0o644, false), (0o755, true)] {
+            fs::set_permissions(&program, Permissions::from_mode(mode)).unwrap();
+            let mut runner = Runner::new("");
+            runner.install_authorized = true;
+            let old = matching(&dir, &req).unwrap().snapshot;
+            for (reader, expected) in [
+                (
+                    Box::new(&BINARY[..BINARY.len() - 1]) as Box<dyn Read>,
+                    InstallError::Verification("size_mismatch"),
+                ),
+                (
+                    Box::new(corrupted.as_slice()),
+                    InstallError::Verification("digest_mismatch"),
+                ),
+                // A directory FD fails reads with EISDIR. No real network is used.
+                (
+                    Box::new(dir.try_clone().unwrap()),
+                    InstallError::Download("transfer_interrupted"),
+                ),
+            ] {
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                runner.download = Some(Download {
+                    request_id: token.into(),
+                    plugin: id.into(),
+                    version: "0.2.2".into(),
+                    action: "update".into(),
+                    before: previous(&dir, true, id, "0.2.2", Check::Request(&req)).unwrap(),
+                    deadline: Instant::now() + Duration::from_secs(60),
+                    rx,
+                });
+                let mut temp = Temp::new(&dir, token, "bin").unwrap();
+                let failure = transfer(&mut temp, &artifact, reader).unwrap_err();
+                drop(temp);
+                assert_eq!(failure, expected);
+                tx.send(Err(failure)).unwrap();
+                let reply = runner.poll().unwrap();
+                assert_eq!(reply["ok"], false);
+                assert_eq!(reply["code"], expected.code());
+                assert_eq!(reply["diagnostic"], expected.diagnostic().unwrap());
+                let entry = &reply["plugins"][0];
+                assert_eq!(entry["id"], id);
+                assert_eq!(entry["enabled"], enabled);
+                assert_eq!(entry["version"], req["version"]);
+                assert_eq!(entry["descriptor_sha256"], req["descriptor_sha256"]);
+                assert!(matching(&dir, &req).unwrap().snapshot == old);
+                assert_eq!(fs::read_dir(&path).unwrap().count(), 2);
+            }
+        }
+        super::super::super::SCRATCH.with(|s| *s.borrow_mut() = None);
+        fs::remove_dir_all(path).unwrap();
     }
 
     #[test]
@@ -636,7 +770,7 @@ mod tests {
         let artifact: Artifact = serde_json::from_value(msg["release"].clone()).unwrap();
         let package = Package::from_bytes(&msg, RAW, SIG).unwrap();
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        let before = previous(&dir, false, &id, &target, None).unwrap();
+        let before = previous(&dir, false, &id, &target, Check::Request(&msg)).unwrap();
         runner.download = Some(Download {
             request_id: token.clone(),
             plugin: id.clone(),
@@ -660,11 +794,11 @@ mod tests {
                 && e["enabled"] == false
                 && e["descriptor_sha256"] == msg["descriptor_sha256"]));
         assert!(matches!(
-            previous(&dir, true, &id, &target, None),
+            previous(&dir, true, &id, &target, Check::Request(&msg)),
             Err("already_current")
         ));
         assert!(matches!(
-            previous(&dir, true, &id, "0.0.1", None),
+            previous(&dir, true, &id, "0.0.1", Check::Request(&msg)),
             Err("unsupported_version")
         ));
         let mut run = json!({"type":"plugin_run","protocol_version":1,"run_id":"test-load-01",
@@ -695,12 +829,12 @@ mod tests {
         };
         assert_eq!(reply["type"], "plugin_result", "{reply}");
         let rows = reply["report"]["results"].as_array().unwrap();
-        assert!((22..=42).contains(&rows.len()));
+        assert!((25..=45).contains(&rows.len()));
         assert_eq!(rows[0]["kind"], "cores");
         assert_eq!(rows[0]["rank"], 0);
         assert!(rows[0]["pid"].is_null() && rows[0]["name"].is_null());
         assert!(rows[0]["value"].is_number() || rows[0]["value"].is_null());
-        for row in &rows[22..] {
+        for row in &rows[25..] {
             assert!(matches!(row["kind"].as_str(), Some("cpu_top" | "rss_top")));
             assert!((1..=10).contains(&row["rank"].as_u64().unwrap()));
         }

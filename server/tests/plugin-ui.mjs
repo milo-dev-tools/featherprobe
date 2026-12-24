@@ -5,12 +5,12 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import vm from "node:vm";
 import { catalog } from "../src/plugins.js";
-import loadReport from "../../plugins/load/report.example.json" with { type:"json" };
+import loadReport from "../../plugins/load/previous/report.example.json" with { type:"json" };
 import snapshotDoc from "../public/plugins/load/0.1.0/plugin.json" with { type:"json" };
 import snapshotReport from "../../docs/plugin-v1.1/template/report.example.json" with { type:"json" };
 import traceSample from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceSample from "../../plugins/backtrace/report.example.json" with { type:"json" };
-import ipSample from "../../plugins/ipquality/report.example.json" with { type:"json" };
+import ipSample from "../../plugins/ipquality/previous/report.example.json" with { type:"json" };
 import securitySample from "../../plugins/security/report.example.json" with { type:"json" };
 
 const root = new URL("../public/",import.meta.url);

@@ -4,7 +4,7 @@
     "manifest_version": 1,
     "id": "nodepulse-load",
     "name": "系统性能诊断",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "schema_version": 1,
     "category": "system",
     "permissions": [
@@ -36,20 +36,20 @@
     "cache_ttl_sec": 15,
     "artifacts": {
       "linux-aarch64": {
-        "bytes": 397920,
-        "sha256": "6588a20ce7219dbcacb09bf1fb2d52842d38f3449033bcc44abf8cf8d919c870",
-        "signature": "679524e7bcb3a7081448d834fb6623d9070ad44b423fc58e3d56faa7453d7248e6e1e46ee22a314983a61116d03580119f49eb6deabb4340ec823b8575ce2300"
+        "bytes": 399592,
+        "sha256": "9f995eec6f0355bf329c644f0bf1ea169c856eb269201fc96e05e8430d271335",
+        "signature": "40ef3856e24899327934be4fab9e25f2fe103cfe56bb1366ce299fc1013ce3b10071d78ce4778a1d67d20608c2e2a8908490f4d62fc8495a051e654746d80807"
       },
       "linux-x86_64": {
-        "bytes": 445256,
-        "sha256": "2d0e40e7c9374a96471668a9fda2f8cc772ba81d22be949eec7fdbd554cdc802",
-        "signature": "1e3c4135b27f1bda4212706aa86779e8e62bdf54af2c41d32535ce7b4c419797874b7b9aa05b6166b001382fc9e78da89424a7ed47c77e0314b699736b875e0a"
+        "bytes": 447816,
+        "sha256": "e38ec6f9a7bd9c74898be4e7c31b9906f068dd59f6630be5aa8351d895102937",
+        "signature": "e6a7f0057c32d0980debdafdb4aea698509bd6b34f8438c27194c842eb6ed9bad9006d1cd0f1c8e7c0de03856145c5c4b0578a3eb7d3bf21d0a3ccd97dd0660e"
       }
     }
   },
   "metadata": {
     "author": "NodePulse",
-    "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，分析可能的瓶颈。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
+    "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，记录磁盘采样时长，区分空闲和不可读，并提示 PSI 指标缺失原因。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
     "icon": "activity",
     "min_agent_version": "0.5.0"
   },
@@ -58,8 +58,8 @@
       "kind",
       "rank"
     ],
-    "min_rows": 22,
-    "max_rows": 42,
+    "min_rows": 25,
+    "max_rows": 45,
     "fields": {
       "kind": {
         "type": "enum",
@@ -87,6 +87,9 @@
           "blocked",
           "visible",
           "truncated",
+          "disk_sample_ms",
+          "disk_state",
+          "psi_state",
           "cpu_top",
           "rss_top"
         ]

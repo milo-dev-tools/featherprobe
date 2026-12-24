@@ -1,22 +1,55 @@
+import {mailcheckID,validMailcheck} from "./mailcheck.js";
+import {netdiagID,validNetdiag} from "./netdiag.js";
+import {regionSpeedID,validRegionSpeed} from "./regionspeed.js";
 import media from "../../plugins/media/manifest.json" with { type: "json" };
+import previousMedia from "../../plugins/media/previous/manifest.json" with { type: "json" };
+import previousLoad from "../public/plugins/load/0.2.0/plugin.json" with { type: "json" };
+import previousBenchmark from "../public/plugins/benchmark/0.2.0/plugin.json" with { type: "json" };
+import previousIPQuality from "../public/plugins/ipquality/0.1.0/plugin.json" with { type: "json" };
 import offlineBenchmark from "../public/plugins/benchmark/0.1.0/plugin.json" with { type: "json" };
 import approved from "./generic-catalog.json" with { type: "json" };
-import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary, benchmark, benchmarkNetworkUpgrade, sameStructure,
+import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary, benchmark, trinet, tcpRoute, benchmarkHasNetwork, benchmarkHasRandomIO, benchmarkUpgradePermissions, sameStructure,
   readPluginBody, normalizeParameters } from "./plugin-contract.js";
 import { descriptorProof, restoreDescriptor } from "./project-catalog.js";
 import { PluginAutomation } from "./plugin-automation.js";
 import { benchmarkPlan, BenchmarkConfirmations } from "./benchmark-confirmations.js";
+import { RouteHistory, supportsRouteHistory } from "./route-history.js";
+import { validTcpRoute } from "./tcp-route-report.js";
+import {mediaColumns,evidenceColumns,validMediaEvidence} from "./media-report.js";
+import { ipMatrix, validIPQuality } from "./ipquality-report.js";
+import { validBenchmark } from "./benchmark-report.js";
 import { officialPlugin } from "./plugin-release.js";
 
 const day = 86400000;
 const active = "status IN ('pending','running')";
 const managementTimeout = 12000;
 const installTimeout = 60000;
-const errors = new Set(["not_installed","disabled","unsupported_version","invalid_params","policy_denied",
+const errors = new Set(["not_installed","disabled","unsupported_version","invalid_params","policy_denied","tcp_route_disabled",
   "install_disabled","already_installed","already_current","unsupported_arch","download_failed","verification_failed","install_failed",
   "busy","rate_limited","timeout","cancelled","output_limit","invalid_report","plugin_failed",
   "confirmation_required","confirmation_expired","confirmation_invalid","benchmark_unsupported",
   "insufficient_space","scratch_unavailable","scratch_cleanup_failed"]);
+// Keep the original protocol code for older panels. No URLs, HTTP headers,
+// raw exceptions or Agent-provided instructions enter the stored diagnosis.
+const downloads = new Set(["redirect_blocked","transfer_interrupted"]);
+for (const host of ["github","cdn"])
+  for (const cause of ["dns","tls","timeout","connect","forbidden","missing","limited","http"])
+    downloads.add(host+"_"+cause);
+const verification = new Set(["signature_invalid","descriptor_mismatch","size_mismatch","digest_mismatch"]);
+
+function installFailure(code,detail,params,item) {
+  if (params.action !== "install" && params.action !== "update") return null;
+  const result = {};
+  if ((code === "download_failed" && downloads.has(detail)) ||
+      (code === "verification_failed" && verification.has(detail))) result.diagnostic = detail;
+  // A failed download, stale socket or timeout alone never proves what is
+  // installed. Compare both inventories, including the old receipt and mode.
+  if (params.action === "update" && item && item.version === params.from_version &&
+      item.enabled === params.enabled && item.schema_version === 1 && params.from_schema_version === 1 &&
+      item.descriptor_sha256 === params.from_descriptor_sha256) result.retained_version = item.version;
+  return Object.keys(result).length ? JSON.stringify(result) : null;
+}
+
 const integer = (n, min = 0, max = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(n) && n >= min && n <= max;
 const object = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
 const only = (v, keys) => object(v) && Object.keys(v).every(k => keys.includes(k));
@@ -28,7 +61,7 @@ function auditStatus(code) {
   if (code === "timeout" || code === "confirmation_expired") return "expired";
   if (code === "cancelled" || code === "server_deleted") return "cancelled";
   if (code === "rate_limited") return "limited";
-  if (["confirmation_required","confirmation_invalid","benchmark_unsupported","management_disabled","install_disabled","policy_denied","schedule_denied"].includes(code)) return "denied";
+  if (["confirmation_required","confirmation_invalid","benchmark_unsupported","management_disabled","install_disabled","policy_denied","tcp_route_disabled","schedule_denied"].includes(code)) return "denied";
   return "failed";
 }
 
@@ -196,7 +229,7 @@ export function genericError(att, manifest) {
       !agentAtLeast(att.agent_version,manifest.metadata.min_agent_version))
     return "unsupported_version";
   if (!["x86_64","aarch64"].includes(att.arch)) return "unsupported_arch";
-  if (manifest.id === benchmark.id && (!att.benchmark_generation || !att.capabilities.includes(benchmark.capability)))
+  if ((manifest.id === benchmark.id || manifest.id === regionSpeedID) && (!att.benchmark_generation || !att.capabilities.includes(benchmark.capability)))
     return "benchmark_unsupported";
   return null;
 }
@@ -213,48 +246,54 @@ export function validReport(r, params, manifest = media) {
       !integer(r.checked_at_ms) || !integer(r.duration_ms) || !Array.isArray(r.results) || r.results.length > 512) return false;
   const trusted = adapters.has(manifest) ? manifest : registry.get(id);
   return !!trusted && trusted.version === version && trusted.descriptor_sha256 === manifest.descriptor_sha256 &&
-    adapters.get(trusted).validateRows(r.results, params);
+    adapters.get(trusted).validateRows(r.results, params, r.duration_ms);
 }
 
 // These rows are the only fields allowed in a public diagnostics snapshot.
 // Process rankings follow the metrics in private reports only.
-export const diagnosticMetrics = Object.freeze([
+const diagnosticMetrics = Object.freeze([
   "cores","load1","load5","load15","cpu_busy","iowait","steal",
   "mem_total_mib","mem_available_mib","swap_total_mib","swap_free_mib",
   "read_mib_s","write_mib_s","swap_in_mib_s","swap_out_mib_s",
   "cpu_psi","io_psi","mem_psi","running","blocked","visible","truncated",
 ]);
+const diagnosticSourceMetrics = Object.freeze([...diagnosticMetrics, "disk_sample_ms","disk_state","psi_state"]);
 
-// A benchmark report must describe the authorized selection. In particular,
-// reject unsolicited throughput samples and impossible transfer amounts.
-function validBenchmark(rows, params, kinds) {
-  if (!Array.isArray(params?.items) ||
-      !rows.slice(0,18).every((r,i) => r.rank === 0 && r.kind === kinds[i])) return false;
-  const skipped = r => r.value === null && r.status === "unavailable" && r.note === "not_selected";
-  if (!params.items.includes("network")) return rows.length === 18 && rows.slice(9).every(skipped);
-  if (!integer(params.network_mib,10,500) || (params.items.length === 1 && !skipped(rows[5]))) return false;
-  const max = params.network_mib * 524288;
-  const family = rows[17].value;
-  if (family !== null && (![4,6].includes(family) || (params.ip !== "auto" && String(family) !== params.ip))) return false;
-  let i = 18;
-  for (const [j,kind] of ["download_sample","upload_sample"].entries()) {
-    const bytes = rows[15+j].value;
-    if (!integer(bytes,0,max)) return false;
-    let count = 0, peak = null;
-    while (rows[i]?.kind === kind) {
-      const {rank,value,status} = rows[i++];
-      if (rank !== ++count || value === null || status !== "ok") return false;
-      peak = Math.max(peak ?? 0,value);
-    }
-    if (peak !== rows[11+j].value || (count === 0) !== (rows[9+j].value === null) ||
-        (count > 0 && (!bytes || family === null))) return false;
-  }
-  return i === rows.length;
+export function diagnosticKeys(version) {
+  return version === "0.2.1" ? diagnosticSourceMetrics : diagnosticMetrics;
 }
 
-function validDiagnostics(rows, params) {
+// Only completed connection attempts enter the timeout denominator. A
+// deadline, a DNS error and an address rejected by policy are separate.
+export function validTrinet(rows, params) {
+  const {regions,carriers,ip,samples} = params || {};
+  if (!Array.isArray(regions) || !Array.isArray(carriers) || !integer(samples,3,5) ||
+      rows.length !== regions.length*carriers.length) return false;
+  return rows.every((r,i) => {
+    const {attempts:a,successful:n,timeouts:t,refused:f,unreachable:u,status,
+      median_ms:mid,min_ms:min,max_ms:max,jitter_ms:jitter} = r;
+    if (r.region !== regions[Math.floor(i/carriers.length)] || r.carrier !== carriers[i%carriers.length] ||
+        r.ip !== ip || a > samples || n+t+f+u !== a) return false;
+    if (n === 0) {
+      if ([min,mid,max,jitter].some(v=>v !== null)) return false;
+      if (status === "dns_failed" || status === "no_public_address") return a === 0;
+      if (status === "deadline") return a < samples;
+      if (status === "unavailable") return a < samples || Math.max(t,f,u) < a;
+      return a === samples && ((status === "timeout" && t === a) || (status === "refused" && f === a) ||
+        (status === "unreachable" && u === a));
+    }
+    if (status !== (n === samples ? "ok" : "partial") || [min,mid,max].includes(null) ||
+        min > mid || mid > max) return false;
+    if (n === 1) return min === max && jitter === null;
+    return jitter !== null && jitter <= max-min+0.011 &&
+      (n !== 2 || (Math.abs(jitter-(max-min)) <= 0.011 && Math.abs(mid-(min+max)/2) <= 0.011));
+  });
+}
+
+function validDiagnostics(rows, params, version, duration) {
+  const keys = diagnosticKeys(version);
   const values = {};
-  for (const [i,kind] of diagnosticMetrics.entries()) {
+  for (const [i,kind] of keys.entries()) {
     const r = rows[i];
     if (r?.kind !== kind || r.rank !== 0 || r.pid !== null || r.name !== null) return false;
     values[kind] = r.value;
@@ -265,7 +304,16 @@ function validDiagnostics(rows, params) {
   for (const k of ["cores","running","blocked"]) {
     if (values[k] !== null && !integer(values[k],k === "cores" ? 1 : 0)) return false;
   }
-  let i = diagnosticMetrics.length;
+  if (version === "0.2.1") {
+    const {disk_sample_ms:ms,disk_state:disk,psi_state:psi} = values;
+    if (!integer(params?.seconds,1,2) || !integer(ms,params.seconds*1000,Math.min(duration,5000)) ||
+        !integer(disk,0,6) || !integer(psi,0,4)) return false;
+    // A device change or failed read invalidates the entire delta, never just one side.
+    if ([values.read_mib_s,values.write_mib_s].some(n => (n === null) !== (disk !== 0))) return false;
+    const present = [values.cpu_psi,values.io_psi,values.mem_psi].filter(n=>n !== null).length;
+    if (psi === 0 ? present !== 3 : psi === 3 ? present === 0 || present === 3 : present !== 0) return false;
+  }
+  let i = keys.length;
   if (params?.processes === "summary")
     return i === rows.length && values.visible === null && values.truncated === null;
   if (params?.processes !== "top" || !integer(values.visible,0,8192) || !integer(values.truncated,0,1)) return false;
@@ -314,55 +362,77 @@ function validReturnPaths(rows, {targets, max_hops} = {}) {
   return i === rows.length;
 }
 
-function validMediaRows(rows, params) {
+function validMediaRows(rows, params, evidence) {
   const ips = params.ip === "both" ? [4,6] : [Number(params.ip)];
   const required = new Set(params.services.flatMap(s => ips.map(ip => s + "/" + ip)));
   if (required.size !== rows.length) return false;
+  const fields = evidence ? evidenceColumns : mediaColumns;
   return rows.every(row =>
-    only(row, ["service","ip_version","status","reason","region_hint","region_source","http_status","elapsed_ms","truncated"]) &&
+    only(row,fields) && Object.keys(row).length===fields.length &&
     typeof row.service === "string" && ips.includes(row.ip_version) && required.delete(row.service + "/" + row.ip_version) &&
-    ["reachable","restricted","unknown","network_error"].includes(row.status) &&
-    typeof row.reason === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(row.reason) &&
-    ((row.region_hint === null && row.region_source === null) ||
-     (typeof row.region_hint === "string" && /^[A-Z]{2}$/.test(row.region_hint) &&
-      ["request_country","page_locale","app_context","page_gl","url_locale"].includes(row.region_source))) &&
     (row.http_status === null || integer(row.http_status, 100, 599)) &&
-    integer(row.elapsed_ms) && typeof row.truncated === "boolean");
+    integer(row.elapsed_ms) && typeof row.truncated === "boolean" &&
+    (evidence ? validMediaEvidence(row) :
+      ["reachable","restricted","unknown","network_error"].includes(row.status) &&
+      typeof row.reason === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(row.reason) &&
+      ((row.region_hint === null && row.region_source === null) ||
+       (typeof row.region_hint === "string" && /^[A-Z]{2}$/.test(row.region_hint) &&
+        ["request_country","page_locale","app_context","page_gl","url_locale"].includes(row.region_source)))));
 }
 
 // Key by object identity. The weak keys do not keep evicted Hubs alive.
-const adapters = new WeakMap([
-  [media, {
-    validateRows: validMediaRows,
+const adapters = new WeakMap();
+function registerMedia(item) {
+  if (item.id !== "nodepulse-media" || item.schema_version !== 1 || item.descriptor_sha256 != null ||
+      !["0.1.0","0.2.0"].includes(item.version) || !releaseFor(item,"x86_64") || !releaseFor(item,"aarch64"))
+    throw new Error("Invalid bundled Media release");
+  adapters.set(item, {
+    validateRows: (rows,params) => validMediaRows(rows,params,item.version === "0.2.0"),
     timeout: p => Math.ceil(p.services.length * (p.ip === "both" ? 2 : 1) / p.jobs) * p.timeout + 15,
     ttl: (r, max) => r.results.some(row => ["network_error","unknown"].includes(row.status)) ? Math.min(300, max) : max,
-  }],
-]);
+  });
+}
+registerMedia(media);
+registerMedia(previousMedia);
 function registerGeneric(item) {
   if (!releaseVersion(item.metadata.min_agent_version) ||
       !releaseFor(item, "x86_64") || !releaseFor(item, "aarch64"))
     throw new Error("Invalid generic release: " + item.id);
   adapters.set(item, {
-    validateRows: (rows, params) => validGenericRows(item.report, rows, params) &&
+    validateRows: (rows, params, duration) => validGenericRows(item.report, rows, params) &&
       (item.id !== "nodepulse-backtrace" || validReturnPaths(rows, params)) &&
-      (item.id !== "nodepulse-load" || validDiagnostics(rows, params)) &&
-      (item.id !== benchmark.id || item.version !== benchmark.version ||
-        validBenchmark(rows,params,item.report.fields.kind.choices)),
+      (item.id !== "nodepulse-load" || validDiagnostics(rows, params, item.version, duration)) &&
+      (item.id !== mailcheckID || validMailcheck(rows,params,duration)) &&
+      (item.id !== netdiagID || validNetdiag(rows,params,duration)) &&
+      (item.id !== trinet.id || validTrinet(rows,params)) &&
+      (item.id !== regionSpeedID || validRegionSpeed(rows,params,duration)) &&
+      (!ipMatrix(item) || (duration <= item.limits.timeout_sec * 1000 && validIPQuality(rows))) &&
+      (item.id !== tcpRoute.id || (duration <= 75000 && validTcpRoute(rows,params))) &&
+      (!benchmarkHasNetwork(item) ||
+        validBenchmark(rows,params,item.report.fields.kind.choices,benchmarkHasRandomIO(item),item.version === benchmark.deepVersion)),
     timeout: () => item.limits.timeout_sec,
     ttl: (_, max) => max,
   });
 }
 for (const item of generic) registerGeneric(item);
-// This bundled release predates dynamic catalog pins. Keep only its exact
-// signed descriptor for existing installs, never as an installation source.
-const legacyBenchmark = genericManifest({...offlineBenchmark,
-  descriptor_sha256:"029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be"});
-registerGeneric(legacyBenchmark);
+// These bundled releases predate the current catalog. Keep only the exact
+// reviewed descriptors for existing installs, never as download candidates.
+const bundledPrevious = [
+  [offlineBenchmark, "029b7cde185eaed41f279ab905fe628438c8a6599aba8aad8c3c2043eeb2c5be"],
+  [previousBenchmark,"e97c02e4a90a7afcad70fac74923b1c3621f0a6a9b2ff844defd5acc0c4af237"],
+  [previousLoad,     "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa"],
+  [previousIPQuality,"852daeefb0d5b56ff27f37269c350f97b54907497b91c597e0cc5b4d8fae7f9b"],
+].map(([doc,descriptor_sha256]) => genericManifest({...doc,descriptor_sha256}));
+for (const item of bundledPrevious) registerGeneric(item);
+
+// Media v1 signs the binaries, without a descriptor digest. The internal
+// lookup key is never transmitted as a descriptor or used for other plugins.
+const mediaKey = "nodepulse-media@0.1.0";
 
 function safeSuccessor(current, next) {
   return canUpdate(current.version,next.version) &&
     descriptorProof(current)?.author_id === descriptorProof(next)?.author_id &&
-    (next.permissions.every(p => current.permissions.includes(p)) || benchmarkNetworkUpgrade(current,next)) &&
+    (next.permissions.every(p => current.permissions.includes(p)) || benchmarkUpgradePermissions(current,next)) &&
     Object.keys(current.limits).every(k => k === "min_interval_sec"
       ? next.limits[k] >= current.limits[k] : next.limits[k] <= current.limits[k]);
 }
@@ -380,12 +450,14 @@ export class PluginStore {
     this.hub = hub;
     this.registry = new Map(entries);
     this.previous = new Map();
-    if (this.registry.get(benchmark.id)?.version === benchmark.version)
-      this.previous.set(legacyBenchmark.descriptor_sha256,legacyBenchmark);
+    for (const item of this.registry.values()) this.#retainBundled(item);
+    if (this.registry.get(media.id) === media && media.version === "0.2.0" && previousMedia.version === "0.1.0")
+      this.previous.set(mediaKey,previousMedia);
     this.pinCount = 0;
     this.sql = hub.sql;
     this.confirmations = new BenchmarkConfirmations(hub);
     this.automation = new PluginAutomation(this);
+    this.routeHistory = new RouteHistory(this.sql);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS plugin_pins (
       plugin TEXT NOT NULL, version TEXT NOT NULL, proof TEXT NOT NULL,
       PRIMARY KEY(plugin,version)
@@ -396,7 +468,7 @@ export class PluginStore {
       params TEXT NOT NULL, status TEXT NOT NULL, actor TEXT NOT NULL, trigger TEXT NOT NULL,
       created_at INTEGER NOT NULL, deadline INTEGER NOT NULL, finished_at INTEGER,
       code TEXT, report TEXT, expires_at INTEGER, audit_id INTEGER, descriptor_sha256 TEXT,
-      automation_rev TEXT, notice_ref TEXT
+      automation_rev TEXT, notice_ref TEXT, route_changes TEXT, install_result TEXT
     );
     CREATE INDEX IF NOT EXISTS plugin_node_time ON plugin_runs(server_id,created_at DESC);
     CREATE INDEX IF NOT EXISTS plugin_deadline ON plugin_runs(deadline) WHERE ${active};
@@ -406,7 +478,7 @@ export class PluginStore {
     catch { this.sql.exec("ALTER TABLE plugin_runs ADD COLUMN audit_id INTEGER"); }
     try { this.sql.exec("SELECT descriptor_sha256 FROM plugin_runs LIMIT 0"); }
     catch { this.sql.exec("ALTER TABLE plugin_runs ADD COLUMN descriptor_sha256 TEXT"); }
-    for (const key of ["automation_rev","notice_ref"]) {
+    for (const key of ["automation_rev","notice_ref","route_changes","install_result"]) {
       try { this.sql.exec("SELECT "+key+" FROM plugin_runs LIMIT 0"); }
       catch { this.sql.exec("ALTER TABLE plugin_runs ADD COLUMN "+key+" TEXT"); }
     }
@@ -432,6 +504,8 @@ export class PluginStore {
         // A later Worker can bundle a newer release. Retain the older pin
         // for already installed nodes without making it downloadable again.
         else if (current && safeSuccessor(item,current)) {
+          // A saved pin must not introduce a second digest for a known version.
+          if (bundledPrevious.some(p => p.id === item.id && p.version === item.version)) continue;
           registerGeneric(item);
           this.previous.set(item.descriptor_sha256,item);
         }
@@ -442,10 +516,19 @@ export class PluginStore {
     }
   }
 
+  #retainBundled(item) {
+    if (!item.descriptor_sha256 || !adapters.has(item)) return;
+    for (const prior of bundledPrevious) {
+      if (prior.id === item.id && canUpdate(prior.version,item.version))
+        this.previous.set(prior.descriptor_sha256,prior);
+    }
+  }
+
   #activate(item) {
     registerGeneric(item);
     const current = this.registry.get(item.id);
     if (current) this.previous.set(current.descriptor_sha256,current);
+    this.#retainBundled(item);
     this.registry.set(item.id,item);
   }
 
@@ -468,8 +551,10 @@ export class PluginStore {
   // Older descriptors are usable only for the exact installed version or
   // a job already bound to that digest. The browser cannot select a version.
   resolve(id, binding) {
-    const prior = this.previous.get(binding?.descriptor_sha256);
-    return prior && prior.id === id && prior.version === binding.version ? prior : this.registry.get(id);
+    const prior = id === media.id && binding?.descriptor_sha256 == null
+      ? this.previous.get(mediaKey) : isDigest(binding?.descriptor_sha256) && this.previous.get(binding.descriptor_sha256);
+    return prior && prior.id === id && prior.version === binding?.version &&
+      prior.schema_version === binding.schema_version ? prior : this.registry.get(id);
   }
 
   installed(id, node) {
@@ -516,24 +601,32 @@ export class PluginStore {
 
   // Only rows that actually transitioned from pending/running can finish
   // an audit event. This also covers alarm expiry after a cold start.
-  auditResults(rows, code, now, report=null) {
-    for (const row of rows.toArray()) {
+  auditResults(rows, code, now, report=null, changes=[]) {
+    for (const row of rows) {
       const { audit_id, created_at } = row;
-      if (row.automation_rev) this.automation.finish(row,report,now);
+      if (row.automation_rev) this.automation.finish(row,report,now,changes);
       if (audit_id) this.hub.audit.follow(audit_id, auditStatus(code), {
         duration_ms: Math.max(0, now - created_at), ...(code && { reason:code }),
       });
     }
   }
 
-  finish(run, status, code = null, report = null) {
+  finish(run, status, code = null, report = null, installResult = null) {
     const now = Date.now();
     const manifest = this.resolve(run.plugin,run);
     const ttl = report ? adapters.get(manifest).ttl(report, manifest.cache_ttl_sec) : 0;
-    const rows = this.sql.exec(`UPDATE plugin_runs SET status=?,code=?,finished_at=?,report=?,expires_at=?
+    const update = () => this.sql.exec(`UPDATE plugin_runs SET status=?,code=?,finished_at=?,report=?,install_result=?,expires_at=?
       WHERE run_id=? AND ${active} RETURNING audit_id,created_at,run_id,server_id,plugin,params,trigger,version,descriptor_sha256,automation_rev,status,code`,
-      status, code, now, report ? JSON.stringify(report) : null, report && run.plugin !== benchmark.id ? now + ttl*1000 : null, run.run_id);
-    this.auditResults(rows, code, now, report);
+      status, code, now, report ? JSON.stringify(report) : null, installResult, report && run.plugin !== benchmark.id && run.plugin !== regionSpeedID ? now + ttl*1000 : null, run.run_id).toArray();
+    let changes;
+    const rows = report && status === "succeeded" && supportsRouteHistory(manifest)
+      ? this.hub.ctx.storage.transactionSync(() => {
+          const updated = update();
+          if (updated.length) changes = this.routeHistory.record(updated[0],report,now - 7*day);
+          return updated;
+        })
+      : update();
+    this.auditResults(rows, code, now, report, changes);
   }
 
   removeServer(server) {
@@ -541,7 +634,8 @@ export class PluginStore {
     this.hub.advanced?.removeServer(server);
     this.confirmations.clear("server=?",server);
     const rows = this.sql.exec(`SELECT audit_id,created_at FROM plugin_runs WHERE server_id=? AND ${active}`, server);
-    this.auditResults(rows, "server_deleted", Date.now());
+    this.auditResults(rows.toArray(), "server_deleted", Date.now());
+    this.sql.exec("DELETE FROM plugin_route_state WHERE server_id=?", server);
     this.sql.exec("DELETE FROM plugin_runs WHERE server_id=?", server);
   }
 
@@ -558,7 +652,8 @@ export class PluginStore {
     this.confirmations.clear("expires<=?",now);
     const rows = this.sql.exec(`UPDATE plugin_runs SET status=CASE WHEN trigger='manage' THEN 'failed' ELSE 'timed_out' END,
       code='timeout',finished_at=? WHERE ${active} AND deadline<=? RETURNING audit_id,created_at,run_id,server_id,plugin,params,trigger,version,descriptor_sha256,automation_rev,status,code`, now, now);
-    this.auditResults(rows, "timeout", now);
+    this.auditResults(rows.toArray(), "timeout", now);
+    this.sql.exec("DELETE FROM plugin_route_state WHERE baseline_at<=?", now - 7*day);
     this.automation.sweep(now);
     this.sql.exec("DELETE FROM plugin_runs WHERE created_at<=?", now - 7*day);
   }
@@ -625,7 +720,8 @@ export class PluginStore {
       const job = this.one("server_id=? AND plugin=? AND run_id=? AND trigger='manage'", server, id, requestId);
       if (!job) return fail("request_not_found", 404);
       return json({ request_id: job.run_id, action: JSON.parse(job.params).action,
-        status: job.status, ...(job.code ? { code: job.code } : {}) });
+        status: job.status, ...(job.code ? { code: job.code } : {}),
+        ...(job.install_result && JSON.parse(job.install_result)) });
     }
     if (request.method !== "POST") return fail("method_not_allowed", 405);
     if (request.headers.get("origin") !== new URL(request.url).origin) return fail("forbidden", 403);
@@ -642,11 +738,9 @@ export class PluginStore {
     const { version, schema_version, descriptor_sha256 } = manifest;
     if (!node) return fail("server_not_found", 404);
     const { record, reject } = this.operation(request, session, node, action, manifest);
-    const addsNetwork = action === "update" && id === benchmark.id && version === benchmark.version;
-    if (!only(body, addsNetwork ? ["action","approved_permissions"] : ["action","confirm"]) ||
+    const benchmarkUpdate = action === "update" && benchmarkHasNetwork(manifest);
+    if (!only(body, benchmarkUpdate ? ["action","approved_permissions"] : ["action","confirm"]) ||
         (installs && body.confirm !== undefined)) return reject("invalid_params");
-    if (addsNetwork && !sameStructure(body.approved_permissions,["network.bulk"]))
-      return reject("confirmation_required",403);
     if (action === "uninstall" && body.confirm !== true) return reject("confirmation_required");
     if (body.confirm !== undefined && body.confirm !== true) return reject("invalid_params");
     const listed = listing?.items?.find(p => p.manifest.id === id);
@@ -657,6 +751,9 @@ export class PluginStore {
     const ws = this.hub.agentSocket(server);
     if (!ws) return reject("offline", 409);
     const att = ws.deserializeAttachment();
+    // Only this version downloads from the old repository directly. Earlier
+    // clients still use the panel's pinned bridge. Keep local controls usable.
+    if (installs && att?.agent_version === "0.8.0") return reject("unsupported_version", 409);
     if (listed && (!releaseVersion(att.agent_version) ||
         canUpdate(att.agent_version,installMinimum(manifest,listed.display.min_agent_version))))
       return reject("unsupported_version", 409);
@@ -688,13 +785,18 @@ export class PluginStore {
             return reject("verification_failed", 409);
         }
         // The inventory may change while the download is in flight.
-        if (addsNetwork) {
-          if (item.descriptor_sha256 !== legacyBenchmark.descriptor_sha256 ||
-              item.version !== legacyBenchmark.version || !benchmarkNetworkUpgrade(legacyBenchmark,manifest))
-            return reject("verification_failed", 409);
-          params.approved_permissions = ["network.bulk"];
+        if (benchmarkUpdate) {
+          const from = this.previous.get(item.descriptor_sha256);
+          const additions = benchmarkUpgradePermissions(from,manifest);
+          if (!additions) return reject("verification_failed",409);
+          if (additions.length) {
+            if (!sameStructure(body.approved_permissions,additions)) return reject("confirmation_required",403);
+            params.approved_permissions = additions;
+          } else if (body.approved_permissions !== undefined) return reject("invalid_params");
         }
         params.from_version = item.version;
+        params.from_schema_version = item.schema_version;
+        if (descriptor_sha256) params.from_descriptor_sha256 = item.descriptor_sha256;
         params.enabled = item.enabled;
       }
       if (!["x86_64","aarch64"].includes(att.arch)) return reject("unsupported_arch", 409);
@@ -757,7 +859,10 @@ export class PluginStore {
       item?.version === version && item.schema_version === schema_version && item.enabled === enabled;
     if (msg.ok && !expected) return this.finish(job, "failed", "invalid_report");
     if (msg.ok) this.finish(job, "succeeded");
-    else this.finish(job, "failed", errors.has(msg.code) ? msg.code : "plugin_failed");
+    else {
+      const code = errors.has(msg.code) ? msg.code : "plugin_failed";
+      this.finish(job,"failed",code,null,installFailure(code,msg.diagnostic,params,item));
+    }
     return info;
   }
 
@@ -779,9 +884,10 @@ export class PluginStore {
     const now = Date.now();
     const expose = row => {
       if (!row) return null;
-      const { connection, params, report, audit_id, descriptor_sha256, automation_rev, notice_ref, ...rest } = row;
+      const { connection, params, report, audit_id, descriptor_sha256, automation_rev, notice_ref, route_changes, install_result, ...rest } = row;
       const manifest = this.resolve(row.plugin,row);
       return { ...rest, ...(descriptor_sha256 ? {descriptor_sha256} : {}), params: JSON.parse(params), report: JSON.parse(report),
+        ...(route_changes && {route_changes: JSON.parse(route_changes)}),
         fresh: connection === att?.connection && row.expires_at > now &&
           descriptor_sha256 === (manifest?.descriptor_sha256 ?? null) &&
           row.version === manifest?.version && row.schema_version === manifest?.schema_version };
@@ -817,7 +923,7 @@ export class PluginStore {
     const adapter = adapters.get(manifest);
     if (!adapter) return reject("unsupported_version", 409);
     const { version, schema_version, limits, descriptor_sha256 } = manifest;
-    const measured = id === benchmark.id;
+    const measured = id === benchmark.id || id === regionSpeedID;
     const prepare = measured && body.confirmation === "prepare";
     if (measured) {
       // Recheck after the asynchronous body read. The rest of the path to
@@ -833,7 +939,7 @@ export class PluginStore {
           const result = this.confirmations.take(server,session.id,body.confirmation_id,now);
           return result.error ? fail(result.error,409) : json(result);
         }
-        if (!only(body,["plugin","params","confirmation_id","confirm"])) return reject("invalid_params");
+        if (!only(body,["plugin","params","confirmation_id","confirm","multithread_confirmed"])) return reject("invalid_params");
       }
     } else if (!only(body, ["plugin","params","refresh"]) ||
         (body.refresh !== undefined && typeof body.refresh !== "boolean")) return reject("invalid_params");
@@ -862,17 +968,19 @@ export class PluginStore {
     if (measured) {
       const plan = benchmarkPlan(node,manifest,p);
       if (prepare) {
-        const approval = this.operation(request,session,node,"benchmark_confirm",manifest);
+        const approval = this.operation(request,session,node,id===regionSpeedID?"regionspeed_confirm":"benchmark_confirm",manifest);
         return json(this.confirmations.prepare(session.id,att,plan,approval.record,now));
       }
-      const result = this.confirmations.take(server,session.id,body.confirmation_id,now,att,plan);
+      const result = this.confirmations.take(server,session.id,body.confirmation_id,now,att,plan,body.multithread_confirmed);
       if (result.error) return reject(result.error,409);
       proof = result.proof;
     }
     const sent=this.#dispatch({node,manifest,ws,att,p,timeout,token,now,proof,record,
       trigger:body.refresh ? "refresh" : "manual"});
     if (!sent) return fail("offline",409);
-    return json(expose(get(token)), 202);
+    // Only this response identifies the caller that started the job. A
+    // deduplicated submission must not cancel a different caller's work.
+    return json({...expose(get(token)),started:true}, 202);
   }
 
   readyToRun(node,manifest,att) {
@@ -897,7 +1005,7 @@ export class PluginStore {
   scheduled(node,manifest,p,now) {
     const {id,version,limits}=manifest;
     const profile=permissionProfile(manifest);
-    if (id===benchmark.id || profile.tier!=="normal" || profile.high_cost ||
+    if (id===benchmark.id || id===regionSpeedID || id===mailcheckID || id===netdiagID || id===trinet.id || id===tcpRoute.id || profile.tier!=="normal" || profile.high_cost ||
         (id===sshSummary.id && manifest.parameters.processes && p.processes!=="summary") ||
         (id==="nodepulse-security" && manifest.parameters.detail && p.detail!=="summary")) return "policy_denied";
     const ws=this.hub.agentSocket(node.id);

@@ -1,0 +1,224 @@
+{
+  "standard_version": "1.1",
+  "manifest": {
+    "manifest_version": 1,
+    "id": "nodepulse-mailcheck",
+    "name": "邮件可用性",
+    "version": "0.1.0",
+    "schema_version": 1,
+    "category": "network",
+    "permissions": [
+      "network.https",
+      "network.smtp"
+    ],
+    "parameters": {
+      "checks": {
+        "type": "enum_list",
+        "choices": [
+          "smtp",
+          "dns",
+          "reputation"
+        ],
+        "default": [
+          "smtp"
+        ]
+      },
+      "ip": {
+        "type": "enum",
+        "choices": [
+          "4",
+          "6",
+          "both"
+        ],
+        "default": "4"
+      }
+    },
+    "limits": {
+      "timeout_sec": 60,
+      "memory_mib": 32,
+      "min_interval_sec": 300,
+      "stdout_bytes": 16384,
+      "stderr_bytes": 1024
+    },
+    "cache_ttl_sec": 300,
+    "artifacts": {
+      "linux-aarch64": {
+        "bytes": 1515088,
+        "sha256": "052c5413fe199ae0ebc8246110ec2b5ac3cd12cbae60e32ad47793c99d5710d1",
+        "signature": "c72b46ae7f2ac20043b66f10dfb77523e3c71c4438d2bf6d3979b4c903402a7074ce6e25c8502dca1b5e6db229d4657b0d2fd5d46bf0624f52f6663f8080230f"
+      },
+      "linux-x86_64": {
+        "bytes": 1787088,
+        "sha256": "7b5c050c6b4ebf594706850d17f3a6794f690639e96c9533f5b87696ff822bbe",
+        "signature": "3242e082cdc4f47fd93a83b14a6aee381d4b6a898aef70fdd3a86e16d65219139f7faa7a85982f8f5b5e0156c8929543c00bb35a0acb1bce0e7e6ca153beae0d"
+      }
+    }
+  },
+  "metadata": {
+    "author": "FeatherProbe",
+    "description": "默认检查 Microsoft 365 与 Gmail 的 SMTP 出站连接和欢迎响应，不登录、不发信。可选通过 ipify 获取出口 IP，使用 Google 公共 DNS 核对反向解析，或向 ipto 查询一般信誉。所选服务可见出口 IP。",
+    "icon": "network",
+    "min_agent_version": "0.13.0"
+  },
+  "report": {
+    "row_key": [
+      "kind",
+      "ip"
+    ],
+    "min_rows": 1,
+    "max_rows": 10,
+    "fields": {
+      "kind": {
+        "type": "enum",
+        "label": "检测项",
+        "choices": [
+          "office25",
+          "gmail465",
+          "office587",
+          "dns",
+          "reputation"
+        ]
+      },
+      "ip": {
+        "type": "enum",
+        "label": "地址族",
+        "choices": [
+          "4",
+          "6"
+        ]
+      },
+      "status": {
+        "type": "enum",
+        "label": "状态",
+        "choices": [
+          "ok",
+          "notice",
+          "partial",
+          "unavailable"
+        ]
+      },
+      "source": {
+        "type": "enum",
+        "label": "来源",
+        "choices": [
+          "office",
+          "gmail",
+          "ipify",
+          "google",
+          "ipto"
+        ]
+      },
+      "reason": {
+        "type": "enum",
+        "label": "原因",
+        "choices": [
+          "none",
+          "dns_failed",
+          "no_public_address",
+          "timeout",
+          "refused",
+          "connection_failed",
+          "tls_error",
+          "no_greeting",
+          "invalid_response",
+          "smtp_temporary",
+          "smtp_rejected",
+          "http_error",
+          "rate_limited",
+          "response_limit",
+          "address_mismatch",
+          "dns_error",
+          "no_ptr",
+          "forward_mismatch",
+          "multiple_ptr",
+          "incomplete",
+          "flagged",
+          "deadline"
+        ]
+      },
+      "tcp_ms": {
+        "type": "integer",
+        "label": "建连耗时",
+        "minimum": 0,
+        "maximum": 60000,
+        "nullable": true
+      },
+      "tls": {
+        "type": "enum",
+        "label": "隐式 TLS",
+        "choices": [
+          "verified",
+          "failed"
+        ],
+        "nullable": true
+      },
+      "code": {
+        "type": "integer",
+        "label": "欢迎响应",
+        "minimum": 100,
+        "maximum": 599,
+        "nullable": true
+      },
+      "ptr": {
+        "type": "enum",
+        "label": "反向解析",
+        "choices": [
+          "confirmed",
+          "mismatch",
+          "missing",
+          "unverified"
+        ],
+        "nullable": true
+      },
+      "blocklist": {
+        "type": "enum",
+        "label": "黑名单",
+        "choices": [
+          "hit",
+          "clear",
+          "unknown"
+        ],
+        "nullable": true
+      },
+      "abuse": {
+        "type": "enum",
+        "label": "滥用记录",
+        "choices": [
+          "hit",
+          "clear",
+          "unknown"
+        ],
+        "nullable": true
+      }
+    }
+  },
+  "views": [
+    {
+      "type": "table",
+      "columns": [
+        "kind",
+        "ip",
+        "status",
+        "source",
+        "reason",
+        "tcp_ms",
+        "tls",
+        "code",
+        "ptr",
+        "blocklist",
+        "abuse"
+      ]
+    },
+    {
+      "type": "status",
+      "field": "status",
+      "positive": [
+        "ok"
+      ],
+      "negative": [
+        "notice",
+        "unavailable"
+      ]
+    }
+  ]
+}

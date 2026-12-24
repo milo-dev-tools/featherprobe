@@ -1,7 +1,7 @@
 //! Management is opt-in on each node. All possible filesystem targets are fixed here.
 pub(super) mod install;
 use super::{benchmark, descriptor, verify_media, Guard, Result, ID};
-use install::Download;
+use install::{Download, InstallResult};
 use serde_json::{json, Value};
 use std::ffi::CStr;
 use std::fs::{File, Permissions};
@@ -150,19 +150,23 @@ fn change(
     guard: &mut Guard,
     busy: bool,
     install_authorized: bool,
-) -> Result<Option<Download>> {
+) -> InstallResult<Option<Download>> {
     let plugin = v["plugin"].as_str().ok_or("unsupported_version")?;
     let generic = descriptor::valid_id(plugin);
-    if v["protocol_version"] != 1 || (!generic && plugin != ID) || !v["version"].is_string() {
-        return Err("unsupported_version");
+    let version = v["version"].as_str().ok_or("unsupported_version")?;
+    if v["protocol_version"] != 1 || (!generic && plugin != ID) {
+        return Err("unsupported_version".into());
     }
     let installs = matches!(action, "install" | "update");
-    // This grant is only for installing the reviewed new permission.
-    // Actual traffic always requires a separate, fresh per-run budget.
-    let network_upgrade =
-        action == "update" && plugin == benchmark::ID && v["version"] == benchmark::WITH_NETWORK;
-    if network_upgrade && v["approved_permissions"] != json!(["network.bulk"]) {
-        return Err("confirmation_required");
+    // Installation approval is distinct from the single-use runtime budget.
+    let benchmark_upgrade = action == "update"
+        && plugin == benchmark::ID
+        && matches!(
+            version,
+            benchmark::WITH_NETWORK | benchmark::WITH_RANDOM | benchmark::WITH_DEEP
+        );
+    if benchmark_upgrade {
+        benchmark::check_upgrade(None, version, v)?;
     }
     let allowed = [
         "protocol_version",
@@ -178,20 +182,20 @@ fn change(
             obj.keys().all(|k| {
                 allowed.contains(&k.as_str())
                     || (installs && k == "release")
-                    || (network_upgrade && k == "approved_permissions")
+                    || (benchmark_upgrade && k == "approved_permissions")
                     || (generic && k == "descriptor_sha256")
             })
         })
     {
-        return Err("invalid_params");
+        return Err("invalid_params".into());
     }
     guard.record_change(request_id)?;
     if busy {
-        return Err("busy");
+        return Err("busy".into());
     }
     // The old Media marker must never authorize downloads or other plugin IDs.
     if (installs || generic) && !install_authorized {
-        return Err("install_disabled");
+        return Err("install_disabled".into());
     }
     if installs {
         return Download::start(v, request_id, action).map(Some);
@@ -209,11 +213,22 @@ fn change(
     Ok(None)
 }
 
-fn response(id: &str, plugin: &str, action: &str, version: &str, result: Result<()>) -> Value {
+fn response(
+    id: &str,
+    plugin: &str,
+    action: &str,
+    version: &str,
+    result: InstallResult<()>,
+) -> Value {
     let mut msg = json!({"type":"plugin_managed","protocol_version":1,"request_id":id,
         "plugin":plugin,"version":version,"action":action,"ok":result.is_ok()});
-    if let Err(code) = result {
-        msg["code"] = json!(code);
+    if let Err(error) = result {
+        msg["code"] = json!(error.code());
+        if matches!(action, "install" | "update") {
+            if let Some(diagnostic) = error.diagnostic() {
+                msg["diagnostic"] = json!(diagnostic);
+            }
+        }
     }
     msg
 }

@@ -2,8 +2,8 @@
 //! plugin descriptor. Its fixed name and digest are also the durable record of
 //! store ownership. Never write or unlink the administrator's manual binary.
 use super::{
-    generic, plugin_dir, transfer_pinned, unlink_checked, Asset, GitHubRelease, Result, Temp, ARCH,
-    DENIED, FAILED, INVALID,
+    generic, plugin_dir, transfer_pinned, unlink_checked, Asset, GitHubRelease, InstallError,
+    Result, Temp, ARCH, DENIED, FAILED, INVALID,
 };
 use crate::plugins::ssh_summary;
 use serde_json::Value;
@@ -43,11 +43,15 @@ fn stage(mut temp: Temp) -> Result<Temp> {
             bytes,
             digest,
             File::open("/payload").map_err(|_| FAILED)?,
-        )?;
+        )
+        .map_err(InstallError::code)?;
         return Ok(temp);
     }
-    let mut response = RELEASE.fetch(Asset::SshCollector, 40)?;
-    transfer_pinned(&mut temp, bytes, digest, response.body_mut().as_reader())?;
+    let mut response = RELEASE
+        .fetch(Asset::SshCollector, 40)
+        .map_err(InstallError::code)?;
+    transfer_pinned(&mut temp, bytes, digest, response.body_mut().as_reader())
+        .map_err(InstallError::code)?;
     Ok(temp)
 }
 

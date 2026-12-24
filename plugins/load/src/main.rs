@@ -34,7 +34,20 @@ struct Row<'a> {
     rank: usize,
     pid: Option<u32>,
     name: Option<&'a str>,
+    #[serde(serialize_with = "serialize_measurement")]
     value: Option<f64>,
+}
+
+// Emit counters, interval and state codes as JSON integers. All measurements
+// are nonnegative and bounded by MAX_VALUE before serialization.
+fn serialize_measurement<S: serde::Serializer>(
+    v: &Option<f64>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    match v {
+        Some(x) if x.fract() == 0. => serializer.serialize_u64(*x as u64),
+        _ => v.serialize(serializer),
+    }
 }
 
 fn rounded(v: Option<f64>) -> Option<f64> {
@@ -43,14 +56,21 @@ fn rounded(v: Option<f64>) -> Option<f64> {
 }
 
 fn rows<'a>(stats: &Stats, procs: Option<&'a Ranks>) -> Vec<Row<'a>> {
-    let mut items = Vec::with_capacity(42);
-    let mut metric = |kind, value| {
+    let mut items = Vec::with_capacity(45);
+    let mut metric = |kind, value: Option<f64>| {
+        // One 512-byte sector in a two-second window is 0.000244 MiB/s.
+        // Rounding these readings to hundredths would incorrectly show zero.
+        let value = if matches!(kind, "read_mib_s" | "write_mib_s") {
+            value.map(|n| (n * 1_000_000.).round() / 1_000_000.)
+        } else {
+            rounded(value)
+        };
         items.push(Row {
             kind,
             rank: 0,
             pid: None,
             name: None,
-            value: rounded(value),
+            value,
         })
     };
     macro_rules! gauges {
@@ -80,6 +100,9 @@ fn rows<'a>(stats: &Stats, procs: Option<&'a Ranks>) -> Vec<Row<'a>> {
     );
     metric("visible", procs.map(|p| p.visible as f64));
     metric("truncated", procs.map(|p| u8::from(p.truncated) as f64));
+    metric("disk_sample_ms", Some(stats.disk_sample_ms as f64));
+    metric("disk_state", Some(stats.disk_state as u8 as f64));
+    metric("psi_state", Some(stats.psi_state as u8 as f64));
     if let Some(p) = procs {
         for (kind, list) in [("cpu_top", &p.cpu), ("rss_top", &p.memory)] {
             for entry in list {
@@ -207,10 +230,11 @@ mod tests {
             truncated: true,
         };
         let mut results = rows(&Stats::default(), Some(&ranks));
-        assert_eq!(results.len(), 42);
+        assert_eq!(results.len(), 45);
         for row in &mut results[..20] {
             row.value = Some(MAX_VALUE - 0.01);
         }
+        results[22].value = Some(4999.);
         let report = Report {
             schema_version: 1,
             plugin: ID,
@@ -229,11 +253,29 @@ mod tests {
     fn missing_metrics_stay_null() {
         let stats = Stats::default();
         let items = rows(&stats, None);
-        assert_eq!(items.len(), 22);
-        assert!(items
+        assert_eq!(items.len(), 25);
+        assert!(items[..22]
             .iter()
             .all(|r| r.value.is_none() && r.name.is_none() && r.pid.is_none() && r.rank == 0));
         assert_eq!(rounded(Some(0.0)), Some(0.0));
         assert!(rounded(Some(f64::NAN)).is_none());
+    }
+
+    #[test]
+    fn a_single_sector_is_not_an_idle_disk() {
+        let stats = Stats {
+            read_mib_s: Some(1. / 4096.),
+            write_mib_s: Some(0.),
+            disk_sample_ms: 2000,
+            disk_state: resources::DiskState::Ready,
+            psi_state: resources::PsiState::Missing,
+            ..Stats::default()
+        };
+        let items = serde_json::to_value(rows(&stats, None)).unwrap();
+        assert_eq!(items[11]["value"], 0.000244);
+        assert_eq!(items[12]["value"], 0);
+        assert_eq!(items[22]["value"], 2000);
+        assert_eq!(items[23]["value"], 0);
+        assert_eq!(items[24]["value"], 1);
     }
 }

@@ -21,7 +21,12 @@ function testStorage() {
     if (/^\s*SELECT/.test(query)) return { toArray: () => stmt.all(...args) };
     return { rowsWritten: stmt.run(...args).changes };
   }};
-  const boot = () => new Hub({ storage: { sql }, getWebSockets: () => [] }, { SESSION_SECRET: randomUUID() });
+  const storage = { sql, transactionSync(fn) {
+    db.exec("BEGIN");
+    try { const result = fn(); db.exec("COMMIT"); return result; }
+    catch (e) { db.exec("ROLLBACK"); throw e; }
+  }};
+  const boot = () => new Hub({ storage, getWebSockets: () => [] }, { SESSION_SECRET: randomUUID() });
   const start = Date.now();
   let elapsed = 0;
   const clock = mock.method(Date, "now", () => start + elapsed);
@@ -34,18 +39,18 @@ function testStorage() {
     const offline = db.prepare("INSERT INTO metrics (server_id, ts) VALUES ('offline', ?)");
     offline.run(expired);
     offline.run(start);
-    const count = id => db.prepare("SELECT COUNT(*) AS n FROM metrics WHERE server_id=?").get(id).n;
+    const points = () => hub.metrics.history(hub.serverRow("live"), 24, Date.now()).points;
     for (elapsed = 0; elapsed < 30_000; elapsed += 2000) {
       if (elapsed === 12_000) hub = boot();
       hub.onAgentMetrics("live", { ts: start + elapsed * 1000 });
       assert.equal(hub.listServers()[0].last_seen, start + elapsed);
     }
     assert.equal(updates, 1);
-    assert.equal(count("live"), 1);
-    assert.equal(count("offline"), 1);
+    assert.deepEqual(points().map(p => p.ts), [start]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM metrics WHERE server_id='offline'").get().n, 1);
     assert.equal(hub.serverRow("live").last_seen, start);
     hub.onAgentMetrics("live", { ts: 1 });
-    assert.equal(count("live"), 2);
+    assert.deepEqual(points().map(p => p.ts), [start, start + 30_000]);
     assert.equal(hub.serverRow("live").last_seen, start + 30_000);
     assert.equal(purges, 1);
     elapsed = 32_000;
@@ -55,7 +60,10 @@ function testStorage() {
     assert.equal(hub.serverRow("live").last_seen, start + elapsed);
     assert.equal(updates, 3);
     elapsed = 3_600_000;
-    boot().onAgentMetrics("live", {});
+    hub = boot();
+    assert.equal(hub.listServers()[0].latest.ts, start + 30_000);
+    hub.onAgentMetrics("live", {});
+    assert.deepEqual(points().map(p => p.ts), [start, start + 30_000, start + elapsed]);
     assert.equal(purges, 2);
     console.log("ok - migration, last_seen, 30s sampling and hourly retention across cold starts");
   } finally {

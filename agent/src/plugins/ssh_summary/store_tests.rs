@@ -27,9 +27,12 @@ fn store_cannot_choose_a_helper_or_bypass_opt_in() {
                 ("url", json!("https://example.invalid")),
                 ("sha256", json!("0".repeat(64))),
                 ("plugin", json!("nodepulse-other")),
-                ("version", json!("0.2.1")),
+                ("version", json!("0.2.2")),
                 ("descriptor_sha256", json!("0".repeat(64))),
-                ("descriptor_sha256", json!(RELEASES[1 - index].2)),
+                (
+                    "descriptor_sha256",
+                    json!(RELEASES[(index + 1) % RELEASES.len()].2),
+                ),
             ] {
                 let mut changed = msg.clone();
                 changed[key] = value;

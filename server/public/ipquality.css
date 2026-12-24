@@ -1,0 +1,60 @@
+/* One matrix for the runner and public snapshots. Each address family has
+   its own evidence, so the columns stay aligned even on narrow screens. */
+.iq-report {
+  --iq-sub:var(--sub,var(--text));
+  --iq-muted:var(--dim,var(--muted));
+  --iq-light:var(--light,var(--soft));
+  --iq-key:var(--link,var(--key));
+  container:ipquality / inline-size;
+  color:var(--iq-sub);font-size:13px;line-height:1.6;overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+#report .block .iq-report {margin:0 28px 24px}
+#pr-output .iq-report {margin-top:18px}
+.iq-family+.iq-family {border-top:1px solid var(--line);padding-top:18px;margin-top:18px}
+.iq-heading,.iq-off {display:flex;gap:6px 10px;flex-wrap:wrap;align-items:center}
+.iq-family strong {font-size:15px;font-weight:650;color:var(--ink)}
+.iq-heading bdi {font-size:14px;font-weight:500;color:var(--ink)}
+.iq-heading [data-pill] {margin-left:auto}
+.iq-origin {display:flex;align-items:baseline;gap:8px;margin-top:5px}
+.iq-origin>span {flex:none;color:var(--iq-muted);font-size:12px}
+.iq-origin bdi {min-width:0}
+.iq-report [data-pill] {display:inline-block;padding:2px 9px;border-radius:6px;font-size:12px;font-weight:550;line-height:1.6}
+.iq-off,.iq-note,.iq-fault,.iq-private,.iq-unknown {color:var(--iq-muted)}
+.iq-off strong {color:inherit;font-size:13px}
+.iq-grid {border:1px solid var(--line);border-radius:10px;overflow:hidden;margin-top:12px}
+.iq-grid [role=row] {display:grid;grid-template-columns:minmax(0,.82fr) repeat(4,minmax(0,1fr));align-items:center;text-align:center}
+.iq-grid [role=row]+[role=row] {border-top:1px solid var(--line)}
+.iq-grid [role=row]:first-child {background:var(--iq-light);color:var(--ink);font-weight:600}
+.iq-grid [role=row]>div {padding:10px 3px}
+.iq-grid [role=row]>div:first-child {padding-left:14px;text-align:left;color:var(--iq-sub);font-weight:500}
+.iq-score {color:var(--ink);font-size:15px;font-weight:600}
+.iq-high {color:var(--pill-danger-fg)}
+.iq-watch {color:var(--pill-warning-fg)}
+.iq-report details {font-size:13px}
+.iq-report summary {display:flex;align-items:center;gap:9px;color:var(--iq-key);min-height:40px;font-weight:550;width:fit-content}
+.iq-report summary::after {content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-1px) rotate(45deg)}
+.iq-report details[open] summary::after {transform:translateY(2px) rotate(225deg)}
+.iq-report dl,.iq-report dd {margin:0}
+.iq-report dl {display:grid;gap:9px;background:var(--iq-light);padding:13px 15px;border-radius:9px}
+.iq-report dl>div {display:grid;grid-template-columns:minmax(90px,24%) minmax(0,1fr);gap:10px}
+.iq-report dt {font-weight:550;color:var(--ink)}
+.iq-fault {margin-top:9px;font-size:12px}
+.iq-note {margin-top:14px;font-size:12px;line-height:1.7}
+@media(max-width:600px){
+  #report .block .iq-report {margin:0 16px 16px}
+}
+@container ipquality (max-width:410px) {
+  .iq-origin {font-size:12px}
+  .iq-grid [role=row] {grid-template-columns:minmax(0,.91fr) repeat(4,minmax(0,1fr));font-size:12px}
+  .iq-grid [role=row]>div {padding:9px 1px}
+  .iq-grid [role=row]>div:first-child {padding-left:7px}
+  .iq-report [data-pill] {padding:2px 5px}
+  .iq-score,.iq-heading bdi {font-size:13px}
+  .iq-report dl>div {grid-template-columns:minmax(0,1fr);gap:2px}
+}
+@container ipquality (max-width:314px) {
+  .iq-grid [role=row] {grid-template-columns:45px repeat(4,minmax(0,1fr))}
+  .iq-grid [role=row]>div:first-child {padding-left:4px}
+  .iq-report [data-pill] {padding:2px 3px}
+}

@@ -39,6 +39,7 @@ npm run deploy
 ## 仪表盘
 
 - 运行 `npm run preview:atlas` 打开本地演示，包含 16 台模拟服务器、10 个地区和示例广告。数据仅用于预览。使用 `npm run dev` 才会连接本地 Hub。
+- 演示启动后可直接体验[验机清单](http://127.0.0.1:17858/?demo=inspection)和[告警交接](http://127.0.0.1:17858/?demo=handoff)。两条演示链接仅对本地模拟面板有效。`npm run test:dashboard` 会在安装 Chrome 和 `playwright-core` 后测试仪表盘和两种摘要。
 - 在线服务器的平均 CPU、平均内存和上下行速率由实时快照计算。已登录接口 `GET /api/overview` 将现有 24 小时样本按分钟汇总，Hub 最多缓存 5 分钟。流量按每条速率样本覆盖 30 秒估算，缺失时段不补算，不能作为运营商账单。图表可切换 1、6 或 24 小时。
 - 地球使用 Agent 连接的出口网络位置，将 [Cloudflare 位置字段](https://developers.cloudflare.com/workers/runtime-apis/request/) 中的经纬度取到小数点后一位。仅有国家或地区时使用该地区的代表点，未知位置可从位置列表查看。旧节点下次重连时更新位置。地图数据随面板加载，无需向第三方地图服务发送 IP。
 - 地球约 90 秒自转一圈。悬停、拖动时暂停，可手动暂停、复位或放大。系统开启减少动态效果时默认静止。点击标记可查看同一位置的服务器、打开详情或筛选列表。
@@ -133,7 +134,7 @@ npx wrangler secret put SESSION_SECRET    # 会话签名密钥，建议 32+ 位�
 npm run deploy                            # wrangler deploy
 ```
 
-`wrangler.toml` 已含：Worker 入口、静态资源（`public/`，`run_worker_first`）、
+`wrangler.toml` 已含：Worker 入口、静态资源（`public/`，仅 API、WebSocket、分享页和旧版下载优先进入 Worker）、
 Durable Object binding 与 `new_sqlite_classes` migration。部署后把域名绑到
 Worker（或用 `*.workers.dev`），Agent 的 `--server` 地址即该域名。
 
@@ -159,6 +160,6 @@ Worker（或用 `*.workers.dev`），Agent 的 `--server` 地址即该域名。
   细节见仓库根 README。
 - **存储** DO SQLite 保存节点、指标、终端会话、告警、插件与鉴权记录。
   每次上报都实时广播并在内存更新最近接收时间。按服务端接收时间，每台每 30 秒最多写入一条历史并同步 `last_seen`，断线时补写最近接收时间。休眠后 `snapshot` 用 SQLite 最近一条兜底。
-  历史保留 7 天。Hub 在写入历史时每小时最多清理一次过期记录，通过 `(server_id, ts)` 索引覆盖在线和离线节点。
+  历史保留 7 天。当前样本与最后在线时间一同落盘，每 10 分钟按组归档，旧数据无需回填。每小时最多清理一次过期记录，包括离线节点的最后一组。[免费版用量与升级说明](../docs/cloudflare-usage.md#免费版用量回放)
 - **鉴权** 使用口令或绑定的 Telegram 登录，HttpOnly 会话 Cookie 有效期为 7 天，退出后立即失效。终端还需要单独授权，见[设置及验证流程](../docs/telegram-auth.md)。Agent 使用 Bearer token 和 `X-Server-Id`。
 - **在线判定**：有 Agent WS 连接即在线，断开即推送 offline。

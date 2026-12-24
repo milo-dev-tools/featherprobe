@@ -38,13 +38,12 @@ import { ReportShares } from "./report-shares.js";
 import { strictTokens, sshSummary, benchmark } from "./plugin-contract.js";
 import { PanelProject } from "./project.js";
 import { ProjectCatalog } from "./project-catalog.js";
+import { MetricHistory } from "./metric-history.js";
 import { CloudflareUsage } from "./usage.js";
 import { Audit, edgeAuditSource } from "./audit.js";
 import { AuditArchive } from "./archive.js";
 import { Auth, json, randomToken, safeEqual, sha256Hex } from "./auth.js";
 
-const METRICS_STORE_INTERVAL_MS = 30_000; // downsample: at most 1 row / 30s / server
-const METRICS_RETENTION_MS = 7 * 24 * 3600 * 1000;
 const DEFAULT_REPORT_SECONDS = 5;
 const MAX_TERM_PER_SERVER = 4;
 const MAX_TERM_TOTAL = 16;
@@ -235,7 +234,6 @@ export class Hub {
         new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
     } catch { /* older local runtime without auto-response: handler replies */ }
     this.latest = new Map();
-    this.lastStoredAt = new Map();
     this.termTouchedAt = new Map(); // session_id -> last SQLite last_active write (throttle)
     this.sql.exec(`
       CREATE TABLE IF NOT EXISTS servers (
@@ -301,6 +299,7 @@ export class Hub {
     catch { /* column already exists */ }
     try { this.sql.exec("ALTER TABLE metrics ADD COLUMN latency_ms REAL"); }
     catch { /* column already exists */ }
+    this.metrics = new MetricHistory(this);
     try { this.sql.exec("ALTER TABLE term_sessions ADD COLUMN audit_ref TEXT"); }
     catch (e) { if (!/duplicate column name/i.test(e.message)) throw e; }
     for (const r of this.sql.exec("SELECT session_id FROM term_sessions WHERE audit_ref IS NULL").toArray()) {
@@ -329,8 +328,10 @@ export class Hub {
   }
 
   broadcastToBrowsers(obj, excludeWs = null) {
+    const browsers = this.ctx.getWebSockets("browser");
+    if (!browsers.length) return;
     const text = JSON.stringify(obj);
-    for (const ws of this.ctx.getWebSockets("browser")) {
+    for (const ws of browsers) {
       if (ws === excludeWs) continue;
       if (!(ws.deserializeAttachment()?.expires > Date.now())) {
         try { ws.close(4001, "session expired"); } catch { /* already closed */ }
@@ -344,16 +345,6 @@ export class Hub {
 
   serverRow(id) {
     return this.sql.exec("SELECT * FROM servers WHERE id = ?", id).toArray()[0] || null;
-  }
-
-  latestMetrics(serverId) {
-    const mem = this.latest.get(serverId);
-    if (mem) return mem.data;
-    const row = this.sql.exec(
-      "SELECT ts, cpu_pct, mem_used, mem_total, disk_used, disk_total, net_rx_bps, net_tx_bps, load1, latency_ms " +
-      "FROM metrics WHERE server_id = ? ORDER BY ts DESC LIMIT 1", serverId,
-    ).toArray()[0];
-    return row || null;
   }
 
   publicServer(row, onlineAgents, seconds = this.reportingSeconds()) {
@@ -378,7 +369,7 @@ export class Hub {
       plugins_pending: onlineAgents.has(row.id) && !onlineAgents.get(row.id).capabilities,
       hello,
       net,
-      latest: this.latestMetrics(row.id),
+      latest: this.latest.get(row.id)?.data ?? this.metrics.latest(row),
     };
   }
 
@@ -511,6 +502,7 @@ export class Hub {
     this.sql.exec(
       "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       key, JSON.stringify(value));
+    if (key === "alerts") this.alertSettings = null;
   }
   reportingSeconds() {
     return this.getSetting("reporting", null)?.seconds ?? null;
@@ -641,6 +633,7 @@ export class Hub {
     return event;
   }
   pruneAlertEvents() {
+    this.activeMetricServers = null;
     this.sql.exec(
       "DELETE FROM alert_events WHERE id NOT IN " +
       "(SELECT id FROM alert_events ORDER BY started_at DESC, id DESC LIMIT 200)");
@@ -707,6 +700,7 @@ export class Hub {
       "UPDATE alert_events SET status = 'recovered', recovered_at = ?, duration_ms = ?, " +
       "value = ?, last_seen_at = ? WHERE id = ?",
       now, duration, fields.value ?? existing.value, now, existing.id);
+    this.activeMetricServers = null;
     const recovered = this.sql.exec(
       "SELECT * FROM alert_events WHERE id = ?", existing.id).toArray()[0];
     this.broadcastAlertEvent(recovered);
@@ -730,7 +724,7 @@ export class Hub {
       tg_enabled: false, tg_bot_token: "", tg_chat_id: "",
       webhook_enabled: false, webhook_url: "",
       threshold: 85, cooldown_min: 30,
-      ...this.getSetting("alerts", {}),
+      ...(this.alertSettings ??= this.getSetting("alerts", {})),
     };
   }
   publicAlertConfig() {
@@ -870,14 +864,23 @@ export class Hub {
   }
   checkMetricAlerts(serverId, data) {
     const c = this.alertConfig();
-    const row = this.serverRow(serverId);
-    if (!row) return;
     const pctOf = (u, t) => (t > 0 ? (u / t) * 100 : 0);
     const checks = [
       ["cpu", "CPU", data.cpu_pct],
       ["memory", "内存", pctOf(data.mem_used, data.mem_total)],
       ["disk", "磁盘", pctOf(data.disk_used, data.disk_total)],
     ];
+    // Only threshold crossings and nodes with open incidents need SQLite.
+    // The Hub is the only writer. Insert/prune, recovery and deletion all
+    // invalidate the set. A cold Hub rebuilds it before checking recovery.
+    if (checks.every(([, , value]) => value <= c.threshold)) {
+      this.activeMetricServers ??= new Set(this.sql.exec(
+        "SELECT server_id FROM alert_events WHERE status = 'active' AND type IN ('cpu','memory','disk')"
+      ).toArray().map(r => r.server_id));
+      if (!this.activeMetricServers.has(serverId)) return;
+    }
+    const row = this.serverRow(serverId);
+    if (!row) return;
     for (const [type, label, value] of checks) {
       const rounded = Math.round(value * 10) / 10;
       if (value > c.threshold) {
@@ -1098,8 +1101,8 @@ export class Hub {
     this.forceCloseTerminals(id, "server_deleted",ctx);
     const agent = this.agentSocket(id);
     if (agent) { try { agent.close(4001, "server deleted"); } catch { /* ignore */ } }
-    this.sql.exec("DELETE FROM metrics WHERE server_id = ?", id);
-    this.overviewCache = null;
+    this.metrics.remove(id);
+    this.activeMetricServers = null;
     this.sql.exec("DELETE FROM alert_state WHERE server_id = ?", id);
     this.sql.exec(
       "UPDATE alert_events SET status = 'recovered', recovered_at = ?, " +
@@ -1111,46 +1114,20 @@ export class Hub {
     this.sql.exec("DELETE FROM servers WHERE id = ?", id);
     this.audit.record(ctx,"operation","server.delete","success",{ server_id:id,server_name:row.name });
     this.latest.delete(id);
-    this.lastStoredAt.delete(id);
     this.broadcastToBrowsers({ type: "server_deleted", server_id: id });
     this.broadcastToBrowsers({ type: "server_offline", server_id: id });
     return json({ ok: true });
   }
 
-  // One bounded history request for the whole dashboard. Each 30s sample
-  // represents one interval only, never interpolate across an offline gap.
   overviewHistory() {
-    const now = Date.now();
-    if (!this.overviewCache || now - this.overviewCache.now >= 300000) {
-      const points = this.sql.exec(`
-        SELECT minute * 60000 AS ts, COUNT(*) AS reporting,
-          ROUND(AVG(cpu),1) AS cpu, ROUND(AVG(mem),1) AS mem,
-          ROUND(SUM(rx)) AS rx, ROUND(SUM(tx)) AS tx, ROUND(SUM(volume)) AS bytes
-        FROM (
-          SELECT CAST(ts / 60000 AS INTEGER) AS minute, server_id,
-            AVG(cpu_pct) AS cpu, AVG(mem_used*100.0/NULLIF(mem_total,0)) AS mem,
-            AVG(MAX(0,net_rx_bps)) AS rx, AVG(MAX(0,net_tx_bps)) AS tx,
-            SUM(MAX(0,net_rx_bps)+MAX(0,net_tx_bps)) * ? AS volume
-          FROM metrics
-          WHERE server_id IN (SELECT id FROM servers) AND ts >= ? AND ts <= ?
-          GROUP BY server_id, minute
-        ) GROUP BY minute ORDER BY minute LIMIT 1441`,
-        METRICS_STORE_INTERVAL_MS / 1000, now - 86400000, now).toArray();
-      this.overviewCache = {now, points};
-    }
-    return json(this.overviewCache);
+    return json(this.metrics.overview(Date.now()));
   }
 
   handleHistory(id, url) {
-    if (!this.serverRow(id)) return json({ error: "server not found" }, 404);
+    const row = this.serverRow(id);
+    if (!row) return json({ error: "server not found" }, 404);
     const hours = Math.min(168, Math.max(1, num(url.searchParams.get("hours"), 24)));
-    const since = Date.now() - hours * 3600 * 1000;
-    const points = this.sql.exec(
-      "SELECT ts, cpu_pct, mem_used, mem_total, disk_used, disk_total, net_rx_bps, net_tx_bps, load1, latency_ms " +
-      "FROM metrics WHERE server_id = ? AND ts >= ? ORDER BY ts ASC LIMIT 10000",
-      id, since,
-    ).toArray();
-    return json({ server_id: id, hours, points });
+    return json(this.metrics.history(row, hours, Date.now()));
   }
 
   // -- Agent WebSocket ---------------------------------------------------------
@@ -1713,38 +1690,8 @@ export class Hub {
     this.broadcastToBrowsers({ type: "metrics", server_id: serverId, data });
     this.checkMetricAlerts(serverId, data);
 
-    // Throttle by receipt time. A skewed Agent clock must not bypass the
-    // write budget or prevent a later sample from being saved.
-    let lastStored = this.lastStoredAt.get(serverId);
-    if (lastStored === undefined) {
-      // After hibernation the in-memory map is empty; recover from SQLite.
-      const row = this.sql.exec(
-        "SELECT MAX(ts) AS max_ts FROM metrics WHERE server_id = ? AND ts <= ?", serverId, receivedAt,
-      ).toArray()[0];
-      lastStored = row?.max_ts ?? 0;
-      this.lastStoredAt.set(serverId, lastStored);
-    }
-    if (receivedAt - lastStored >= METRICS_STORE_INTERVAL_MS || lastStored === 0) {
-      this.sql.exec("UPDATE servers SET last_seen = ? WHERE id = ?", receivedAt, serverId);
-      this.sql.exec(
-        "INSERT INTO metrics (server_id, ts, cpu_pct, mem_used, mem_total, disk_used, disk_total, net_rx_bps, net_tx_bps, load1, latency_ms) " +
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        serverId, receivedAt, data.cpu_pct, data.mem_used, data.mem_total,
-        data.disk_used, data.disk_total, data.net_rx_bps, data.net_tx_bps, data.load1,
-        data.latency_ms,
-      );
-      if (this.overviewCache && !this.overviewCache.points.length) this.overviewCache = null;
-      this.lastStoredAt.set(serverId, receivedAt);
-      // Once per Hub per hour, including after hibernation. Constrain the
-      // leading column of idx_metrics_server_ts for offline servers too.
-      this.nextMetricsPurge ??= this.getSetting("next_metrics_purge", 0);
-      if (receivedAt >= this.nextMetricsPurge) {
-        this.sql.exec("DELETE FROM metrics WHERE server_id IN (SELECT id FROM servers) AND ts < ?",
-          receivedAt - METRICS_RETENTION_MS);
-        this.nextMetricsPurge = receivedAt + 3_600_000;
-        this.setSetting("next_metrics_purge", this.nextMetricsPurge);
-      }
-    }
+    // Only receipt time participates in storage throttling. Never trust Agent clocks.
+    this.metrics.store(serverId, receivedAt, data);
   }
 
   agentOffline(serverId) {

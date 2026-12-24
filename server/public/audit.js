@@ -27,7 +27,7 @@ window.auditUI = (() => {
     "plugin.disable":"停用插件", "plugin.uninstall":"卸载插件", "plugin.run":"运行插件",
     "plugin.authorize":"高级插件授权", "plugin.ssh_summary":"SSH 登录失败统计",
     "plugin.ssh_summary_install":"安装 SSH 采集器", "plugin.ssh_summary_remove":"卸载 SSH 采集器",
-    "plugin.benchmark_confirm":"确认硬件测评",
+    "plugin.benchmark_confirm":"确认硬件测评", "plugin.regionspeed_confirm":"确认分地区测速",
     "plugin.automation":"设置插件通知与定时", "plugin.scheduled":"定时运行插件",
     "plugin.cancel":"取消插件任务", "audit.reveal":"查看完整来源 IP",
     "plugin.share":"分享插件报告", "plugin.unshare":"撤销报告分享",
@@ -74,7 +74,9 @@ window.auditUI = (() => {
     from:"变更前", to:"变更后", seconds:"上报间隔", source:"配置来源",
     notifications:"消息通知", schedule:"定时运行", interval_min:"间隔（分钟）",
     plugin:"插件", version:"版本", from_version:"原版本", duration_ms:"持续时间",
-    items:"测评项目", disk_mib:"临时文件大小", network_mib:"上下行总上限", ip:"测速协议",
+    targets:"测速地点", direction:"测速方向",
+    items:"测评项目", cpu_threads:"CPU 线程上限", memory_mode:"内存模式",
+    disk_mib:"临时文件大小", disk_mode:"磁盘模式", disk_write_mib:"累计写入上限", network_mib:"上下行总上限", ip:"测速协议",
     share_hours:"分享有效期", include_text:"公开额外文本", reviewed:"字段审核",
     group:"服务器分组", threshold:"告警阈值", cooldown_min:"通知冷却",
     tg_enabled:"Telegram 通知", webhook_enabled:"Webhook 通知",
@@ -117,10 +119,16 @@ window.auditUI = (() => {
     if (key === "grant_hours" || key === "share_hours") return value + " 小时";
     if (key === "grant_expires_at") return time(value,true);
     if (key === "duration_ms") return duration(value);
+    if (key === "targets") return String(value).split(",").map(k=>label({
+      cloudflare:"Cloudflare 自动就近",tokyo:"东京",frankfurt:"法兰克福",los_angeles:"洛杉矶",
+      cn_north:"华北",cn_east:"华东",cn_south:"华南"},k)).join("、");
+    if (key === "direction") return label({both:"双向",download:"下载",upload:"上传"},value);
     if (key === "items") return String(value).split(",").map(k => label({cpu:"CPU",memory:"内存",disk:"磁盘",network:"网络测速"},k)).join("、");
     if (key === "network_mib") return value ? value + " MiB" : "不测速";
     if (key === "ip") return label({auto:"自动",4:"IPv4",6:"IPv6"},value);
-    if (key === "disk_mib") return value ? value + " MiB" : "不写盘";
+    if (key === "memory_mode") return label({copy:"拷贝",deep:"拷贝、读写和延迟"},value);
+    if (key === "disk_mode") return label({sequential:"顺序读写",random4k:"4K 随机",both:"顺序与 4K 随机"},value);
+    if (key === "disk_mib" || key === "disk_write_mib") return value ? value + " MiB" : "不写盘";
     if (key === "source") return label({local:"本机",node:"单台设置",global:"全局设置",default:"全局设置",manual:"手动",automatic:"自动"},value);
     if (key === "channel") return label({telegram:"Telegram",webhook:"Webhook"},value);
     if (key === "seconds" || (["from","to"].includes(key) && record.action.startsWith("reporting."))) {

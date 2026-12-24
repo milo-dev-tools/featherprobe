@@ -3,11 +3,12 @@ main = "src/index.js"
 compatibility_date = "2025-04-01"
 
 # Static panel (public/) served same-origin by the Worker via the ASSETS binding.
-# run_worker_first makes /api/* and /ws/* hit the Worker before asset lookup.
+# Serve public UI files directly. Keep API/WS, protected share-page headers
+# and the pinned legacy download bridge under Worker control.
 [assets]
 directory = "./public"
 binding = "ASSETS"
-run_worker_first = true
+run_worker_first = ["/api/*", "/ws/*", "/share", "/share/", "/share.html", "/agent/*", "/plugins/*"]
 
 # Single Hub Durable Object instance (idFromName("hub")) — single-user MVP.
 [[durable_objects.bindings]]

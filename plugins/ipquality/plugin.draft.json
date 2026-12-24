@@ -17,25 +17,42 @@
       "network.https"
     ],
     "schema_version": 1,
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "metadata": {
     "author": "FeatherProbe",
-    "description": "探测本机 IPv4/IPv6 出口 IP 质量，多源对照：ScoreIP（www.scoreip.net）第一，其后 ip99.com、api.ffraud.com、ipto.to，ScoreIP 失败时用 ipify.org 取本机 IP。本机公网 IP 会发送给上述服务查询分数与 ASN 分类，不发送其他数据。分享报告会暴露本机 IP。",
+    "description": "按 IPv4 和 IPv6 查询本机出口。通过 IPinfo.io 免费接口获取国家、ASN 和运营商，通过 ScoreIP、IP99、FFraud、ipto 对照风险分和信号，必要时用 ipify 取得地址。查询会向相应服务提供本机公网 IP。默认分享隐藏地址及归属文本。",
     "icon": "globe",
     "min_agent_version": "0.5.0"
   },
   "report": {
     "fields": {
+      "abuse": {
+        "choices": [
+          "hit",
+          "clear",
+          "unknown"
+        ],
+        "label": "滥用",
+        "type": "enum"
+      },
+      "blocklist": {
+        "choices": [
+          "hit",
+          "clear",
+          "unknown"
+        ],
+        "label": "黑名单",
+        "type": "enum"
+      },
       "detail": {
-        "label": "说明",
+        "label": "归属详情",
         "max_length": 128,
         "nullable": true,
         "type": "string"
       },
       "kind": {
         "choices": [
-          "summary",
           "ip_v4",
           "scoreip_v4",
           "ip99_v4",
@@ -45,31 +62,87 @@
           "scoreip_v6",
           "ip99_v6",
           "ffraud_v6",
-          "ipto_v6"
+          "ipto_v6",
+          "ipinfo_v4",
+          "ipinfo_v6"
         ],
         "label": "检测项",
         "type": "enum"
       },
       "label": {
-        "label": "标签",
-        "max_length": 64,
+        "label": "出口地址",
+        "max_length": 45,
         "nullable": true,
         "type": "string"
       },
+      "network_type": {
+        "choices": [
+          "residential",
+          "mobile",
+          "hosting",
+          "business",
+          "education",
+          "government",
+          "backbone",
+          "proxy",
+          "gateway",
+          "unknown"
+        ],
+        "label": "网络分类",
+        "type": "enum"
+      },
+      "proxy": {
+        "choices": [
+          "hit",
+          "clear",
+          "unknown"
+        ],
+        "label": "代理",
+        "type": "enum"
+      },
       "rank": {
-        "label": "排名",
+        "label": "序号",
         "maximum": 0,
         "minimum": 0,
         "type": "integer"
+      },
+      "reason": {
+        "choices": [
+          "none",
+          "no_egress",
+          "timeout",
+          "dns",
+          "tls",
+          "connect",
+          "http",
+          "rate_limited",
+          "invalid_response",
+          "address_mismatch",
+          "deadline",
+          "stale",
+          "no_evidence"
+        ],
+        "label": "原因",
+        "type": "enum"
       },
       "status": {
         "choices": [
           "ok",
           "notice",
           "risk",
+          "info",
           "unavailable"
         ],
         "label": "状态",
+        "type": "enum"
+      },
+      "tor": {
+        "choices": [
+          "hit",
+          "clear",
+          "unknown"
+        ],
+        "label": "Tor",
         "type": "enum"
       },
       "value": {
@@ -78,10 +151,19 @@
         "minimum": 0,
         "nullable": true,
         "type": "number"
+      },
+      "vpn": {
+        "choices": [
+          "hit",
+          "clear",
+          "unknown"
+        ],
+        "label": "VPN",
+        "type": "enum"
       }
     },
-    "max_rows": 11,
-    "min_rows": 11,
+    "max_rows": 12,
+    "min_rows": 12,
     "row_key": [
       "kind",
       "rank"
@@ -93,8 +175,15 @@
       "columns": [
         "kind",
         "label",
+        "network_type",
         "value",
         "status",
+        "proxy",
+        "vpn",
+        "tor",
+        "abuse",
+        "blocklist",
+        "reason",
         "detail"
       ],
       "type": "table"

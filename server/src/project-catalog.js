@@ -49,7 +49,8 @@ async function verifyEntry(entry) {
 }
 
 async function fetchCatalog(origin, previous) {
-  const headers = {accept:"application/json"};
+  // Opt in to reviewed releases with the new diagnostic capabilities.
+  const headers = {accept:"application/json","x-featherprobe-catalog":"2"};
   if (previous) headers["if-none-match"] = previous.etag;
   const res = await fetch(origin + "/api/plugins", {
     method:"GET",headers,redirect:"manual",signal:AbortSignal.timeout(4000),

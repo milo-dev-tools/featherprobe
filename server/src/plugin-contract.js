@@ -1,3 +1,8 @@
+import {mailcheckID,reviewedMailcheck} from "./mailcheck.js";
+import {netdiagID,reviewedNetdiag} from "./netdiag.js";
+import {regionSpeedID,regionAllocation,reviewedRegionSpeed} from "./regionspeed.js";
+import {ipMatrix,reviewedIPQuality} from "./ipquality-report.js";
+
 // Shared by bundled and individually signed v1.1 descriptors. Never derive
 // a descriptor, a view or an adapter from a browser or Agent.
 const only = (o, keys) => o && typeof o === "object" && !Array.isArray(o) &&
@@ -21,6 +26,8 @@ const summaryReleases = Object.freeze([
     descriptor_sha256:"2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa"}),
   Object.freeze({id:"nodepulse-security", version:"0.2.0",
     descriptor_sha256:"82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e"}),
+  Object.freeze({id:"nodepulse-load", version:"0.2.1",
+    descriptor_sha256:"9f3523fd6454d31c60b0661363865c0da7e9817ff6b3de4047133ed57a9307db"}),
 ]);
 export const sshSummary = Object.freeze({
   // Legacy clients omit the plugin id and can only target the diagnostic.
@@ -41,18 +48,19 @@ export function summaryActionFromBinding(binding) {
   } catch {}
   return null;
 }
-export function summaryRelease(id) {
-  return sshSummary.releases.find(r => r.id === id) ?? null;
+export function summaryRelease(id, version) {
+  return sshSummary.releases.find(r => r.id === id && (version === undefined || r.version === version)) ?? null;
 }
 // Recover the reviewed release from a Hub-generated binding string.
 export function bindingRelease(binding) {
   try {
     const parts = JSON.parse(binding);
-    return Array.isArray(parts) ? summaryRelease(parts[5]) : null;
+    const release = Array.isArray(parts) && parts.length === 8 && summaryRelease(parts[5],parts[6]);
+    return release && release.descriptor_sha256 === parts[7] ? release : null;
   } catch { return null; }
 }
 export function allowsSummary(item) {
-  const release = summaryRelease(item?.id);
+  const release = summaryRelease(item?.id,item?.version);
   return !!release && item.version === release.version &&
     item.descriptor_sha256 === release.descriptor_sha256;
 }
@@ -60,8 +68,14 @@ export function allowsSummary(item) {
 // A review covers exactly this execution profile. A signed community
 // descriptor, display override or new version cannot extend the budget.
 export const benchmark = Object.freeze({
-  id:"nodepulse-benchmark", version:"0.2.0", capability:"plugin_benchmark_v1",
+  id:"nodepulse-benchmark", version:"0.2.0", advancedVersion:"0.3.0", deepVersion:"0.4.0", capability:"plugin_benchmark_v1",
 });
+export function benchmarkHasNetwork(item) {
+  return item?.id === benchmark.id && (item.version === benchmark.version || benchmarkHasRandomIO(item));
+}
+export function benchmarkHasRandomIO(item) {
+  return item?.id === benchmark.id && [benchmark.advancedVersion,benchmark.deepVersion].includes(item.version);
+}
 export function sameStructure(a, b) {
   if (a === b) return true;
   return !!a && !!b && typeof a === "object" && typeof b === "object" &&
@@ -72,21 +86,53 @@ export function sameStructure(a, b) {
 const offlinePermissions = ["cpu.benchmark","disk.temporary","system.read"];
 const speedPermissions = [...offlinePermissions,"network.bulk"];
 
-// Only verified official descriptors can reach this transition. Existing
-// permission and limit checks stay in force for every other release.
-export function benchmarkNetworkUpgrade(from, to) {
-  return from.id === benchmark.id && to.id === benchmark.id &&
-    from.version === "0.1.0" && to.version === "0.2.0" &&
-    sameStructure(from.permissions,offlinePermissions) && sameStructure(to.permissions,speedPermissions);
+const deepPermissions = [...speedPermissions,"cpu.multithread"];
+
+// Only verified official descriptors can reach these transitions. Return the
+// exact additions, [] for a reviewed upgrade with no additions, null otherwise.
+export function benchmarkUpgradePermissions(from, to) {
+  if (from?.id !== benchmark.id || !benchmarkHasNetwork(to)) return null;
+  const offline = from.version === "0.1.0";
+  const deep = to.version === benchmark.deepVersion;
+  if (!offline && !(from.version === benchmark.version && benchmarkHasRandomIO(to)) &&
+      !(from.version === benchmark.advancedVersion && deep)) return null;
+  const old = offline ? offlinePermissions : speedPermissions;
+  const next = deep ? deepPermissions : speedPermissions;
+  return sameStructure(from.permissions,old) && sameStructure(to.permissions,next) ? next.slice(old.length) : null;
+}
+
+function reviewedAdvancedReport(report, deep) {
+  const fields = report?.fields;
+  const kinds = [
+    "cpu_score","cpu_ops","memory_mib_s","disk_write_mib_s","disk_read_mib_s","total_score","cores",
+    "mem_total_mib","disk_file_mib","download_mbps","upload_mbps","download_peak_mbps","upload_peak_mbps",
+    "latency_ms","jitter_ms","download_bytes","upload_bytes","ip_version",
+    "cpu_quota_pct","disk_fs","disk_io_mode","disk_written_bytes",
+    "random_read_ops","random_read_iops","random_read_p95_us","random_read_p99_us",
+    "random_write_ops","random_write_iops","random_write_p95_us","random_write_p99_us",
+    ...(deep ? ["cpu_threads","cpu_multi_ops","memory_read_mib_s","memory_write_mib_s","memory_latency_ns"] : []),
+    "download_sample","upload_sample",
+  ];
+  const fixed = deep ? 35 : 30;
+  return report?.min_rows === fixed && report.max_rows === fixed + 10 && sameStructure(report.row_key,["kind","rank"]) &&
+    fields && Object.keys(fields).length === 5 && fields.kind?.type === "enum" && !fields.kind.nullable &&
+    sameStructure(fields.kind.choices,kinds) && fields.status?.type === "enum" && !fields.status.nullable &&
+    sameStructure(fields.status.choices,["ok","unavailable","partial"]) &&
+    fields.rank?.type === "integer" && !fields.rank.nullable && fields.rank.minimum === 0 && fields.rank.maximum === 5 &&
+    fields.value?.type === "number" && fields.value.nullable && fields.value.minimum === 0 && fields.value.maximum === 1e12 &&
+    fields.note?.type === "string" && fields.note.nullable && fields.note.max_length === 128;
 }
 
 function reviewedBenchmark(item) {
   const all = ["cpu","memory","disk"];
-  const network = item.version === benchmark.version;
+  const network = benchmarkHasNetwork(item);
+  const advanced = benchmarkHasRandomIO(item);
+  const deep = item.version === benchmark.deepVersion;
   return (network || item.version === "0.1.0") && item.name === "硬件测评" && item.category === "benchmark" &&
-    item.metadata.author === "FeatherProbe" && item.metadata.min_agent_version === (network ? "0.12.0" : "0.10.0") &&
-    sameStructure(item.permissions,network ? speedPermissions : offlinePermissions) &&
-    sameStructure(item.cost,{cpu_threads:1, temporary_bytes:268435456, ...(network && {network_bytes:524288000})}) && item.cache_ttl_sec === 0 &&
+    item.metadata.author === "FeatherProbe" && item.metadata.min_agent_version === (advanced ? "0.13.0" : network ? "0.12.0" : "0.10.0") &&
+    (!advanced || reviewedAdvancedReport(item.report,deep)) &&
+    sameStructure(item.permissions,deep ? deepPermissions : network ? speedPermissions : offlinePermissions) &&
+    sameStructure(item.cost,{cpu_threads:deep ? 4 : 1, temporary_bytes:268435456, ...(network && {network_bytes:524288000})}) && item.cache_ttl_sec === 0 &&
     sameStructure(item.limits,{memory_mib:32, min_interval_sec:600, stderr_bytes:1024, stdout_bytes:8192, timeout_sec:60}) &&
     sameStructure(item.parameters,{
       items:{type:"enum_list", choices:network ? [...all,"network"] : all, default:all},
@@ -96,11 +142,80 @@ function reviewedBenchmark(item) {
       }),
       seconds:{type:"integer", minimum:1, maximum:5, default:2},
       disk_mib:{type:"integer", minimum:16, maximum:256, default:64},
+      ...(advanced && {disk_mode:{type:"enum",choices:["sequential","random4k","both"],default:"sequential"}}),
+      ...(deep && {
+        cpu_threads:{type:"integer",minimum:1,maximum:4,default:1},
+        memory_mode:{type:"enum",choices:["copy","deep"],default:"copy"},
+      }),
     });
 }
 
-const costly = new Set(["cpu.benchmark","network.bulk","disk.temporary"]);
-const normal = new Set(["system.read","network.https","network.icmp",...costly]);
+// This is a separate, opt-in local broker. An ICMP grant or a TCP
+// connectivity test must never qualify a plugin to request hop data.
+export const tcpRoute = Object.freeze({id:"nodepulse-tcproute",permission:"network.tcp_route"});
+function reviewedTcpRoute(m) {
+  const regions = ["bj","sh","gd","sc"], carriers = ["ct","cu","cm"], ip = ["4","6"];
+  const targets = regions.flatMap(r=>carriers.map(c=>r+"_"+c));
+  const statuses = ["hop","timeout","unknown","reached","refused","unreachable","dns_failed",
+    "no_public_address","unavailable","no_listener","deadline"];
+  const lines = ["ct163","cn2","cu4837","cu9929","cug","cmi","cmin2","cmnet","cernet","unknown"];
+  const fields = m.report?.fields;
+  const shape = fields && Object.fromEntries(Object.entries(fields).map(([k,{label,...f}])=>[k,f]));
+  return m.version === "0.1.0" && m.manifest_version === 1 && m.schema_version === 1 &&
+    m.category === "network" && m.name === "TCP 回程线路检测" && m.metadata.author === "FeatherProbe" &&
+    m.metadata.min_agent_version === "0.13.0" && sameStructure(m.permissions,[tcpRoute.permission]) &&
+    m.cache_ttl_sec === 300 && sameStructure(m.limits,{
+      timeout_sec:75,stdout_bytes:65536,stderr_bytes:1024,memory_mib:32,min_interval_sec:120,
+    }) && sameStructure(m.parameters,{
+      region:{type:"enum",choices:regions,default:"bj"},
+      carriers:{type:"enum_list",choices:carriers,default:carriers},
+      ip:{type:"enum",choices:ip,default:"4"},
+      rounds:{type:"integer",minimum:1,maximum:3,default:2},
+      max_hops:{type:"integer",minimum:1,maximum:25,default:24},
+      timeout_ms:{type:"integer",minimum:100,maximum:800,default:500},
+    }) && m.report?.min_rows === 1 && m.report.max_rows === 225 && !m.report.coverage &&
+    sameStructure(m.report.row_key,["target","round","hop"]) && sameStructure(shape,{
+      target:{type:"enum",choices:targets},ip:{type:"enum",choices:ip},
+      round:{type:"integer",minimum:1,maximum:3},hop:{type:"integer",minimum:1,maximum:25},
+      address:{type:"string",max_length:39,nullable:true},
+      rtt_ms:{type:"number",minimum:0,maximum:75000,unit:"ms",nullable:true},
+      asn:{type:"integer",minimum:1,maximum:4294967295,nullable:true},
+      country:{type:"string",max_length:2,nullable:true},
+      status:{type:"enum",choices:statuses},line:{type:"enum",choices:lines},
+    });
+}
+
+export const trinet = Object.freeze({id:"nodepulse-trinet", permission:"network.tcp_connect"});
+// A signed package cannot change the address families, test set, request
+// budget or shape of the matrix. Keep this review independent of the draft.
+function reviewedTrinet(item) {
+  const regions = "bj tj he sx nm ln jl hl sh js zj ah fj jx sd ha hb hn gd gx hi cq sc gz yn xz sn gs qh nx xj".split(" ");
+  const carriers = ["ct","cu","cm"];
+  const families = ["4","6"];
+  const status = ["ok","partial","timeout","refused","unreachable","dns_failed","no_public_address","deadline","unavailable"];
+  const f = item.report?.fields;
+  const count = ["attempts","successful","timeouts","refused","unreachable"];
+  const timing = ["median_ms","min_ms","max_ms","jitter_ms"];
+  const choices = (k,list) => f[k]?.type === "enum" && !f[k].nullable && sameStructure(f[k].choices,list);
+  return item.version === "0.1.0" && item.name === "全国三网质量" && item.category === "network" &&
+    item.metadata.author === "FeatherProbe" && item.metadata.min_agent_version === "0.13.0" &&
+    sameStructure(item.permissions,[trinet.permission]) && item.cache_ttl_sec === 120 &&
+    sameStructure(item.limits,{timeout_sec:120,memory_mib:32,stdout_bytes:32768,stderr_bytes:1024,min_interval_sec:300}) &&
+    sameStructure(item.parameters,{
+      regions:{type:"enum_list",choices:regions,default:["bj","sh","gd"]},
+      carriers:{type:"enum_list",choices:carriers,default:carriers},
+      ip:{type:"enum",choices:families,default:"4"},
+      samples:{type:"integer",minimum:3,maximum:5,default:3},
+    }) && item.report?.min_rows === 1 && item.report.max_rows === 93 &&
+    sameStructure(item.report.row_key,["region","carrier","ip"]) &&
+    f && Object.keys(f).length === 13 && choices("region",regions) && choices("carrier",carriers) &&
+    choices("ip",families) && choices("status",status) &&
+    count.every(k=>f[k]?.type === "integer" && !f[k].nullable && f[k].minimum === 0 && f[k].maximum === 5) &&
+    timing.every(k=>f[k]?.type === "number" && f[k].nullable && f[k].minimum === 0 && f[k].maximum === 120000 && f[k].unit === "ms");
+}
+
+const costly = new Set(["cpu.benchmark","cpu.multithread","network.bulk","disk.temporary"]);
+const normal = new Set(["system.read","network.https","network.icmp",trinet.permission,tcpRoute.permission,"network.stun","network.smtp",...costly]);
 export function permissionProfile(item) {
   const {version, permissions, descriptor_sha256 = null} = item;
   // A capability outside the ordinary sandbox must never be labelled
@@ -157,7 +272,7 @@ export async function readPluginBody(request, {automation=false}={}) {
   } catch { return null; }
 }
 
-export function normalizeParameters(params = {}, { parameters }) {
+export function normalizeParameters(params = {}, { parameters, id, version }) {
   if (!only(params, Object.keys(parameters))) return null;
   const result = {};
   for (const [key, spec] of Object.entries(parameters)) {
@@ -169,6 +284,10 @@ export function normalizeParameters(params = {}, { parameters }) {
       || new Set(v).size !== v.length || v.some(s => !spec.choices.includes(s)))) return null;
     result[key] = v;
   }
+  if (id === regionSpeedID && !regionAllocation(result)) return null;
+  if (id === benchmark.id && version === benchmark.deepVersion &&
+      ((result.cpu_threads > 1 && !result.items.includes("cpu")) ||
+       (result.memory_mode === "deep" && !result.items.includes("memory")))) return null;
   return new TextEncoder().encode(JSON.stringify(result)).length <= 4096 ? result : null;
 }
 
@@ -269,7 +388,7 @@ export function genericManifest(doc) {
   const item = { ...manifest, standard_version, descriptor_sha256, metadata, report, views };
   const { limits: l, parameters, permissions, artifacts } = item;
   const measured = item.id === benchmark.id;
-  if (measured) item.cost = doc.cost;
+  if (measured || item.id===regionSpeedID) item.cost = doc.cost;
   if (standard_version !== "1.1" || !isDigest(descriptor_sha256) ||
       Object.keys(doc).some(k => !["standard_version","manifest","descriptor_sha256","metadata","report","views","cost"].includes(k)) ||
       Object.keys(manifest).some(k => !["manifest_version","schema_version","id","name","version","category",
@@ -282,7 +401,13 @@ export function genericManifest(doc) {
       !printable(metadata.description, 240) || !metadata.description ||
       !["activity","network","globe","cpu","hard-drive","server","gauge","puzzle"].includes(metadata.icon) ||
       !Array.isArray(permissions) ||
+      (ipMatrix(item) && !reviewedIPQuality(item,sameStructure)) ||
       (measured ? !reviewedBenchmark(item) :
+        item.id === regionSpeedID ? !reviewedRegionSpeed(item,sameStructure) :
+        item.id === tcpRoute.id ? Object.hasOwn(doc,"cost") || !reviewedTcpRoute(item) :
+        item.id === mailcheckID ? Object.hasOwn(doc,"cost") || !reviewedMailcheck(item,sameStructure) :
+        item.id === netdiagID ? Object.hasOwn(doc,"cost") || !reviewedNetdiag(item,sameStructure) :
+        item.id === trinet.id ? Object.hasOwn(doc,"cost") || !reviewedTrinet(item) :
         Object.hasOwn(doc,"cost") || !["network","system"].includes(item.category) ||
         permissions.some(p => !["system.read","network.https","network.icmp"].includes(p))) ||
       (permissions.includes("network.icmp") && (permissions.length !== 1 || item.category !== "network" ||

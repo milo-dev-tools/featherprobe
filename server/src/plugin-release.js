@@ -1,6 +1,9 @@
+import {mailcheckID} from "./mailcheck.js";
+import {netdiagID} from "./netdiag.js";
+import {regionSpeedID} from "./regionspeed.js";
 // Public trust anchors and release verification shared by the panel and catalog consumers.
 import baseline from "./plugin-baseline.json" with {type:"json"};
-import {benchmark, genericManifest, isDigest, sameStructure, strictTokens} from "./plugin-contract.js";
+import {benchmark, trinet, tcpRoute, genericManifest, isDigest, sameStructure, strictTokens} from "./plugin-contract.js";
 import {version, compareVersions} from "./project-contract.js";
 
 export const REPO = "milo-dev-tools/featherprobe";
@@ -8,7 +11,7 @@ export const REPO = "milo-dev-tools/featherprobe";
 // and network requests go directly to the current repository.
 export const LEGACY_REPO = "milo-dev-tools/nodepulse";
 export const MEDIA = "nodepulse-media";
-const official = new Set([MEDIA,"nodepulse-load","nodepulse-trace","nodepulse-backtrace","nodepulse-docker","nodepulse-security","nodepulse-ipquality",benchmark.id]);
+const official = new Set([MEDIA,"nodepulse-load","nodepulse-trace","nodepulse-backtrace","nodepulse-docker","nodepulse-security","nodepulse-ipquality",benchmark.id,trinet.id,tcpRoute.id,mailcheckID,netdiagID,regionSpeedID]);
 export const officialPlugin = id => official.has(id);
 export const COMMUNITY = "milo-dev-tools/featherprobe-plugins";
 export const ICON_LIMIT = 16 * 1024;
@@ -112,7 +115,9 @@ export async function verifiedRelease(source, tag) {
   let manifest, meta, descriptor_json = null, descriptor_sha256 = null, descriptor_signature = null;
   if (media) {
     manifest = mediaManifest(source.manifest);
-    meta = {description:"检测流媒体与 AI 服务在当前网络的可用性，支持 IPv4 和 IPv6。",icon:"media",min_agent_version:"0.3.0"};
+    meta = {description:manifest.version === "0.2.0"
+      ? "按 IPv4 和 IPv6 检测公开页面、地区依据及访问范围。向 Google 公共 DNS 查询所选域名，不验证订阅、播放或对话权限。"
+      : "检测流媒体与 AI 服务在当前网络的可用性，支持 IPv4 和 IPv6。",icon:"media",min_agent_version:"0.3.0"};
   } else {
     descriptor_json = source.descriptor_json;
     descriptor_signature = source.descriptor_signature;

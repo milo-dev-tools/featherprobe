@@ -7,7 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import WebSocket from "ws";
 import { startLocalWorker } from "./auth-fixture.mjs";
 import media from "../../docs/plugin-v1/media.report.example.json" with { type:"json" };
-import load from "../../plugins/load/report.example.json" with { type:"json" };
+import load from "../../plugins/load/previous/report.example.json" with { type:"json" };
 import trace from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtrace from "../../plugins/backtrace/report.example.json" with { type:"json" };
 

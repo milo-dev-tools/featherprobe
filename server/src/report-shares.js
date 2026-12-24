@@ -1,7 +1,12 @@
+import {mailcheckID} from "./mailcheck.js";
+import {netdiagID} from "./netdiag.js";
+import {regionSpeedID} from "./regionspeed.js";
+import {mediaColumns,evidenceColumns,legacyReasons,mediaReasons} from "./media-report.js";
 // Snapshots are detached from the run cache. No Agent connection or panel
 // session is involved in resolving a link, even if a visitor has a cookie.
 import { json, randomToken, reportShareToken, safeEqual } from "./auth.js";
-import { diagnosticMetrics, normalize, readPluginBody, validReport } from "./plugins.js";
+import { trinet, tcpRoute } from "./plugin-contract.js";
+import { diagnosticKeys, normalize, readPluginBody, validReport } from "./plugins.js";
 import { descriptorProof } from "./project-catalog.js";
 
 const HOUR = 3_600_000;
@@ -9,14 +14,6 @@ const MAX_PER_PLUGIN = 10;
 const MAX_TOTAL = 200;
 const MEDIA = "nodepulse-media";
 const LOAD = "nodepulse-load";
-const mediaColumns = ["service","ip_version","status","reason","region_hint","region_source","http_status","elapsed_ms","truncated"];
-const reasonCodes = new Set([
-  "title_metadata","premium_page","login_page","public_page","no_address","timeout","tls_error",
-  "connection_failed","challenge","redirect","body_read_failed","region_redirect","rate_limited",
-  "server_error","http_451","region_error","disney_error_73","region_title","access_denied",
-  "authentication_required","http_error","empty_response","unrecognized_page","unknown_service",
-]);
-
 // A reviewed display schema is not by itself permission to publish it.
 // Keep the allowlist independent of views. A changed set of names or types
 // requires explicit approval for that snapshot, including a removed column.
@@ -37,7 +34,7 @@ export function sharePolicy(manifest) {
   if (!manifest || manifest.id === MEDIA) return { needs_review:false, text_fields:[] };
   const fields = manifest.report.fields;
   const columns = Object.keys(fields);
-  // Load 0.1.0 and diagnostics 0.2.0 use the same envelope version. Only
+  // Load 0.1.0 and diagnostics 0.2.x use the same envelope version. Only
   // the original release lacks private process rows.
   const systemOnly = manifest.id === LOAD && manifest.version !== "0.1.0";
   const key = manifest.id + "@" + manifest.schema_version + (systemOnly ? ":diagnostics" : "");
@@ -55,6 +52,7 @@ export function sharePolicy(manifest) {
 // Copy just approved columns. Even a raw download of the response is redacted.
 export function shareSnapshot(manifest, report, includeText, reviewedFields) {
   const { id, name, version } = manifest;
+  if (id === mailcheckID || id === netdiagID || id === regionSpeedID || id === trinet.id || id === tcpRoute.id) return null;
   const plugin = { id, name, version };
   const proof = descriptorProof(manifest);
   if (proof?.author_id) {
@@ -64,13 +62,16 @@ export function shareSnapshot(manifest, report, includeText, reviewedFields) {
   }
   const media = id === MEDIA;
   if (media && manifest.schema_version !== 1) return null;
-  const columns = media ? mediaColumns : Object.keys(manifest.report.fields);
+  const evidence = media && version === "0.2.0";
+  const reasonCodes = evidence ? mediaReasons : legacyReasons;
+  const columns = evidence ? evidenceColumns : media ? mediaColumns : Object.keys(manifest.report.fields);
   const { text_fields, needs_review, system_only } = sharePolicy(manifest);
   if ((needs_review || reviewedFields !== undefined) && !exactFields(reviewedFields,columns)) return null;
   // Discard the entire ranking, including its per-process numeric values,
   // before persistence. Neither a text opt-in nor field review can restore it.
   let rows = report.results;
   if (system_only) {
+    const diagnosticMetrics = diagnosticKeys(version);
     rows = rows.slice(0,diagnosticMetrics.length);
     if (needs_review || diagnosticMetrics.some((kind,i) => {
       const row = rows[i];
@@ -177,6 +178,7 @@ export class ReportShares {
       return json({ ok:true });
     }
     if (!manifest) return reject("plugin_not_found",404);
+    if (plugin === mailcheckID || plugin === netdiagID || plugin === regionSpeedID || plugin === trinet.id || plugin === tcpRoute.id) return reject("policy_denied",403);
     if (!body || ![1,24,168].includes(body.hours) || typeof body.include_text !== "boolean" ||
         typeof body.run_id !== "string" || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(body.run_id) ||
         Object.keys(body).some(k => !["run_id","hours","include_text","reviewed_fields"].includes(k)))

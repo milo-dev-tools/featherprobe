@@ -9,16 +9,25 @@ fn run(args: &[&str]) -> Output {
 
 #[test]
 fn metadata_and_validation() {
-    assert_eq!(run(&["--version"]).stdout, b"nodepulse-ipquality 0.1.0\n");
+    assert_eq!(run(&["--version"]).stdout, b"nodepulse-ipquality 0.2.0\n");
     let help = String::from_utf8(run(&["--help"]).stdout).unwrap();
-    assert!(help.contains("ScoreIP") && help.contains("不接受 IP 输入"));
+    assert!(help.contains("不接受 IP 输入"));
+    for service in ["ScoreIP", "IP99", "FFraud", "ipto", "IPinfo", "ipify"] {
+        assert!(help.contains(service));
+    }
+    assert!(help.contains("无需令牌"));
     // No IP input is accepted in any form.
     for args in [
         vec![],
         vec!["--json", "--ip", "203.0.113.7"],
         vec!["--json", "203.0.113.7"],
         vec!["--json", "--detail", "full"],
+        vec!["--json", "--host", "localhost"],
+        vec!["--json", "--port", "443"],
+        vec!["--json", "--source", "IP99"],
         vec!["--json", "--json"],
+        vec!["--json", "--token", "never-used"],
+        vec!["--json", "--url", "https://ipinfo.io/json"],
         vec!["--pretty"],
     ] {
         let out = run(&args);

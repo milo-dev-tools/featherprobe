@@ -38,15 +38,16 @@ function groups(rows,key) {
   return grouped;
 }
 
-function mediaView(rows) {
+function mediaView(results,version) {
+  const rows = results.map(r=>mediaLabels.interpret(r,version));
   const services = groups(rows,"service");
   const ips = [...new Set(rows.map(r=>r.ip_version))].sort();
   const colors = {reachable:"green",restricted:"gold",unknown:"slate",network_error:"red"};
-  const {names, statuses, reasons, sources} = mediaLabels;
+  const {names,statuses} = mediaLabels;
   const totals = Object.keys(statuses).map(key=>rows.filter(r=>r.status===key).length);
   const stats = stat("检测服务",services.size,"项","globe") +
-    stat("可达",totals[0],"/ "+rows.length,"circle-check","green") +
-    stat("受限",totals[1],"项","circle-minus","gold") +
+    stat(statuses.reachable[0],totals[0],"/ "+rows.length,"circle-check","green") +
+    stat(statuses.restricted[0],totals[1],"项","circle-minus","gold") +
     stat("无法确认或异常",totals[2]+totals[3],"项","circle-help","slate");
   const symbols = {netflix:"netflix",disneyplus:"disney",youtube_premium:"youtube",prime_video:"primevideo",
     hbo_max:"hbo",spotify:"spotify",tiktok:"tiktok",chatgpt:"openai",claude:"claude",gemini:"googlegemini"};
@@ -57,22 +58,17 @@ function mediaView(rows) {
     const cells = ips.map(ip=>{
       const r = parts.find(item=>item.ip_version===ip);
       if (!r) return "<span>—</span>";
-      return `<span class="result">${badge(statuses[r.status][0],colors[r.status])}
-        <span>${escapeText(r.region_hint || "")}</span><small>${r.elapsed_ms} ms</small></span>`;
+      return `<span class="result">${badge(r.label,colors[r.status])}${mediaLabels.summary(r,escapeText)}</span>`;
     }).join("");
-    const evidence = parts.map(r=>`<div><b>IPv${r.ip_version}</b>
-      <span>${escapeText(label(reasons,r.reason || "无详细说明"))}${r.truncated ? " · 仅分析前缀" : ""}
-      ${r.region_hint ? " · "+escapeText(label(sources,r.region_source))+" "+escapeText(r.region_hint) : ""}</span>
-      <span>${r.http_status ? "HTTP "+r.http_status : "无响应"} · ${r.elapsed_ms} ms</span></div>`).join("");
+    const evidence = parts.map(r=>mediaLabels.details(r,escapeText)).join("");
     return `<details data-bucket="${parts.every(r=>r.status==="reachable")?1:2}">
       <summary class="media-row"><span class="service"><i class="${symbol||""}" aria-hidden="true">${logo}</i>${escapeText(label(names,id))}</span>${cells}${expander}</summary>
       <div class="evidence">${evidence}</div></details>`;
   }).join("");
-  const list = `<div class="media" style="--ips:${ips.length}"><div class="media-row labels"><span>服务</span>${ips.map(ip=>`<span>IPv${ip}</span>`).join("")}</div>${details}</div>`;
+  const list = `<div class="media" style="--ips:${ips.length}"><div class="media-row labels"><span>服务</span>${ips.map(ip=>`<span>IPv${escapeText(ip)}</span>`).join("")}</div>${details}</div>`;
   const mixed = [...services.values()].map(parts=>parts.every(r=>r.status==="reachable"));
-  const tools = mixed.includes(true) && mixed.includes(false) ? filters(["全部","全部可达","含异常"]) : "";
-  return {stats, body:section("服务明细",list,tools,services.size)+
-    note("按服务和网络协议分别统计可达性。地区来自页面提示，无法确认订阅、播放或 AI 对话权限。")};
+  const tools = mixed.includes(true) && mixed.includes(false) ? filters(["全部","页面可达","含异常"]) : "";
+  return {stats, body:section("服务明细",note(mediaLabels.note(version))+list,tools,services.size)};
 }
 
 function routeView(rows,hidden) {
@@ -223,7 +219,9 @@ function genericView({plugin,results:rows,hidden_fields:hidden}) {
     stats = benchmark.cards.map(({name,value,unit,icon},i)=>stat(name,value,unit,icon,["purple","blue","green","gold"][i])).join("");
     const traces = benchmark.samples.map(({data,caption})=>plot({x:"rank",y:"value",style:"line"},data,fields,false,caption)).join("");
     const chart = traces ? `<div class="benchmark-traces">${traces}</div>` : "";
-    return {stats,body:section("硬件测评明细",chart+data,"",benchmark.details.length)+note(benchmark.caveat)};
+    const caveat = benchmark.caveat ? note(benchmark.caveat) : "";
+    const detail = section("硬件测评明细",chart+data,"",benchmark.details.length);
+    return {stats,body:benchmark.advanced ? caveat+benchmarkCompute(benchmark,escapeText)+benchmarkDisk(benchmark,escapeText)+detail : detail+caveat};
   } else if (plugin.id==="nodepulse-trace") {
     const last = rows.at(-1);
     const end = last.status==="reached" ? last.rtt_ms : null;
@@ -250,8 +248,7 @@ function performanceView(rows) {
   const stats = stat("CPU 忙碌",pct(m.cpu_busy),"","cpu") + stat("内存使用率",pct(ram),"","activity","blue") +
     stat("I/O 等待",pct(m.iowait),"","hard-drive","gold") + stat("CPU Steal",pct(m.steal),"","gauge");
   const findings = issues.map(i=>`<p class="pd-advice"><b>${escapeText(i.title)}</b> ${escapeText(i.evidence+i.action)}</p>`).join("");
-  const values = groups.map(([heading,entries])=>`<div><b>${escapeText(heading)}</b><dl>${entries.map(([k,v])=>
-    `<div><dt>${escapeText(k)}</dt><dd>${escapeText(v)}</dd></div>`).join("")}</dl></div>`).join("");
+  const values = groups.map(group=>`<div>${diagnosticGroup(group,escapeText)}</div>`).join("");
   return {stats,body:section(summary,findings+`<div class="pd-values">${values}</div>`+
     note(notes.join("")+"此分享仅展示系统指标，未包含进程排行、名称或 PID。"))};
 }
@@ -266,9 +263,11 @@ function renderSnapshot(snapshot) {
     results.every(r=>Object.hasOwn(returnDestinations,r.target) && Number.isSafeInteger(r.hop) &&
       (r.rtt_ms===null || Number.isFinite(r.rtt_ms)) && (r.asn===null || Number.isSafeInteger(r.asn)));
   const view = !results.length ? {stats:"",body:'<div class="empty">检测已完成，没有符合条件的记录。</div>'}
-    : isMedia ? mediaView(results)
+    : isMedia ? mediaView(results,plugin.version)
     : routes ? routeView(results,hidden.includes("address"))
-    : plugin.id==="nodepulse-load" && plugin.version==="0.2.0" ? performanceView(results)
+    : plugin.id==="nodepulse-load" && ["0.2.0","0.2.1"].includes(plugin.version) ? performanceView(results)
+    : plugin.id==="nodepulse-ipquality" && plugin.version==="0.2.0" ?
+      {stats:"",body:section("出口质量对照",ipQualityReport(results,hidden,escapeText))}
     : genericView(snapshot);
   const runtime = duration_ms<1000 ? duration_ms+" ms" : (duration_ms/1000).toFixed(2)+" s";
   const mask = hidden.map(k=>plugin.report.fields[k].label).join("、");

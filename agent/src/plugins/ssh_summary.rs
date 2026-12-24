@@ -12,9 +12,9 @@ const ACTION: &str = "ssh_summary";
 pub(super) const INSTALL: &str = "ssh_summary_install";
 pub(super) const REMOVE: &str = "ssh_summary_remove";
 const MANUAL: &CStr = c"featherprobe-ssh-summary";
-// The same fixed collector serves both reviewed releases. Match the plugin
+// The same fixed collector serves the reviewed releases. Match the plugin
 // ID, version and signed descriptor digest together for every action.
-const RELEASES: [(&str, &str, &str); 2] = [
+const RELEASES: [(&str, &str, &str); 3] = [
     (
         "nodepulse-load",
         "0.2.0",
@@ -24,6 +24,11 @@ const RELEASES: [(&str, &str, &str); 2] = [
         "nodepulse-security",
         "0.2.0",
         "82a4787c71d2355a14487939cfc5c164123a74b91d688fe817a2d7ff97fef47e",
+    ),
+    (
+        "nodepulse-load",
+        "0.2.1",
+        "9f3523fd6454d31c60b0661363865c0da7e9817ff6b3de4047133ed57a9307db",
     ),
 ];
 const MAX: u64 = 1 << 20;

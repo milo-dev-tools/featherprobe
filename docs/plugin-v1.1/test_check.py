@@ -53,6 +53,92 @@ class CheckTests(unittest.TestCase):
         self.plugin["cost"]["temporary_bytes"] = 1024
         validate(False)  # no disk permission
 
+    def test_parallel_benchmark_requires_selected_items(self):
+        folder = ROOT.parent.parent / "plugins/benchmark/deep"
+        args = ["--draft", folder / "plugin.draft.json"]
+        self.check(*args, "--report", folder / "report.example.json", "--params",
+                   '{"cpu_threads":4,"memory_mode":"deep"}')
+        for params in ({"items": ["disk"], "cpu_threads": 2}, {"items": ["cpu"], "memory_mode": "deep"},
+                       {"cpu_threads": 5}):
+            self.check(*args, "--params", json.dumps(params), valid=False)
+        doc = json.loads((folder / "plugin.draft.json").read_bytes())
+        doc["manifest"]["id"] = "nodepulse-other"
+        draft = self.tmp / "other.json"
+        draft.write_text(json.dumps(doc))
+        self.check("--draft", draft, valid=False)
+
+    def test_netdiag_only_reports_selected_observations(self):
+        folder = ROOT.parent.parent / "plugins/netdiag"
+        draft = folder / "plugin.draft.json"
+        sample = folder / "report.example.json"
+        self.check("--draft", draft, "--report", sample)
+        report = json.loads(sample.read_bytes())
+        path = self.tmp / "diagnostics.json"
+        args = ["--draft", draft, "--report", path]
+
+        def verify(params, valid):
+            path.write_text(json.dumps(report) + "\n")
+            self.check(*args, "--params", json.dumps(params), valid=valid)
+
+        base = report["results"][0]
+        bgp = dict(base, kind="bgp", ip="4", source="ripe", value=None, asn=24940, samples=4)
+        neighbor = dict(bgp, kind="neighbor", rank=1, asn=1299, samples=3)
+        nat = dict(bgp, kind="nat", source="stun", asn=None, samples=2, translation="translated", mapping="changed")
+        report["results"] = [bgp, neighbor, nat]
+        params = {"checks": ["bgp", "nat"], "ip": "4"}
+        verify(params, True)
+        verify({}, False)
+        verify({"checks": ["nat", "bgp"], "ip": "4"}, False)
+        for row, field, value in [(bgp, "value", "203.0.113.1"), (neighbor, "samples", 5),
+                                  (neighbor, "asn", 64512), (nat, "translation", "unchanged"),
+                                  (nat, "samples", 1)]:
+            with self.subTest(field=field, value=value):
+                previous = row[field]
+                row[field] = value
+                verify(params, False)
+                row[field] = previous
+
+    def test_mailcheck_requires_passive_greetings_and_matching_sources(self):
+        folder = ROOT.parents[1] / "plugins/mailcheck"
+        draft = folder / "plugin.draft.json"
+        path = self.tmp / "mail.json"
+        report = json.loads((folder / "report.example.json").read_bytes())
+        smtp = report["results"]
+
+        def verify(rows, params, valid):
+            path.write_text(json.dumps(dict(report, results=rows)) + "\n")
+            self.check("--draft", draft, "--report", path, "--params", json.dumps(params), valid=valid)
+
+        verify(smtp, {}, True)
+        verify(smtp, {"host": "example.invalid"}, False)
+        for idx, change in [(0, {"code": 220}), (1, {"tls": "failed"}), (1, {"tcp_ms": 1520}),
+                            (2, {"source": "gmail"}), (2, {"ip": "6"}), (2, {"code": 250})]:
+            with self.subTest(change=change):
+                rows = smtp.copy()
+                rows[idx] = {**rows[idx], **change}
+                verify(rows, {}, False)
+        dns = dict(smtp[0], kind="dns", source="google", status="ok", reason="none", ptr="confirmed")
+        rep = dict(dns, kind="reputation", source="ipto", ptr=None, abuse="clear", blocklist="clear")
+        params = {"checks": ["smtp", "dns", "reputation"]}
+        verify([*smtp, dns, rep], params, True)
+        verify([*smtp, rep, dns], params, False)
+        verify([*smtp, dns, dict(rep, abuse=None)], params, False)
+        verify([dict(rep, ip="6")], {"checks": ["reputation"], "ip": "6"}, False)
+        failed = dict(smtp[0], kind="dns", source="ipify")
+        verify([*smtp, failed, rep], params, False)
+        verify([*smtp, failed, dict(failed, kind="reputation")], params, True)
+
+    def test_mailcheck_permission_is_reserved(self):
+        path = self.tmp / "mail.draft.json"
+        for field in ("id", "parameters"):
+            doc = json.loads((ROOT.parents[1] / "plugins/mailcheck/plugin.draft.json").read_bytes())
+            if field == "id":
+                doc["manifest"]["id"] = "nodepulse-other"
+            else:
+                doc["manifest"]["parameters"]["checks"]["default"] = ["reputation"]
+            path.write_text(json.dumps(doc))
+            self.check("--draft", path, valid=False)
+
     def test_strict_json(self):
         args = ("--draft", DRAFT)
         for params in ('{"windows":["1"],"windows":["5"]}', '{"windows":["1","1"]}',
@@ -68,6 +154,38 @@ class CheckTests(unittest.TestCase):
                         data.replace(b'0.42', b'true'), data.replace(b'"schema_version":1', b'"schema_version":1.0')):
             path.write_bytes(invalid)
             self.check(*args, "--report", path, valid=False)
+
+    def test_trinet_coverage(self):
+        folder = ROOT.parents[1] / "plugins/trinet"
+        path = self.tmp / "trinet.json"
+        args = ("--draft", folder / "plugin.draft.json", "--report", path)
+        data = json.loads((folder / "report.example.json").read_bytes())
+        rows = data["results"]
+        path.write_text(json.dumps(data) + "\n")
+        self.check(*args)
+        self.check(*args, "--params", '{"ip":"6"}', valid=False)
+        for invalid in (rows[1:], rows[::-1], [{**rows[0], "successful": 1}, *rows[1:]]):
+            path.write_text(json.dumps({**data, "results": invalid}) + "\n")
+            self.check(*args, valid=False)
+
+    def test_tcp_route_coverage(self):
+        folder = ROOT.parents[1] / "plugins/tcproute"
+        path = self.tmp / "route.json"
+        args = ("--draft", folder / "plugin.draft.json", "--report", path)
+        report = json.loads((folder / "report.example.json").read_bytes())
+        rows = report["results"]
+        path.write_text(json.dumps(report) + "\n")
+        self.check(*args)
+        self.check(*args, "--params", '{"ip":"6"}', valid=False)
+        self.check(*args, "--params", '{"rounds":3}', valid=False)
+        for patch in ({"target": "gd_ct"}, {"address": "::1"}, {"rtt_ms": 0.233},
+                      {"status": "timeout"}, {"hop": 3}, {"line": "cn2"}):
+            changed = [{**rows[0], **patch}, *rows[1:]]
+            path.write_text(json.dumps({**report, "results": changed}) + "\n")
+            self.check(*args, valid=False)
+        for invalid in (rows[:-1], rows[::-1]):
+            path.write_text(json.dumps({**report, "results": invalid}) + "\n")
+            self.check(*args, valid=False)
 
     def test_report_coverage(self):
         self.check("--draft", DRAFT, "--report", REPORT)

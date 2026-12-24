@@ -21,7 +21,7 @@ export function sampleDashboard(nodes) {
   });
   const alerts = [
     {id:1,server_id:"kr",server_name:nodes[5].name,status:"active",type:"offline",metric:"offline",started_at:Date.now()-300000},
-    {id:2,server_id:"sg",server_name:nodes[1].name,status:"active",type:"cpu",metric:"cpu",value:89,threshold:85,started_at:Date.now()-940000},
+    {id:2,server_id:"sg",server_name:nodes[1].name,status:"active",type:"cpu",metric:"cpu",value:89,threshold:85,peak_value:96,started_at:Date.now()-940000,last_seen_at:Date.now()},
   ];
   const ad=(target,title,text,duration=6)=>({kind:"ad",target,title,text,link:"https://example.org/",start:null,end:null,duration,revision:randomUUID()});
   const ads=[

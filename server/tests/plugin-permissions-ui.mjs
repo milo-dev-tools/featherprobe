@@ -122,7 +122,7 @@ test("SSH summary requires explicit node consent and fresh TOTP or Telegram veri
 
   const capability = async enabled=>page.evaluate(enabled=>{
     const h = state.servers.get("hk").hello, cap = "plugin_ssh_summary_v1";
-    h.agent_version = "0.9.0";
+    h.agent_version = "0.13.0";
     h.capabilities = h.capabilities.filter(x=>x!==cap);
     if (enabled) h.capabilities.push(cap);
     nodePlugins.sync();
@@ -226,6 +226,7 @@ test("store installs and removes only its own SSH collector with a separate one-
   page.on("pageerror",e=>errors.push(e.message));
   const inventory = status => page.evaluate(status=>{
     const hello = structuredClone(state.servers.get("hk").hello);
+    hello.agent_version = "0.13.0";
     hello.plugins_reported_at++;
     hello.capabilities = hello.capabilities.filter(x=>!x.startsWith("plugin_ssh_"));
     if (status !== "legacy") hello.capabilities.push("plugin_ssh_install_v1");
@@ -369,7 +370,7 @@ test("security and load share one node collector but Telegram and private operat
   const inventory = mode=>page.evaluate(({security,mode})=>{
     const node = state.servers.get("hk");
     const h = structuredClone(node.hello);
-    h.agent_version = mode === "legacy" ? "0.10.0" : "0.11.0";
+    h.agent_version = mode === "legacy" ? "0.10.0" : "0.13.0";
     h.plugins_reported_at++;
     h.capabilities = h.capabilities.filter(x=>!x.startsWith("plugin_ssh_"));
     if (mode !== "legacy") h.capabilities.push("plugin_ssh_install_v1");

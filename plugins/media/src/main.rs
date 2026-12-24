@@ -1,6 +1,11 @@
 //! One process per check. Only versioned, structured output goes to stdout.
+mod dns;
+mod evidence;
+mod page;
 mod probe;
 mod rules;
+#[cfg(test)]
+mod samples;
 
 use serde::Serialize;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -29,7 +34,8 @@ const HELP: &str =
   --jobs       Parallel checks (default 3, use 1 for small VPS)
   --json       One JSON line (default)
   --pretty     Indented JSON
-Only anonymous web availability and region hints are tested, not playback or subscriptions.";
+Anonymous HTTPS checks include page, market and DNS evidence.
+No accounts, playback, purchases or AI conversations are tested.";
 
 struct Options {
     services: Vec<Service>,
@@ -106,7 +112,7 @@ struct Report {
     results: Vec<probe::ResultRow>,
 }
 
-fn run(opt: &Options) -> Report {
+fn run(opt: &Options, check: impl Fn(Service, u8, Duration) -> probe::ResultRow + Sync) -> Report {
     let start = Instant::now();
     let checked_at_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -128,7 +134,7 @@ fn run(opt: &Options) -> Report {
                         let Some(&(service, ip)) = jobs.get(i) else {
                             break;
                         };
-                        done.push((i, probe::check(service, ip, opt.timeout)));
+                        done.push((i, check(service, ip, opt.timeout)));
                     }
                     done
                 })
@@ -181,7 +187,7 @@ fn main() {
     rustls::crypto::ring::default_provider()
         .install_default()
         .expect("TLS provider");
-    let report = run(&opt);
+    let report = run(&opt, probe::check);
     let encoded = if opt.pretty {
         serde_json::to_string_pretty(&report)
     } else {

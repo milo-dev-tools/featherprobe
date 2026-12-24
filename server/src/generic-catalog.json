@@ -194,7 +194,7 @@
   },
   {
     "cost": {
-      "cpu_threads": 1,
+      "cpu_threads": 4,
       "network_bytes": 524288000,
       "temporary_bytes": 268435456
     },
@@ -212,11 +212,26 @@
       "manifest_version": 1,
       "name": "硬件测评",
       "parameters": {
+        "cpu_threads": {
+          "default": 1,
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        },
         "disk_mib": {
           "default": 64,
           "maximum": 256,
           "minimum": 16,
           "type": "integer"
+        },
+        "disk_mode": {
+          "choices": [
+            "sequential",
+            "random4k",
+            "both"
+          ],
+          "default": "sequential",
+          "type": "enum"
         },
         "ip": {
           "choices": [
@@ -241,6 +256,14 @@
           ],
           "type": "enum_list"
         },
+        "memory_mode": {
+          "choices": [
+            "copy",
+            "deep"
+          ],
+          "default": "copy",
+          "type": "enum"
+        },
         "network_mib": {
           "default": 10,
           "maximum": 500,
@@ -258,28 +281,29 @@
         "cpu.benchmark",
         "disk.temporary",
         "system.read",
-        "network.bulk"
+        "network.bulk",
+        "cpu.multithread"
       ],
       "schema_version": 1,
-      "version": "0.2.0",
+      "version": "0.4.0",
       "artifacts": {
         "linux-aarch64": {
-          "bytes": 1483296,
-          "sha256": "cd6a1d217d4c3545f385534ab2b69833d8c7bd9e29953f979ff946bb41d179fc",
-          "signature": "a465b946ce62b1014cd902196e53208e654d6796a276a14636f7eb2965c696e9f3f971369fd8a1b28f15462877cc4e17e204505a37f56f75d076bb5522ff6008"
+          "bytes": 1518488,
+          "sha256": "752a9c42956d6f7d9f1710827adeee0d1409aaa08fde5b960add18c678e559f4",
+          "signature": "da3619294e0b069c4ca09af46b96917f73df25107696bb5d8cae9521b141150a705d5976291ceae3ffaa5255bc6f01faf3556e7565dcb7773bd8fe341d2c1603"
         },
         "linux-x86_64": {
-          "bytes": 1767120,
-          "sha256": "9be3e076e3bb991ef35123c21a855a98387c645f3a23aa739a7873f60541487d",
-          "signature": "a8e44008e452075f7d68b0c2a4dfe48f66da9538c408f87c49678e80c91250fb562a2a7fe52474c409b462e2bc0b4c66e36dd2e7ebdbc69b6c9e526e39b3380c"
+          "bytes": 1805184,
+          "sha256": "64929e0f2a66e8556566016ffacf26261a34f4b4a506c4c7092868ab1c0d646c",
+          "signature": "619c7b25ece97d94528b3aadce114590180f35a37ed4b853a1c76b650ca36686c7f85f7af2dd5b0e547378c7bc780d8b01c01ae8a3fcf5eca794f78f029c4c05"
         }
       }
     },
     "metadata": {
       "author": "FeatherProbe",
-      "description": "可单测网络，也可与 CPU、内存、磁盘一起测。默认不联网。选择网络时向 Cloudflare 测速，上传和下载合计 10–500 MiB，协议开销另计。磁盘项写入并读回 16–256 MiB 临时数据。每次运行需确认。",
+      "description": "测评 CPU、内存和磁盘。默认单线程，可单独授权 2–4 线程对照，内存深测增加顺序读写与随机访问延迟。临时文件 16–256 MiB，4 KiB 随机写最多额外 16 MiB。默认不联网。可选 Cloudflare 测速，收发合计 10–500 MiB，目标可见出口 IP。每次运行需确认。",
       "icon": "gauge",
-      "min_agent_version": "0.12.0"
+      "min_agent_version": "0.13.0"
     },
     "report": {
       "fields": {
@@ -303,6 +327,23 @@
             "download_bytes",
             "upload_bytes",
             "ip_version",
+            "cpu_quota_pct",
+            "disk_fs",
+            "disk_io_mode",
+            "disk_written_bytes",
+            "random_read_ops",
+            "random_read_iops",
+            "random_read_p95_us",
+            "random_read_p99_us",
+            "random_write_ops",
+            "random_write_iops",
+            "random_write_p95_us",
+            "random_write_p99_us",
+            "cpu_threads",
+            "cpu_multi_ops",
+            "memory_read_mib_s",
+            "memory_write_mib_s",
+            "memory_latency_ns",
             "download_sample",
             "upload_sample"
           ],
@@ -338,8 +379,8 @@
           "type": "number"
         }
       },
-      "max_rows": 28,
-      "min_rows": 18,
+      "max_rows": 45,
+      "min_rows": 35,
       "row_key": [
         "kind",
         "rank"
@@ -368,7 +409,7 @@
         "type": "status"
       }
     ],
-    "descriptor_sha256": "e97c02e4a90a7afcad70fac74923b1c3621f0a6a9b2ff844defd5acc0c4af237"
+    "descriptor_sha256": "90e04ef33037ddd2b552f57338cb27ca2dc7b4b78dbdec451d6a2baf2d447351"
   },
   {
     "manifest": {
@@ -559,37 +600,54 @@
         "network.https"
       ],
       "schema_version": 1,
-      "version": "0.1.0",
+      "version": "0.2.0",
       "artifacts": {
         "linux-aarch64": {
-          "bytes": 1552056,
-          "sha256": "f6ef05a9e627c45d4bff8d8f318c3a8bf73bd445f1085dd7174c61964fd25cb3",
-          "signature": "ecb2609a10be7c0b0c2bd90c8a9d4c8d923029611c1a8d29762321bdb1c3f167878e06f5937218d06c84cc103cc46786633a87ae365106742c66cdae066bf807"
+          "bytes": 1543320,
+          "sha256": "db97a666e4f66a7911ff7b1f1a94fe1e619dea33e8ca4d10f49b50da448a9a39",
+          "signature": "f7076edf568586ff10008dab7e7ac20c3d93d511009fda88c951a89f04432f43f053ba4b163d2df74fe48a89aaf3af6943cd65279f576c042e77ded0c0b6f309"
         },
         "linux-x86_64": {
-          "bytes": 1835384,
-          "sha256": "fd9450764208f099c638fc0b534d9ac17d2aaedb7bcbff4b683659b5053f5296",
-          "signature": "80a8a75ec6161a2593fce646c7b012edbd8c93d3eb38611ffa0a7c67b54b9ef1d80a7db731de8f8f617d5ff5a33357d22e49343c840652580a5dcf3b47991b0a"
+          "bytes": 1813408,
+          "sha256": "e4405ea61990ac89fe74cfcd91f082708f993ae69299a36b3ad9a37a3ec1b630",
+          "signature": "c427140036f3052b60b424c96a7afecc35bf20daa944a4693fcf3ddc81c5a0cbec9b663d7f8ab9f509cd8a8cf350d441acc24feb95af068e4bd6abab7afdcf05"
         }
       }
     },
     "metadata": {
       "author": "FeatherProbe",
-      "description": "探测本机 IPv4/IPv6 出口 IP 质量，多源对照：ScoreIP（www.scoreip.net）第一，其后 ip99.com、api.ffraud.com、ipto.to，ScoreIP 失败时用 ipify.org 取本机 IP。本机公网 IP 会发送给上述服务查询分数与 ASN 分类，不发送其他数据。分享报告会暴露本机 IP。",
+      "description": "按 IPv4 和 IPv6 查询本机出口。通过 IPinfo.io 免费接口获取国家、ASN 和运营商，通过 ScoreIP、IP99、FFraud、ipto 对照风险分和信号，必要时用 ipify 取得地址。查询会向相应服务提供本机公网 IP。默认分享隐藏地址及归属文本。",
       "icon": "globe",
       "min_agent_version": "0.5.0"
     },
     "report": {
       "fields": {
+        "abuse": {
+          "choices": [
+            "hit",
+            "clear",
+            "unknown"
+          ],
+          "label": "滥用",
+          "type": "enum"
+        },
+        "blocklist": {
+          "choices": [
+            "hit",
+            "clear",
+            "unknown"
+          ],
+          "label": "黑名单",
+          "type": "enum"
+        },
         "detail": {
-          "label": "说明",
+          "label": "归属详情",
           "max_length": 128,
           "nullable": true,
           "type": "string"
         },
         "kind": {
           "choices": [
-            "summary",
             "ip_v4",
             "scoreip_v4",
             "ip99_v4",
@@ -599,31 +657,87 @@
             "scoreip_v6",
             "ip99_v6",
             "ffraud_v6",
-            "ipto_v6"
+            "ipto_v6",
+            "ipinfo_v4",
+            "ipinfo_v6"
           ],
           "label": "检测项",
           "type": "enum"
         },
         "label": {
-          "label": "标签",
-          "max_length": 64,
+          "label": "出口地址",
+          "max_length": 45,
           "nullable": true,
           "type": "string"
         },
+        "network_type": {
+          "choices": [
+            "residential",
+            "mobile",
+            "hosting",
+            "business",
+            "education",
+            "government",
+            "backbone",
+            "proxy",
+            "gateway",
+            "unknown"
+          ],
+          "label": "网络分类",
+          "type": "enum"
+        },
+        "proxy": {
+          "choices": [
+            "hit",
+            "clear",
+            "unknown"
+          ],
+          "label": "代理",
+          "type": "enum"
+        },
         "rank": {
-          "label": "排名",
+          "label": "序号",
           "maximum": 0,
           "minimum": 0,
           "type": "integer"
+        },
+        "reason": {
+          "choices": [
+            "none",
+            "no_egress",
+            "timeout",
+            "dns",
+            "tls",
+            "connect",
+            "http",
+            "rate_limited",
+            "invalid_response",
+            "address_mismatch",
+            "deadline",
+            "stale",
+            "no_evidence"
+          ],
+          "label": "原因",
+          "type": "enum"
         },
         "status": {
           "choices": [
             "ok",
             "notice",
             "risk",
+            "info",
             "unavailable"
           ],
           "label": "状态",
+          "type": "enum"
+        },
+        "tor": {
+          "choices": [
+            "hit",
+            "clear",
+            "unknown"
+          ],
+          "label": "Tor",
           "type": "enum"
         },
         "value": {
@@ -632,10 +746,19 @@
           "minimum": 0,
           "nullable": true,
           "type": "number"
+        },
+        "vpn": {
+          "choices": [
+            "hit",
+            "clear",
+            "unknown"
+          ],
+          "label": "VPN",
+          "type": "enum"
         }
       },
-      "max_rows": 11,
-      "min_rows": 11,
+      "max_rows": 12,
+      "min_rows": 12,
       "row_key": [
         "kind",
         "rank"
@@ -647,8 +770,15 @@
         "columns": [
           "kind",
           "label",
+          "network_type",
           "value",
           "status",
+          "proxy",
+          "vpn",
+          "tor",
+          "abuse",
+          "blocklist",
+          "reason",
           "detail"
         ],
         "type": "table"
@@ -665,7 +795,7 @@
         "type": "status"
       }
     ],
-    "descriptor_sha256": "852daeefb0d5b56ff27f37269c350f97b54907497b91c597e0cc5b4d8fae7f9b"
+    "descriptor_sha256": "eab0f34ef25122d9ac3946411cf1b3f197d841c74543c44b29529ac197a86570"
   },
   {
     "standard_version": "1.1",
@@ -673,7 +803,7 @@
       "manifest_version": 1,
       "id": "nodepulse-load",
       "name": "系统性能诊断",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "schema_version": 1,
       "category": "system",
       "permissions": [
@@ -705,20 +835,20 @@
       "cache_ttl_sec": 15,
       "artifacts": {
         "linux-aarch64": {
-          "bytes": 397920,
-          "sha256": "6588a20ce7219dbcacb09bf1fb2d52842d38f3449033bcc44abf8cf8d919c870",
-          "signature": "679524e7bcb3a7081448d834fb6623d9070ad44b423fc58e3d56faa7453d7248e6e1e46ee22a314983a61116d03580119f49eb6deabb4340ec823b8575ce2300"
+          "bytes": 399592,
+          "sha256": "9f995eec6f0355bf329c644f0bf1ea169c856eb269201fc96e05e8430d271335",
+          "signature": "40ef3856e24899327934be4fab9e25f2fe103cfe56bb1366ce299fc1013ce3b10071d78ce4778a1d67d20608c2e2a8908490f4d62fc8495a051e654746d80807"
         },
         "linux-x86_64": {
-          "bytes": 445256,
-          "sha256": "2d0e40e7c9374a96471668a9fda2f8cc772ba81d22be949eec7fdbd554cdc802",
-          "signature": "1e3c4135b27f1bda4212706aa86779e8e62bdf54af2c41d32535ce7b4c419797874b7b9aa05b6166b001382fc9e78da89424a7ed47c77e0314b699736b875e0a"
+          "bytes": 447816,
+          "sha256": "e38ec6f9a7bd9c74898be4e7c31b9906f068dd59f6630be5aa8351d895102937",
+          "signature": "e6a7f0057c32d0980debdafdb4aea698509bd6b34f8438c27194c842eb6ed9bad9006d1cd0f1c8e7c0de03856145c5c4b0578a3eb7d3bf21d0a3ccd97dd0660e"
         }
       }
     },
     "metadata": {
       "author": "NodePulse",
-      "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，分析可能的瓶颈。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
+      "description": "采样 CPU、虚拟化抢占、内存、Swap、磁盘读写和资源等待，记录磁盘采样时长，区分空闲和不可读，并提示 PSI 指标缺失原因。默认将 CPU 和内存占用前十的进程短名称、PID 和用量回传面板。可选择仅采集系统指标。只读 Linux 统计信息，不读取进程命令行、环境变量或用户名。",
       "icon": "activity",
       "min_agent_version": "0.5.0"
     },
@@ -727,8 +857,8 @@
         "kind",
         "rank"
       ],
-      "min_rows": 22,
-      "max_rows": 42,
+      "min_rows": 25,
+      "max_rows": 45,
       "fields": {
         "kind": {
           "type": "enum",
@@ -756,6 +886,9 @@
             "blocked",
             "visible",
             "truncated",
+            "disk_sample_ms",
+            "disk_state",
+            "psi_state",
             "cpu_top",
             "rss_top"
           ]
@@ -800,7 +933,656 @@
         ]
       }
     ],
-    "descriptor_sha256": "2014c4986af2da92daa3c4f7e45e6b145f23fbe4e5cc008ac15c604430c2edaa"
+    "descriptor_sha256": "9f3523fd6454d31c60b0661363865c0da7e9817ff6b3de4047133ed57a9307db"
+  },
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-mailcheck",
+      "name": "邮件可用性",
+      "version": "0.1.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "network.https",
+        "network.smtp"
+      ],
+      "parameters": {
+        "checks": {
+          "type": "enum_list",
+          "choices": [
+            "smtp",
+            "dns",
+            "reputation"
+          ],
+          "default": [
+            "smtp"
+          ]
+        },
+        "ip": {
+          "type": "enum",
+          "choices": [
+            "4",
+            "6",
+            "both"
+          ],
+          "default": "4"
+        }
+      },
+      "limits": {
+        "timeout_sec": 60,
+        "memory_mib": 32,
+        "min_interval_sec": 300,
+        "stdout_bytes": 16384,
+        "stderr_bytes": 1024
+      },
+      "cache_ttl_sec": 300,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 1515088,
+          "sha256": "052c5413fe199ae0ebc8246110ec2b5ac3cd12cbae60e32ad47793c99d5710d1",
+          "signature": "c72b46ae7f2ac20043b66f10dfb77523e3c71c4438d2bf6d3979b4c903402a7074ce6e25c8502dca1b5e6db229d4657b0d2fd5d46bf0624f52f6663f8080230f"
+        },
+        "linux-x86_64": {
+          "bytes": 1787088,
+          "sha256": "7b5c050c6b4ebf594706850d17f3a6794f690639e96c9533f5b87696ff822bbe",
+          "signature": "3242e082cdc4f47fd93a83b14a6aee381d4b6a898aef70fdd3a86e16d65219139f7faa7a85982f8f5b5e0156c8929543c00bb35a0acb1bce0e7e6ca153beae0d"
+        }
+      }
+    },
+    "metadata": {
+      "author": "FeatherProbe",
+      "description": "默认检查 Microsoft 365 与 Gmail 的 SMTP 出站连接和欢迎响应，不登录、不发信。可选通过 ipify 获取出口 IP，使用 Google 公共 DNS 核对反向解析，或向 ipto 查询一般信誉。所选服务可见出口 IP。",
+      "icon": "network",
+      "min_agent_version": "0.13.0"
+    },
+    "report": {
+      "row_key": [
+        "kind",
+        "ip"
+      ],
+      "min_rows": 1,
+      "max_rows": 10,
+      "fields": {
+        "kind": {
+          "type": "enum",
+          "label": "检测项",
+          "choices": [
+            "office25",
+            "gmail465",
+            "office587",
+            "dns",
+            "reputation"
+          ]
+        },
+        "ip": {
+          "type": "enum",
+          "label": "地址族",
+          "choices": [
+            "4",
+            "6"
+          ]
+        },
+        "status": {
+          "type": "enum",
+          "label": "状态",
+          "choices": [
+            "ok",
+            "notice",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "source": {
+          "type": "enum",
+          "label": "来源",
+          "choices": [
+            "office",
+            "gmail",
+            "ipify",
+            "google",
+            "ipto"
+          ]
+        },
+        "reason": {
+          "type": "enum",
+          "label": "原因",
+          "choices": [
+            "none",
+            "dns_failed",
+            "no_public_address",
+            "timeout",
+            "refused",
+            "connection_failed",
+            "tls_error",
+            "no_greeting",
+            "invalid_response",
+            "smtp_temporary",
+            "smtp_rejected",
+            "http_error",
+            "rate_limited",
+            "response_limit",
+            "address_mismatch",
+            "dns_error",
+            "no_ptr",
+            "forward_mismatch",
+            "multiple_ptr",
+            "incomplete",
+            "flagged",
+            "deadline"
+          ]
+        },
+        "tcp_ms": {
+          "type": "integer",
+          "label": "建连耗时",
+          "minimum": 0,
+          "maximum": 60000,
+          "nullable": true
+        },
+        "tls": {
+          "type": "enum",
+          "label": "隐式 TLS",
+          "choices": [
+            "verified",
+            "failed"
+          ],
+          "nullable": true
+        },
+        "code": {
+          "type": "integer",
+          "label": "欢迎响应",
+          "minimum": 100,
+          "maximum": 599,
+          "nullable": true
+        },
+        "ptr": {
+          "type": "enum",
+          "label": "反向解析",
+          "choices": [
+            "confirmed",
+            "mismatch",
+            "missing",
+            "unverified"
+          ],
+          "nullable": true
+        },
+        "blocklist": {
+          "type": "enum",
+          "label": "黑名单",
+          "choices": [
+            "hit",
+            "clear",
+            "unknown"
+          ],
+          "nullable": true
+        },
+        "abuse": {
+          "type": "enum",
+          "label": "滥用记录",
+          "choices": [
+            "hit",
+            "clear",
+            "unknown"
+          ],
+          "nullable": true
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "kind",
+          "ip",
+          "status",
+          "source",
+          "reason",
+          "tcp_ms",
+          "tls",
+          "code",
+          "ptr",
+          "blocklist",
+          "abuse"
+        ]
+      },
+      {
+        "type": "status",
+        "field": "status",
+        "positive": [
+          "ok"
+        ],
+        "negative": [
+          "notice",
+          "unavailable"
+        ]
+      }
+    ],
+    "descriptor_sha256": "8a9019af7e8ee1e4d9e0a78d76e9cac1069c451a66bea81744e695bebe6e29d3"
+  },
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-netdiag",
+      "name": "网络环境诊断",
+      "version": "0.1.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "system.read",
+        "network.https",
+        "network.stun"
+      ],
+      "parameters": {
+        "checks": {
+          "type": "enum_list",
+          "choices": [
+            "local",
+            "bgp",
+            "nat"
+          ],
+          "default": [
+            "local"
+          ]
+        },
+        "ip": {
+          "type": "enum",
+          "choices": [
+            "both",
+            "4",
+            "6"
+          ],
+          "default": "both"
+        }
+      },
+      "limits": {
+        "timeout_sec": 60,
+        "memory_mib": 32,
+        "min_interval_sec": 120,
+        "stdout_bytes": 16384,
+        "stderr_bytes": 1024
+      },
+      "cache_ttl_sec": 120,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 1531320,
+          "sha256": "66cbe17795b9d48355b65a4e6d01e2ef10ababa3eb38aab29fef2fe9fbce1ca2",
+          "signature": "b785a93274cbb03d2240380b4fc17812fc9410bfd5e2615fdc2800ce54b48600e8fcbed28e39210bb955b1b6343f308fe9e561e1f2b8ad7de76caa627582ad0c"
+        },
+        "linux-x86_64": {
+          "bytes": 1803920,
+          "sha256": "1002164a3568fb379671599e5728d0221e3c6d0f135d3b5c84c3dacb8fd964cb",
+          "signature": "d99090f3453c495d4290d3eaa5358b75af4fc051dc5a4e2088e19a1374b20849fa208ec80dc6007b7d66d772dcfcfe13f091bf85fa9e33ee2da64bde94a59e06"
+        }
+      }
+    },
+    "metadata": {
+      "author": "FeatherProbe",
+      "description": "默认仅读取 Linux 的 TCP 拥塞控制与默认队列。可选经 ipify 和 RIPEstat 查询出口的 BGP 路径，或通过 Cloudflare 和 Google STUN 比较 UDP 映射。外部服务可见出口 IP，报告不保存地址或端口。",
+      "icon": "network",
+      "min_agent_version": "0.13.0"
+    },
+    "report": {
+      "row_key": [
+        "kind",
+        "ip",
+        "rank"
+      ],
+      "min_rows": 1,
+      "max_rows": 13,
+      "fields": {
+        "kind": {
+          "type": "enum",
+          "label": "检测项",
+          "choices": [
+            "congestion",
+            "available",
+            "qdisc",
+            "bgp",
+            "neighbor",
+            "nat"
+          ]
+        },
+        "ip": {
+          "type": "enum",
+          "label": "地址族",
+          "choices": [
+            "system",
+            "4",
+            "6"
+          ]
+        },
+        "rank": {
+          "type": "integer",
+          "label": "序号",
+          "minimum": 0,
+          "maximum": 3
+        },
+        "status": {
+          "type": "enum",
+          "label": "状态",
+          "choices": [
+            "ok",
+            "partial",
+            "unavailable"
+          ]
+        },
+        "source": {
+          "type": "enum",
+          "label": "来源",
+          "choices": [
+            "procfs",
+            "ipify",
+            "ripe",
+            "stun",
+            "cloudflare",
+            "google"
+          ]
+        },
+        "reason": {
+          "type": "enum",
+          "label": "原因",
+          "choices": [
+            "none",
+            "missing",
+            "denied",
+            "invalid_data",
+            "unsupported",
+            "dns_failed",
+            "no_public_address",
+            "timeout",
+            "connection_failed",
+            "tls_error",
+            "http_error",
+            "rate_limited",
+            "invalid_response",
+            "response_limit",
+            "no_route",
+            "multiple_origins",
+            "no_neighbor",
+            "no_reply",
+            "single_reply",
+            "source_changed",
+            "local_unavailable",
+            "deadline"
+          ]
+        },
+        "value": {
+          "type": "string",
+          "label": "本机设置",
+          "max_length": 128,
+          "nullable": true
+        },
+        "asn": {
+          "type": "integer",
+          "label": "AS 号",
+          "minimum": 1,
+          "maximum": 4294967294,
+          "nullable": true
+        },
+        "samples": {
+          "type": "integer",
+          "label": "有效样本",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "translation": {
+          "type": "enum",
+          "label": "地址或端口转换",
+          "choices": [
+            "unchanged",
+            "translated",
+            "unknown"
+          ],
+          "nullable": true
+        },
+        "mapping": {
+          "type": "enum",
+          "label": "双点映射",
+          "choices": [
+            "stable",
+            "changed",
+            "unknown"
+          ],
+          "nullable": true
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "kind",
+          "ip",
+          "rank",
+          "status",
+          "source",
+          "reason",
+          "value",
+          "asn",
+          "samples",
+          "translation",
+          "mapping"
+        ]
+      },
+      {
+        "type": "status",
+        "field": "status",
+        "positive": [
+          "ok"
+        ],
+        "negative": [
+          "unavailable"
+        ]
+      }
+    ],
+    "descriptor_sha256": "fe9a56e798957b30f4d2016d43cded1e5056edc7192ac31795737d39a389f848"
+  },
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-regionspeed",
+      "name": "分地区测速",
+      "version": "0.1.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "network.bulk"
+      ],
+      "parameters": {
+        "targets": {
+          "type": "enum_list",
+          "choices": [
+            "cloudflare",
+            "tokyo",
+            "frankfurt",
+            "los_angeles",
+            "cn_north",
+            "cn_east",
+            "cn_south"
+          ],
+          "default": [
+            "cloudflare"
+          ]
+        },
+        "direction": {
+          "type": "enum",
+          "choices": [
+            "both",
+            "download",
+            "upload"
+          ],
+          "default": "both"
+        },
+        "ip": {
+          "type": "enum",
+          "choices": [
+            "auto",
+            "4",
+            "6"
+          ],
+          "default": "auto"
+        },
+        "network_mib": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 100,
+          "default": 10
+        }
+      },
+      "limits": {
+        "timeout_sec": 90,
+        "memory_mib": 32,
+        "min_interval_sec": 600,
+        "stdout_bytes": 16384,
+        "stderr_bytes": 1024
+      },
+      "cache_ttl_sec": 0,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 1421096,
+          "sha256": "6fbf33326464fc585fa28fbfe1ab6c4499c13daf2c8b1d0f7241d269274f7fcd",
+          "signature": "16c0ba383cc6c97a213b058699046b0bcc93587f00825d42345590ff54955febd8b91e9539e56dc139eda6b6c6c649044a04d18638f69e21cd208ebd0f709f05"
+        },
+        "linux-x86_64": {
+          "bytes": 1695600,
+          "sha256": "892b0cadc89d2ca6ec3966280e80b3d44875f0d7acedf8c4229480421e049e39",
+          "signature": "93a18e949e4ce57475cd2598acf6c64cb29b4ba7e34b343d815c9504422a0aa27d092cae16000341abc529015409ca3e4a66da065431712227964d06e32b6000"
+        }
+      }
+    },
+    "metadata": {
+      "author": "FeatherProbe",
+      "description": "按方向比较 Cloudflare 就近、东京、法兰克福、洛杉矶和本机配置的华北、华东、华南 LibreSpeed 测速点。每次确认收发合计 10–100 MiB 的测试负载，协议开销另计。测速点可见出口 IP。",
+      "icon": "gauge",
+      "min_agent_version": "0.13.0"
+    },
+    "cost": {
+      "network_bytes": 104857600
+    },
+    "report": {
+      "row_key": [
+        "target",
+        "direction"
+      ],
+      "min_rows": 1,
+      "max_rows": 14,
+      "fields": {
+        "target": {
+          "type": "enum",
+          "label": "测速点",
+          "choices": [
+            "cloudflare",
+            "tokyo",
+            "frankfurt",
+            "los_angeles",
+            "cn_north",
+            "cn_east",
+            "cn_south"
+          ]
+        },
+        "direction": {
+          "type": "enum",
+          "label": "方向",
+          "choices": [
+            "download",
+            "upload"
+          ]
+        },
+        "ip": {
+          "type": "enum",
+          "label": "实际协议",
+          "choices": [
+            "4",
+            "6",
+            "unknown"
+          ]
+        },
+        "status": {
+          "type": "enum",
+          "label": "状态",
+          "choices": [
+            "ok",
+            "partial",
+            "failed"
+          ]
+        },
+        "reason": {
+          "type": "enum",
+          "label": "原因",
+          "choices": [
+            "none",
+            "dns_failed",
+            "no_public_address",
+            "timeout",
+            "connection_failed",
+            "tls_error",
+            "http_error",
+            "invalid_response",
+            "transfer_failed",
+            "unavailable"
+          ]
+        },
+        "samples": {
+          "type": "integer",
+          "label": "完成样本",
+          "minimum": 0,
+          "maximum": 13,
+          "unit": "count"
+        },
+        "bytes": {
+          "type": "integer",
+          "label": "实际负载",
+          "minimum": 0,
+          "maximum": 104857600,
+          "unit": "bytes"
+        },
+        "elapsed_ms": {
+          "type": "integer",
+          "label": "耗时",
+          "minimum": 0,
+          "maximum": 90000,
+          "unit": "ms"
+        },
+        "mbps": {
+          "type": "number",
+          "label": "有效吞吐（Mbps）",
+          "minimum": 0,
+          "maximum": 1000000000000,
+          "nullable": true
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "target",
+          "direction",
+          "ip",
+          "mbps",
+          "samples",
+          "bytes",
+          "elapsed_ms",
+          "status",
+          "reason"
+        ]
+      },
+      {
+        "type": "status",
+        "field": "status",
+        "positive": [
+          "ok"
+        ],
+        "negative": [
+          "partial",
+          "failed"
+        ]
+      }
+    ],
+    "descriptor_sha256": "0ad1c5af14fad9e2d54d2998d5ba76494ea5c5138ac691f63bdd487c2fa19c60"
   },
   {
     "manifest": {
@@ -953,6 +1735,224 @@
     "standard_version": "1.1",
     "manifest": {
       "manifest_version": 1,
+      "id": "nodepulse-tcproute",
+      "name": "TCP 回程线路检测",
+      "version": "0.1.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "network.tcp_route"
+      ],
+      "parameters": {
+        "region": {
+          "type": "enum",
+          "choices": [
+            "bj",
+            "sh",
+            "gd",
+            "sc"
+          ],
+          "default": "bj"
+        },
+        "carriers": {
+          "type": "enum_list",
+          "choices": [
+            "ct",
+            "cu",
+            "cm"
+          ],
+          "default": [
+            "ct",
+            "cu",
+            "cm"
+          ]
+        },
+        "ip": {
+          "type": "enum",
+          "choices": [
+            "4",
+            "6"
+          ],
+          "default": "4"
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "default": 2
+        },
+        "max_hops": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 25,
+          "default": 24
+        },
+        "timeout_ms": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 800,
+          "default": 500
+        }
+      },
+      "limits": {
+        "timeout_sec": 75,
+        "stdout_bytes": 65536,
+        "stderr_bytes": 1024,
+        "memory_mib": 32,
+        "min_interval_sec": 120
+      },
+      "cache_ttl_sec": 300,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 3221344,
+          "sha256": "ae9ec44cf586bb912b4122ee2732745ff39c8eb3498878023cd44a338e4bc3f8",
+          "signature": "e8d0a86ce082d6920c1cb40a308b22ed2a81e47ae49f3630d2fff9f7c1fb7f5d0fa9c5c6e1649b1f2820427479eb32b7bed799db6504ca1173fefb841e59270d"
+        },
+        "linux-x86_64": {
+          "bytes": 3276904,
+          "sha256": "bb0e4da0d7c14f78c04ea348915a007ee7efda52dcfcf53e67a2f81bcf94bca3",
+          "signature": "ee3799c3d318a7f2d6ddff3db2f627d21db0b2fd49e3906fc1ec1613ed65d926aa9902c7427bc58b1645f0abb00bba2ca138a3e3db36c016b8678cd4423ee90a"
+        }
+      }
+    },
+    "metadata": {
+      "author": "FeatherProbe",
+      "description": "查看所选节点到国内三网测试点的 IPv4 或 IPv6 回程。按轮展示逐跳地址、延迟和途经 AS。仅使用固定测试点的 TCP 80，目标可见节点出口 IP。需本机明确授权 Agent 代测，插件只做离线归属匹配。结果可能含内网地址。",
+      "icon": "network",
+      "min_agent_version": "0.13.0"
+    },
+    "report": {
+      "row_key": [
+        "target",
+        "round",
+        "hop"
+      ],
+      "min_rows": 1,
+      "max_rows": 225,
+      "fields": {
+        "target": {
+          "type": "enum",
+          "label": "回程目标",
+          "choices": [
+            "bj_ct",
+            "bj_cu",
+            "bj_cm",
+            "sh_ct",
+            "sh_cu",
+            "sh_cm",
+            "gd_ct",
+            "gd_cu",
+            "gd_cm",
+            "sc_ct",
+            "sc_cu",
+            "sc_cm"
+          ]
+        },
+        "ip": {
+          "type": "enum",
+          "label": "地址族",
+          "choices": [
+            "4",
+            "6"
+          ]
+        },
+        "round": {
+          "type": "integer",
+          "label": "轮次",
+          "minimum": 1,
+          "maximum": 3
+        },
+        "hop": {
+          "type": "integer",
+          "label": "跳数",
+          "minimum": 1,
+          "maximum": 25
+        },
+        "address": {
+          "type": "string",
+          "label": "响应地址",
+          "max_length": 39,
+          "nullable": true
+        },
+        "rtt_ms": {
+          "type": "number",
+          "label": "往返延迟",
+          "minimum": 0,
+          "maximum": 75000,
+          "unit": "ms",
+          "nullable": true
+        },
+        "asn": {
+          "type": "integer",
+          "label": "AS 编号",
+          "minimum": 1,
+          "maximum": 4294967295,
+          "nullable": true
+        },
+        "country": {
+          "type": "string",
+          "label": "AS 登记地",
+          "max_length": 2,
+          "nullable": true
+        },
+        "status": {
+          "type": "enum",
+          "label": "状态",
+          "choices": [
+            "hop",
+            "timeout",
+            "unknown",
+            "reached",
+            "refused",
+            "unreachable",
+            "dns_failed",
+            "no_public_address",
+            "unavailable",
+            "no_listener",
+            "deadline"
+          ]
+        },
+        "line": {
+          "type": "enum",
+          "label": "途经网络",
+          "choices": [
+            "ct163",
+            "cn2",
+            "cu4837",
+            "cu9929",
+            "cug",
+            "cmi",
+            "cmin2",
+            "cmnet",
+            "cernet",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "target",
+          "ip",
+          "round",
+          "hop",
+          "address",
+          "asn",
+          "country",
+          "line",
+          "rtt_ms",
+          "status"
+        ]
+      }
+    ],
+    "descriptor_sha256": "c620d3f5597d7e29ee24340c81c9784d6aee891d4f562317ccc886674444ecf5"
+  },
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
       "id": "nodepulse-trace",
       "name": "路由跟踪工具",
       "version": "0.1.0",
@@ -1085,5 +2085,299 @@
       }
     ],
     "descriptor_sha256": "81d0022b2bf562f9131cd99e3ed45117b1faaef63378266862795ca697563b6c"
+  },
+  {
+    "standard_version": "1.1",
+    "manifest": {
+      "manifest_version": 1,
+      "id": "nodepulse-trinet",
+      "name": "全国三网质量",
+      "version": "0.1.0",
+      "schema_version": 1,
+      "category": "network",
+      "permissions": [
+        "network.tcp_connect"
+      ],
+      "parameters": {
+        "regions": {
+          "type": "enum_list",
+          "choices": [
+            "bj",
+            "tj",
+            "he",
+            "sx",
+            "nm",
+            "ln",
+            "jl",
+            "hl",
+            "sh",
+            "js",
+            "zj",
+            "ah",
+            "fj",
+            "jx",
+            "sd",
+            "ha",
+            "hb",
+            "hn",
+            "gd",
+            "gx",
+            "hi",
+            "cq",
+            "sc",
+            "gz",
+            "yn",
+            "xz",
+            "sn",
+            "gs",
+            "qh",
+            "nx",
+            "xj"
+          ],
+          "default": [
+            "bj",
+            "sh",
+            "gd"
+          ]
+        },
+        "carriers": {
+          "type": "enum_list",
+          "choices": [
+            "ct",
+            "cu",
+            "cm"
+          ],
+          "default": [
+            "ct",
+            "cu",
+            "cm"
+          ]
+        },
+        "ip": {
+          "type": "enum",
+          "choices": [
+            "4",
+            "6"
+          ],
+          "default": "4"
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 3,
+          "maximum": 5,
+          "default": 3
+        }
+      },
+      "limits": {
+        "timeout_sec": 120,
+        "memory_mib": 32,
+        "stdout_bytes": 32768,
+        "stderr_bytes": 1024,
+        "min_interval_sec": 300
+      },
+      "cache_ttl_sec": 120,
+      "artifacts": {
+        "linux-aarch64": {
+          "bytes": 442752,
+          "sha256": "1477dcb7ecd77927d70b8750f1082194d3f32b341b04a0935f8a11293c1c3bdc",
+          "signature": "9a10597266007264b381345fa5826b3a803b358050668b4f82ad63f6b78e672c2072a5238f71cb2e60beb04ece83a9139195fa64a1f936f5156caa6479f54f00"
+        },
+        "linux-x86_64": {
+          "bytes": 493136,
+          "sha256": "d0f203eb109744e7e14fac4b11f0c93e275e41827c41634f906c261be1a65990",
+          "signature": "0a589c456b25e223333260b8a87723b20092c3d9fbd64a76eaed6554a83e1ccdbc867918940787b5b6d9811ccd7f4776dd40654a41a6c08e4ad1a2055599cc0a"
+        }
+      }
+    },
+    "metadata": {
+      "author": "FeatherProbe",
+      "description": "观察所选节点至 31 个省级地区电信、联通、移动测试点的 TCP 建连时间与超时次数。仅连接 Zstatic 目录固定域名的 80 端口，不发送应用数据。目标可见节点出口 IP。仅供个人连通性测试与研究参考。",
+      "icon": "network",
+      "min_agent_version": "0.13.0"
+    },
+    "report": {
+      "row_key": [
+        "region",
+        "carrier",
+        "ip"
+      ],
+      "min_rows": 1,
+      "max_rows": 93,
+      "fields": {
+        "region": {
+          "type": "enum",
+          "label": "地区",
+          "choices": [
+            "bj",
+            "tj",
+            "he",
+            "sx",
+            "nm",
+            "ln",
+            "jl",
+            "hl",
+            "sh",
+            "js",
+            "zj",
+            "ah",
+            "fj",
+            "jx",
+            "sd",
+            "ha",
+            "hb",
+            "hn",
+            "gd",
+            "gx",
+            "hi",
+            "cq",
+            "sc",
+            "gz",
+            "yn",
+            "xz",
+            "sn",
+            "gs",
+            "qh",
+            "nx",
+            "xj"
+          ]
+        },
+        "carrier": {
+          "type": "enum",
+          "label": "运营商",
+          "choices": [
+            "ct",
+            "cu",
+            "cm"
+          ]
+        },
+        "ip": {
+          "type": "enum",
+          "label": "地址族",
+          "choices": [
+            "4",
+            "6"
+          ]
+        },
+        "status": {
+          "type": "enum",
+          "label": "状态",
+          "choices": [
+            "ok",
+            "partial",
+            "timeout",
+            "refused",
+            "unreachable",
+            "dns_failed",
+            "no_public_address",
+            "deadline",
+            "unavailable"
+          ]
+        },
+        "attempts": {
+          "type": "integer",
+          "label": "尝试",
+          "minimum": 0,
+          "maximum": 5,
+          "unit": "count"
+        },
+        "successful": {
+          "type": "integer",
+          "label": "成功",
+          "minimum": 0,
+          "maximum": 5,
+          "unit": "count"
+        },
+        "timeouts": {
+          "type": "integer",
+          "label": "超时",
+          "minimum": 0,
+          "maximum": 5,
+          "unit": "count"
+        },
+        "refused": {
+          "type": "integer",
+          "label": "拒绝",
+          "minimum": 0,
+          "maximum": 5,
+          "unit": "count"
+        },
+        "unreachable": {
+          "type": "integer",
+          "label": "不可达",
+          "minimum": 0,
+          "maximum": 5,
+          "unit": "count"
+        },
+        "median_ms": {
+          "type": "number",
+          "label": "中位延迟",
+          "minimum": 0,
+          "maximum": 120000,
+          "unit": "ms",
+          "nullable": true
+        },
+        "min_ms": {
+          "type": "number",
+          "label": "最小延迟",
+          "minimum": 0,
+          "maximum": 120000,
+          "unit": "ms",
+          "nullable": true
+        },
+        "max_ms": {
+          "type": "number",
+          "label": "最大延迟",
+          "minimum": 0,
+          "maximum": 120000,
+          "unit": "ms",
+          "nullable": true
+        },
+        "jitter_ms": {
+          "type": "number",
+          "label": "抖动",
+          "minimum": 0,
+          "maximum": 120000,
+          "unit": "ms",
+          "nullable": true
+        }
+      }
+    },
+    "views": [
+      {
+        "type": "table",
+        "columns": [
+          "region",
+          "carrier",
+          "ip",
+          "status",
+          "median_ms",
+          "jitter_ms",
+          "min_ms",
+          "max_ms",
+          "successful",
+          "attempts",
+          "timeouts",
+          "refused",
+          "unreachable"
+        ]
+      },
+      {
+        "type": "status",
+        "field": "status",
+        "positive": [
+          "ok"
+        ],
+        "negative": [
+          "timeout",
+          "refused",
+          "unreachable",
+          "dns_failed",
+          "no_public_address",
+          "deadline",
+          "unavailable"
+        ]
+      }
+    ],
+    "descriptor_sha256": "98d24757a7694a245291a445a1efbfd812f5309e8cd2fc62edddad4b0396eed6"
   }
 ]

@@ -47,7 +47,7 @@ const pluginStore = (() => {
   const displayVersion = p => listing(p)?.version || p.version;
   const origin = p => {
     if (!available(p) || !signed(p)) return null;
-    if (benchmarkPlugin(p) || ["nodepulse-media","nodepulse-load","nodepulse-backtrace","nodepulse-trace","nodepulse-docker","nodepulse-security","nodepulse-ipquality"].includes(p.id))
+    if (benchmarkPlugin(p) || regionSpeedPlugin(p) || mailcheckPlugin(p) || netdiagPlugin(p) || trinetPlugin(p) || tcpRoutePlugin(p) || ["nodepulse-media","nodepulse-load","nodepulse-backtrace","nodepulse-trace","nodepulse-docker","nodepulse-security","nodepulse-ipquality"].includes(p.id))
       return {label:"官方插件",tone:"info"};
     const proof = listing(p)?.community;
     if (!proof || proof.id !== p.id || proof.version !== p.version ||
@@ -60,7 +60,9 @@ const pluginStore = (() => {
     const key = listing(p)?.category || p.category;
     return Object.hasOwn(categories,key) && key !== "all" ? key : "tools";
   };
-  const intro = p => listing(p)?.description || (p.id === "nodepulse-media" && p.parameters?.services?.choices
+  const intro = p => listing(p)?.description || (p.id === "nodepulse-media" && p.version === "0.2.0"
+    ? "按 IPv4 和 IPv6 检测公开页面、地区依据及访问范围。向 Google 公共 DNS 查询所选域名，不验证订阅、播放或对话权限。"
+    : p.id === "nodepulse-media" && p.parameters?.services?.choices
     ? `检测 ${p.parameters.services.choices.length} 个流媒体与 AI 服务的可达性及地区提示。`
     : p.metadata?.description || p.name);
   const minimum = p => pluginMinimum(p) ? `<span>Agent ≥ v${esc(pluginMinimum(p))}</span>` : "";
@@ -414,6 +416,77 @@ const pluginStore = (() => {
     $("ps-pages").querySelector("[data-ps=next]").disabled = pageIndex === pages-1;
   }
 
+  // A failure belongs to a particular download, not every future interaction
+  // with this node. Retire it on an inventory or catalog change.
+  function currentTask(n,info) {
+    const task = n && pluginChange(n.id,product.id);
+    if (!task?.error || task.pending) return task;
+    if (task.version !== product.version || task.descriptor !== product.descriptor_sha256 ||
+        task.agent_version !== n.hello?.agent_version || task.arch !== n.hello?.arch ||
+        (info.reported && (task.from_version !== info.entry?.version ||
+          task.from_descriptor !== info.entry?.descriptor_sha256 || task.from_enabled !== info.entry?.enabled)))
+      return null;
+    return task;
+  }
+
+  function diagnosis(n,info,task) {
+    if (!n?.online || info.unsupported || info.waiting || task?.pending) return null;
+    const blocked = (title,hint) => ({stage:"安装条件",title,hint});
+    if (info.badArch) return blocked(n.hello.arch ? "没有适配该架构的安装包" : "无法确认节点架构",
+      "此插件提供 Linux "+linux(product).map(k=>platforms[k]).join(" 和 ")+" 安装包。请核对节点架构，勿强制安装其他架构的程序。");
+    if (info.oldOrigin) return blocked("Agent 使用旧仓库地址",pluginOriginHint);
+    if (info.needsUpgrade) {
+      const minimum = pluginMinimum(product);
+      const required = minimum && !pluginAgentAtLeast(n.hello.agent_version,minimum);
+      return blocked(required ? "Agent 版本过低" : "Agent 缺少所需的插件能力",
+        (required ? "请将 Agent 升级到 v"+minimum+" 或更高版本。" : "请升级 Agent 并确认节点上报所需的插件能力。")+
+        (minimum && state.agentRelease?.version && !pluginAgentAtLeast(state.agentRelease.version,minimum) ?
+          "当前面板提供的升级版本仍低于要求，暂时无法一键安装。" : "等待节点重新上线并上报清单后再试。"));
+    }
+    if (info.mismatch) return blocked("已安装的插件描述不匹配",
+      "请核对节点上的签名和描述摘要。为避免覆盖未知文件，已暂停此插件的管理和运行。");
+    if (!task?.error || !["install","update"].includes(task.action)) return null;
+    const verb = mediaVerbs[task.action];
+    if (task.uncertain) return {stage:"核对状态",title:verb+"结果未确认",
+      hint:"未收到有效的完成回执。请先刷新节点清单，确认已安装的版本和启停状态，再决定是否重试。",uncertain:true};
+    const issue = pluginInstallFailure(task.code,task.diagnostic,task.agent_version);
+    const retained = task.action === "update" && task.retained_version && task.retained_version === info.entry?.version;
+    return {...issue,failed:true,title:verb+"失败 · "+issue.title,code:task.code,
+      retained:retained ? "节点确认保留 v"+info.entry.version+"，仍处于"+(info.entry.enabled?"启用":"停用")+"状态。" : ""};
+  }
+
+  function diagnosticView(issue) {
+    if (!issue) return "";
+    const code = [issue.code,issue.diagnostic].filter(Boolean).join(" / ");
+    const tag = pluginReleaseTag(product);
+    const release = issue.failed && tag && signed(product) ?
+      `<a class="ps-link" href="${githubReleases}/tag/${tag}" target="_blank" rel="noreferrer noopener">核对发布文件${icon("arrow-up-right",14)}</a>` : "";
+    return `<section class="ps-diagnosis" data-tone="${issue.failed ? "danger" : "warning"}" role="${issue.failed ? "alert" : "status"}">
+      ${icon("circle-alert",19)}<div>
+        <div class="ps-fault-title"><strong>${esc(issue.title)}</strong><span>${esc(issue.stage)}</span></div>
+        <p>${esc(issue.hint)}</p>
+        ${issue.retained ? `<p class="ps-retained">${icon("circle-check",15)}${esc(issue.retained)}</p>` : ""}
+        ${issue.uncertain ? button("sync",icon("refresh-cw",14)+"刷新节点清单","ps-link") : ""}
+        ${code ? `<div class="ps-fault-tools"><code>${esc(code)}</code>${release}
+          ${button("copy-issue",icon("copy",14)+"复制诊断信息","ps-link")}</div>` : ""}
+      </div></section>`;
+  }
+
+  // Copy only bounded identifiers and fixed explanations. No node names,
+  // addresses, credentials, request IDs, URLs or raw Agent errors.
+  async function copyIssue(n) {
+    if (!n || n.id !== target || !product) return;
+    const info = pluginInfo(n,product);
+    const issue = diagnosis(n,info,currentTask(n,info));
+    if (!issue?.failed) return;
+    const version = v => pluginAgentAtLeast(v,"0.0.0") ? "v"+v : "未知";
+    const platform = Object.hasOwn(platforms,"linux-"+n.hello.arch) ? "linux-"+n.hello.arch : "未知";
+    const text = [product.id+" "+version(product.version),"Agent "+version(n.hello.agent_version)+" · "+platform,
+      issue.title,[issue.code,issue.diagnostic].filter(Boolean).join(" / "),issue.retained,issue.hint].filter(Boolean).join("\n");
+    try { await navigator.clipboard.writeText(text); toast("已复制诊断信息"); }
+    catch { if (n.id === target && !$("ps-dialog").open) dialog("手动复制诊断信息","<pre>"+esc(text)+"</pre>",n); }
+  }
+
   function installHint(node, info, task) {
     if (info.unsupported) return "当前版本暂未适配此插件。";
     if (!node) return "选择一台服务器，核对名称和 ID 后再确认安装。";
@@ -421,7 +494,7 @@ const pluginStore = (() => {
     if (task?.pending) return "正在等待该服务器确认操作结果。";
     if (info.waiting) return "正在等待 Agent 上报插件清单。";
     if (info.oldOrigin) return pluginOriginHint;
-    if (info.needsUpgrade && benchmarkPlugin(product)) return benchmarkUpgradeHint(product);
+    if (info.needsUpgrade && (benchmarkPlugin(product) || regionSpeedPlugin(product))) return benchmarkUpgradeHint(product);
     if (info.action === "install") return "仅安装到这台服务器。安装后默认停用，可在服务器页面启动。";
     if (info.action === "update") return "仅更新这台服务器上的插件，保留当前启停状态。";
     if (canOpenRunner(info)) return "进入插件页可查看这台服务器的检测设置和报告。";
@@ -437,8 +510,10 @@ const pluginStore = (() => {
       return;
     }
     const info = pluginInfo(n,product);
-    const task = n && pluginChange(n.id,product.id);
-    $("ps-hint").textContent = installHint(n,info,task);
+    const task = currentTask(n,info);
+    const issue = diagnosis(n,info,task);
+    $("ps-hint").parentElement.hidden = !!issue;
+    $("ps-hint").textContent = issue ? "" : installHint(n,info,task);
     if (!n) {
       const servers = [...state.servers.values()].filter(s => s.online);
       const count = servers.filter(s => pluginInfo(s,product).entry).length;
@@ -452,7 +527,7 @@ const pluginStore = (() => {
         ${serverName(n)}${onlineLabel(n)}
         <div class="ps-state">${statusBadge(n,info,task)}<small>${esc(detail)}</small></div>
         <div class="ps-action">${nodeAction(n,info,task)}</div>
-        ${task?.error && task.action === info.action ? `<div class="ps-error" role="alert">${icon("circle-alert")}${esc(task.error)}</div>` : ""}
+        ${diagnosticView(issue)}
         ${pluginAccess(product).ssh ? collectorRow(n,info,task) : ""}
       </div>`;
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.ps : null;
@@ -552,6 +627,7 @@ const pluginStore = (() => {
         ? button("update", icon("arrow-up",15)+(retry ? "重试更新" : "确认更新"), "ps-soft")
         : button("install", icon("download",15)+(retry ? "重试安装" : "确认安装"), "ps-primary");
     }
+    if (info.badArch || info.mismatch) return button("help","查看详情","ps-link");
     if (info.oldOrigin) return button("help","查看升级命令"+icon("chevron-right",14),"ps-link");
     if (info.needsUpgrade) return button("help","升级授权"+icon("chevron-right",14),"ps-link");
     if (canOpenRunner(info))
@@ -635,6 +711,7 @@ const pluginStore = (() => {
         finally { reload.forEach(b => b.disabled = false); }
         break;
       }
+      case "copy-issue": await copyIssue(node); break;
       case "guide": howTo(); break;
       case "about": about(); break;
       case "help": if (node) nodeHelp(node); break;
@@ -656,8 +733,9 @@ const pluginStore = (() => {
     const command = state.agentRelease?.authorize;
     if (!command) return "<p>正在等待已核验的 Agent 发布信息，请刷新面板后重试。</p>";
     const version = product && pluginMinimum(product);
-    if (product && benchmarkPlugin(product) && !pluginAgentAtLeast(state.agentRelease?.version,version))
-      return "<p>"+benchmarkUpgradeHint(product)+" 当前面板提供的 Agent 安装版本过低。</p>";
+    if (version && !pluginAgentAtLeast(state.agentRelease?.version,version))
+      return "<p>"+((benchmarkPlugin(product) || regionSpeedPlugin(product)) ? benchmarkUpgradeHint(product) :
+        "此插件需要 Agent v"+esc(version)+" 或更高版本。")+" 当前面板提供的 Agent 安装版本过低。</p>";
     const required = version ? `此插件需要 Agent v${esc(version)} 或更高版本${product.metadata ? "，并支持通用插件" : ""}。`
       : "Media 至少需要 Agent v0.3.0。通用插件请核对商店详情中的最低版本及节点能力。";
     return `<p>${required} 一键安装要求 Agent 以 root 身份连接 WSS 面板并获得本机授权。</p>
@@ -689,9 +767,15 @@ const pluginStore = (() => {
       ${signed(p) && pluginReleaseTag(p) ? `<dt>发布来源</dt><dd><a href="${githubReleases}/tag/${pluginReleaseTag(p)}" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a></dd>` : ""}
       ${row("权限等级",pluginAccess(p).label)}
       ${row("基础权限",pluginPermissionText(p))}
+      ${mailcheckPlugin(p) ? row("外部查询",mailcheckNotice+"仅手动运行，不支持公开分享。") : ""}
+      ${netdiagPlugin(p) ? row("外部查询",netdiagNotice+"仅手动运行，报告不含地址和端口，不支持公开分享。") : ""}
       ${pluginAccess(p).ssh ? row("可选高级权限","SSH 登录失败统计可在商店按节点安装官方采集器。安装、卸载和每次统计都需通过动态码或 Telegram 单独授权。") : ""}
-      ${benchmarkPlugin(p) ? row("资源提示","每次运行前单独确认。单线程测评可能占满一个 CPU 核心，磁盘项最多写入并读回 256 MiB 临时文件。安装不会自动运行。"+
-          (p.version === "0.2.0" ? "网络测速默认关闭，可单独测或与硬件一起测。开启后，speed.cloudflare.com 可见节点出口 IP，上下行有效载荷合计上限可设为 10–500 MiB，协议开销另计。" : ""))
+      ${tcpRoutePlugin(p) ? row("本机代测","须在节点显式开启 TCP 回程代测，并使用 Agent 已审核的插件版本。Agent 仅向固定测试点的 TCP 80 端口发起连接，插件自身无法联网。逐跳地址可能包含内网 IP，报告仅供私下查看和导出。") : ""}
+      ${benchmarkPlugin(p) ? row("资源提示","每次运行前单独确认。单线程测评可能占满一个 CPU 核心，安装不会自动运行。"+
+          (p.version === "0.4.0" ? "多核对照需单独授权 2–4 个线程，沿用现有 CPU 配额。内存深测增加顺序读写和随机访问延迟。" : "")+
+          (p.parameters.disk_mode ? "临时文件最大 256 MiB，默认顺序读写。开启 4 KiB 随机读写后，含初始化累计最多写入 272 MiB。" : "磁盘项最多写入并读回 256 MiB 临时文件。")+
+          (p.version !== "0.1.0" ? "网络测速默认关闭，可单独测或与硬件一起测。开启后，speed.cloudflare.com 可见节点出口 IP，上下行有效载荷合计上限可设为 10–500 MiB，协议开销另计。" : ""))
+        : regionSpeedPlugin(p) ? row("流量提示","每次测速前单独确认。所有地点和方向共享 10–100 MiB 有效载荷上限，实际计费另含协议开销。测试点可见节点出口 IP。不支持定时或公开分享。")
         : pluginAccess(p).highCost ? row("资源提示","高消耗，运行前需确认预算") : ""}
       ${linux(p).map(k => row("Linux "+platforms[k],fmtBytes(p.artifacts[k].bytes))).join("")}
       ${row("校验方式",p.standard_version === "1.1" ? "描述和程序双签名 · SHA-256" : signed(p) ? "Ed25519 + SHA-256" : "SHA-256")}
@@ -715,9 +799,9 @@ const pluginStore = (() => {
       infoOnly(`节点离线，重新连接并上报清单后才能确认安装状态。<br>上次上报 · ${esc(fmtDateTime(info.time))}`);
     } else if (info.mismatch) {
       infoOnly("节点上报的描述摘要缺失或与商店中的同版本描述不一致。请核对节点上的签名和文件，面板已暂停此插件的管理和运行。");
-    } else if (arch && !linux(product).includes("linux-"+arch)) {
-      infoOnly("此插件暂不支持该节点的架构。");
-    } else if (info.needsUpgrade && benchmarkPlugin(product) &&
+    } else if (info.badArch || (arch && !linux(product).includes("linux-"+arch))) {
+      infoOnly("请核对节点上报的架构。此插件支持 Linux "+linux(product).map(k=>platforms[k]).join(" 和 ")+"。");
+    } else if (info.needsUpgrade && (benchmarkPlugin(product) || regionSpeedPlugin(product)) &&
                !pluginAgentAtLeast(state.agentRelease?.version,pluginMinimum(product))) {
       infoOnly(benchmarkUpgradeHint(product)+" 当前面板提供的 Agent 安装版本过低。");
     } else if (info.oldOrigin) {

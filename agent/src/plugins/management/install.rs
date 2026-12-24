@@ -1,6 +1,9 @@
 //! The control plane may select a signed release, never a URL, command or path.
 //! Background work only stages a file. Only the owning live session can commit it.
 pub(in crate::plugins) mod collector;
+mod diagnostic;
+pub(super) use diagnostic::InstallResult;
+use diagnostic::{InstallError, Origin, ReleaseResolver};
 pub(in crate::plugins) mod generic;
 use super::{plugin_dir, protected_file, trusted_dir, unlink_checked, Result, DENIED, ID, MEDIA};
 use ring::signature::{UnparsedPublicKey, ED25519};
@@ -88,7 +91,7 @@ struct Release {
 }
 
 impl Release {
-    fn parse(msg: &Value) -> Result<Self> {
+    fn parse(msg: &Value) -> InstallResult<Self> {
         let release = Self {
             version: msg["version"].as_str().ok_or(INVALID)?.into(),
             release: serde_json::from_value(msg["release"].clone()).map_err(|_| INVALID)?,
@@ -97,9 +100,9 @@ impl Release {
         Ok(release)
     }
 
-    fn verify(&self) -> Result<()> {
+    fn verify(&self) -> InstallResult<()> {
         if version(&self.version)? < [0, 1, 0] {
-            return Err(INVALID);
+            return Err(INVALID.into());
         }
         self.release
             .verify(KEY, ID, &self.version, &format!("linux-{ARCH}"))
@@ -107,22 +110,28 @@ impl Release {
 }
 
 impl Artifact {
-    fn verify(&self, key: &str, id: &str, version: &str, platform: &str) -> Result<()> {
+    fn verify(&self, key: &str, id: &str, version: &str, platform: &str) -> InstallResult<()> {
         let Artifact {
             bytes,
             sha256,
             signature,
         } = self;
         if !(1..=MAX_BYTES).contains(bytes) {
-            return Err(INVALID);
+            return Err(INVALID.into());
         }
         hex::<32>(sha256)?;
         let payload =
             format!("nodepulse-release-v1\n{id}\n{version}\n1\n{platform}\n{bytes}\n{sha256}\n");
-        UnparsedPublicKey::new(&ED25519, hex::<32>(key.trim())?)
-            .verify(payload.as_bytes(), &hex::<64>(signature)?)
-            .map_err(|_| INVALID)
+        verify_signature(key, payload.as_bytes(), signature)
     }
+}
+
+fn verify_signature(key: &str, data: &[u8], signature: &str) -> InstallResult<()> {
+    let invalid = InstallError::Verification("signature_invalid");
+    let bytes = hex::<64>(signature).map_err(|_| invalid)?;
+    UnparsedPublicKey::new(&ED25519, hex::<32>(key.trim())?)
+        .verify(data, &bytes)
+        .map_err(|_| invalid)
 }
 
 // Receipts are indexed by digest so the existing binary and its signature
@@ -138,7 +147,7 @@ pub(in crate::plugins) fn signed_version(hash: &str, bytes: u64) -> Result<Strin
     if data.release.bytes != bytes || data.release.sha256 != hash {
         return Err(INVALID);
     }
-    data.verify()?;
+    data.verify().map_err(InstallError::code)?;
     Ok(data.version)
 }
 
@@ -247,29 +256,39 @@ fn previous(dir: &File, update: bool, target: &str) -> Result<Option<Previous>> 
     }))
 }
 
-fn transfer(temp: &mut Temp, release: &Artifact, reader: impl Read) -> Result<()> {
+fn transfer(temp: &mut Temp, release: &Artifact, reader: impl Read) -> InstallResult<()> {
     transfer_pinned(temp, release.bytes, &release.sha256, reader)
 }
 
-fn transfer_pinned(temp: &mut Temp, bytes: u64, sha256: &str, reader: impl Read) -> Result<()> {
+fn transfer_pinned(
+    temp: &mut Temp,
+    bytes: u64,
+    sha256: &str,
+    reader: impl Read,
+) -> InstallResult<()> {
     let mut stream = reader.take(bytes + 1);
     let mut hash = ring::digest::Context::new(&ring::digest::SHA256);
     let mut buf = [0; 16384];
     let mut count = 0;
     loop {
-        let n = stream.read(&mut buf).map_err(|_| NETWORK)?;
+        let n = stream
+            .read(&mut buf)
+            .map_err(|_| InstallError::Download("transfer_interrupted"))?;
         if n == 0 {
             break;
         }
         count += n as u64;
         if count > bytes {
-            return Err(INVALID);
+            return Err(InstallError::Verification("size_mismatch"));
         }
         hash.update(&buf[..n]);
         temp.file.write_all(&buf[..n]).map_err(|_| FAILED)?;
     }
-    if count != bytes || hash.finish().as_ref() != hex::<32>(sha256)? {
-        return Err(INVALID);
+    if count != bytes {
+        return Err(InstallError::Verification("size_mismatch"));
+    }
+    if hash.finish().as_ref() != hex::<32>(sha256)? {
+        return Err(InstallError::Verification("digest_mismatch"));
     }
     Ok(())
 }
@@ -308,13 +327,17 @@ impl<'a> GitHubRelease<'a> {
         )
     }
 
-    fn fetch(&self, asset: Asset, seconds: u64) -> Result<Response<ureq::Body>> {
-        let client: ureq::Agent = ureq::Agent::config_builder()
+    fn fetch(&self, asset: Asset, seconds: u64) -> InstallResult<Response<ureq::Body>> {
+        let config = ureq::Agent::config_builder()
             .https_only(true)
             .proxy(None)
             .max_redirects(0)
-            .build()
-            .into();
+            .build();
+        let client = ureq::Agent::with_parts(
+            config,
+            ureq::unversioned::transport::DefaultConnector::default(),
+            ReleaseResolver,
+        );
         self.fetch_with(asset, Duration::from_secs(seconds), |url, remaining| {
             client
                 .get(url)
@@ -323,7 +346,6 @@ impl<'a> GitHubRelease<'a> {
                 .timeout_global(Some(remaining))
                 .build()
                 .call()
-                .map_err(|_| NETWORK)
         })
     }
 
@@ -334,17 +356,19 @@ impl<'a> GitHubRelease<'a> {
         &self,
         asset: Asset,
         budget: Duration,
-        mut get: impl FnMut(&str, Duration) -> Result<Response<B>>,
-    ) -> Result<Response<B>> {
+        mut get: impl FnMut(&str, Duration) -> std::result::Result<Response<B>, ureq::Error>,
+    ) -> InstallResult<Response<B>> {
         let start = Instant::now();
-        let mut response = get(&self.url(asset), budget)?;
+        let mut origin = Origin::GitHub;
+        let mut response = get(&self.url(asset), budget).map_err(|e| origin.transport(e))?;
         if matches!(response.status().as_u16(), 301 | 302 | 303 | 307 | 308) {
+            let blocked = InstallError::Download("redirect_blocked");
             let mut locations = response.headers().get_all(LOCATION).iter();
             let target = locations
                 .next()
                 .and_then(|v| v.to_str().ok())
-                .ok_or(NETWORK)?;
-            let uri = target.parse::<Uri>().map_err(|_| NETWORK)?;
+                .ok_or(blocked)?;
+            let uri = target.parse::<Uri>().map_err(|_| blocked)?;
             if locations.next().is_some()
                 || target.contains(['#', '\\'])
                 || uri.scheme_str() != Some("https")
@@ -353,16 +377,17 @@ impl<'a> GitHubRelease<'a> {
                     Some("release-assets.githubusercontent.com" | "objects.githubusercontent.com")
                 )
             {
-                return Err(NETWORK);
+                return Err(blocked);
             }
             let remaining = budget.saturating_sub(start.elapsed());
             if remaining.is_zero() {
-                return Err(NETWORK);
+                return Err(InstallError::Download("github_timeout"));
             }
-            response = get(target, remaining)?;
+            origin = Origin::Cdn;
+            response = get(target, remaining).map_err(|e| origin.transport(e))?;
         }
         if response.status() != 200 {
-            return Err(NETWORK);
+            return Err(origin.status(response.status().as_u16()));
         }
         Ok(response)
     }
@@ -380,11 +405,11 @@ pub(in crate::plugins) struct Download {
     pub(super) action: String,
     before: Option<Previous>,
     deadline: Instant,
-    rx: Receiver<Result<(Temp, Staged)>>,
+    rx: Receiver<InstallResult<(Temp, Staged)>>,
 }
 
 impl Download {
-    pub(super) fn start(msg: &Value, id: &str, action: &str) -> Result<Self> {
+    pub(super) fn start(msg: &Value, id: &str, action: &str) -> InstallResult<Self> {
         let dir = plugin_dir()?;
         let plugin = msg["plugin"].as_str().ok_or(INVALID)?;
         let version = msg["version"].as_str().ok_or(INVALID)?;
@@ -393,7 +418,13 @@ impl Download {
             previous(&dir, action == "update", version)?
         } else {
             generic::check_request(msg)?;
-            generic::previous(&dir, action == "update", plugin, version, None)?
+            generic::previous(
+                &dir,
+                action == "update",
+                plugin,
+                version,
+                generic::Check::Request(msg),
+            )?
         };
         let mut temp = Temp::new(&dir, id, "bin")?;
         let (tx, rx) = mpsc::sync_channel(1);
@@ -410,7 +441,7 @@ impl Download {
         std::thread::Builder::new()
             .name("plugin-install".into())
             .spawn(move || {
-                let stage = || -> Result<(Temp, Staged)> {
+                let stage = || -> InstallResult<(Temp, Staged)> {
                     let release = if msg["plugin"] == ID {
                         let release = Release::parse(&msg)?;
                         let mut response =
@@ -428,19 +459,20 @@ impl Download {
         Ok(job)
     }
 
-    pub(super) fn poll(&self) -> Option<Result<()>> {
+    pub(super) fn poll(&self) -> Option<InstallResult<()>> {
         if Instant::now() >= self.deadline {
-            return Some(Err("timeout"));
+            return Some(Err("timeout".into()));
         }
         match self.rx.try_recv() {
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some(Err(FAILED)),
+            Err(TryRecvError::Disconnected) => Some(Err(FAILED.into())),
             Ok(result) => Some(result.and_then(|(mut temp, release)| {
                 let dir = plugin_dir()?;
                 match release {
                     Staged::Media(media) => self.commit(&dir, &mut temp, &media),
                     Staged::Generic(package) => generic::commit(self, &dir, &mut temp, package),
                 }
+                .map_err(Into::into)
             })),
         }
     }
@@ -477,7 +509,7 @@ impl Download {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::plugins::{Guard, PATH, VERSION};
+    use crate::plugins::{Guard, PATH};
     use serde_json::json;
     use std::fs;
 
@@ -591,7 +623,7 @@ mod tests {
                         .unwrap()
                 }))
             });
-            assert_eq!(result.unwrap_err(), NETWORK);
+            assert_eq!(result.unwrap_err().code(), NETWORK);
             assert_eq!(calls, expected_calls);
         };
         let second = Duration::from_secs(1);
@@ -647,6 +679,90 @@ mod tests {
     }
 
     #[test]
+    fn download_faults_identify_the_failed_hop_without_echoing_secrets() {
+        use std::io::{Error as IoError, ErrorKind};
+        use ureq::Error;
+        let release = GitHubRelease::new(ID, "0.1.0").unwrap();
+        for cdn in [false, true] {
+            let site = if cdn { "cdn" } else { "github" };
+            for (cause, kind) in [
+                (Error::HostNotFound, "dns"),
+                (Error::Tls("private error"), "tls"),
+                (
+                    Error::Io(IoError::new(
+                        ErrorKind::InvalidData,
+                        rustls::Error::General("private".into()),
+                    )),
+                    "tls",
+                ),
+                (Error::Timeout(ureq::Timeout::Global), "timeout"),
+                (Error::Io(ErrorKind::TimedOut.into()), "timeout"),
+                (Error::Io(ErrorKind::NetworkUnreachable.into()), "connect"),
+                (Error::ConnectionFailed, "connect"),
+                (Error::StatusCode(401), "forbidden"),
+                (Error::StatusCode(403), "forbidden"),
+                (Error::StatusCode(404), "missing"),
+                (Error::StatusCode(410), "missing"),
+                (Error::StatusCode(429), "limited"),
+                (Error::StatusCode(502), "http"),
+            ] {
+                let mut cause = Some(cause);
+                let mut attempts = 0;
+                let error = release
+                    .fetch_with(Asset::Binary, Duration::from_secs(5), |_, _| {
+                        attempts += 1;
+                        if cdn && attempts == 1 {
+                            return Ok(Response::builder()
+                                .status(302)
+                                .header(
+                                    LOCATION,
+                                    "https://objects.githubusercontent.com/artifact?sig=private",
+                                )
+                                .body(())
+                                .unwrap());
+                        }
+                        Err(cause.take().unwrap())
+                    })
+                    .unwrap_err();
+                assert_eq!(attempts, if cdn { 2 } else { 1 });
+                let msg = super::super::response("id", ID, "update", "0.1.0", Err(error));
+                assert_eq!(msg["ok"], false);
+                assert_eq!(msg["code"], NETWORK);
+                assert_eq!(msg["diagnostic"], format!("{site}_{kind}"));
+                assert!(!msg.to_string().contains("private"));
+            }
+        }
+        let unknown = Origin::GitHub.transport(Error::Io(IoError::other("private")));
+        assert_eq!(unknown.code(), NETWORK);
+        assert_eq!(unknown.diagnostic(), None);
+        let response =
+            super::super::response("id", ID, "enable", "0.1.0", Err(Origin::GitHub.status(503)));
+        assert!(response.get("diagnostic").is_none());
+    }
+
+    #[test]
+    fn repository_redirect_and_second_redirect_are_blocked_without_fallback() {
+        let release = GitHubRelease::new(ID, "0.1.0").unwrap();
+        let cdn = "https://release-assets.githubusercontent.com/asset?sig=private";
+        for (location, calls) in [(release.url(Asset::Binary), 1), (cdn.to_owned(), 2)] {
+            let mut requests = 0;
+            let result = release.fetch_with(Asset::Binary, Duration::from_secs(5), |_, _| {
+                requests += 1;
+                Ok(Response::builder()
+                    .status(301)
+                    .header(LOCATION, &location)
+                    .body(())
+                    .unwrap())
+            });
+            assert_eq!(requests, calls);
+            assert_eq!(
+                result.unwrap_err(),
+                InstallError::Download("redirect_blocked")
+            );
+        }
+    }
+
+    #[test]
     fn signature_binds_release() {
         let v = request();
         assert!(Release::parse(&v).is_ok());
@@ -671,6 +787,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("media-install-{}", std::process::id()));
         fs::create_dir(&path).unwrap();
         let dir = File::open(&path).unwrap();
+        super::super::SCRATCH.with(|s| *s.borrow_mut() = Some(dir.try_clone().unwrap()));
         let release = Release::parse(&request()).unwrap();
         let id = "signed-fixture";
         let file = path.join(ID);
@@ -690,7 +807,7 @@ mod tests {
         ] {
             let mut temp = Temp::new(&dir, id, "bin").unwrap();
             assert_eq!(
-                transfer(&mut temp, &release.release, &bytes[..]),
+                transfer(&mut temp, &release.release, &bytes[..]).map_err(InstallError::code),
                 Err(INVALID)
             );
         }
@@ -709,18 +826,19 @@ mod tests {
         assert_eq!(fs::read(&file).unwrap(), fs::read(PATH).unwrap());
         drop(temp);
         assert!(matches!(
-            previous(&dir, true, VERSION),
+            previous(&dir, true, &release.version),
             Err("already_current")
         ));
         assert!(matches!(
             previous(&dir, true, "0.0.1"),
             Err("unsupported_version")
         ));
-        super::super::apply(&dir, "enable", VERSION, true).unwrap();
-        let before = previous(&dir, true, "0.2.0").unwrap();
+        super::super::apply(&dir, "enable", &release.version, true).unwrap();
+        let before = previous(&dir, true, "0.2.1").unwrap();
         assert!(before.unwrap().enabled);
-        super::super::apply(&dir, "uninstall", VERSION, true).unwrap();
+        super::super::apply(&dir, "uninstall", &release.version, true).unwrap();
         assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
+        super::super::SCRATCH.with(|s| *s.borrow_mut() = None);
         fs::remove_dir(path).unwrap();
     }
 }

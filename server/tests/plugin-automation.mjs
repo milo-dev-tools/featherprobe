@@ -7,9 +7,10 @@ import {DatabaseSync} from "node:sqlite";
 import {test} from "node:test";
 import {restoreDescriptor} from "../src/project-catalog.js";
 import {Hub} from "../src/index.js";
-import mediaReport from "../../docs/plugin-v1/media.report.example.json" with {type:"json"};
-import loadReport from "../../plugins/load/report.example.json" with {type:"json"};
-import benchmarkReport from "../../plugins/benchmark/report.example.json" with {type:"json"};
+import mediaReport from "../../plugins/media/next/report.example.json" with {type:"json"};
+import loadReport from "../../plugins/load/next/report.example.json" with {type:"json"};
+import benchmarkReport from "../../plugins/benchmark/deep/report.example.json" with {type:"json"};
+import networkReport from "../../plugins/benchmark/previous/report.example.json" with {type:"json"};
 
 const media = mediaReport.plugin, load = loadReport.plugin, benchmark = benchmarkReport.plugin;
 const interval = 5 * 60_000;
@@ -20,7 +21,11 @@ const notify = {enabled:true,channels:["webhook"],events:["completed"]};
 const mediaParams = {services:["netflix"],ip:"4",jobs:1,timeout:3};
 const scheduled = {schedule:true,interval_min:5,params:mediaParams};
 function report(status="reachable") {
-  return {...mediaReport,results:[{...mediaReport.results[0],status,reason:"should_remain_private"}]};
+  const row = {...mediaReport.results[0]};
+  if (status==="restricted") Object.assign(row,{
+    status,reason:"region_title",access:"region_blocked",region_hint:null,region_source:null,
+  });
+  return {...mediaReport,results:[row]};
 }
 function edit({revision,version,descriptor_sha256,config}, changes) {
   return {revision,version,descriptor_sha256,config:{...config,...changes}};
@@ -114,7 +119,7 @@ async function fixture(t) {
     }
     const inventory=(items=installed,type="plugins_updated")=>send({type,plugins:items,
       capabilities:["plugins_v1","plugin_generic_v1","plugin_benchmark_v1","plugin_ssh_summary_v1"],
-      hostname:"test-host.invalid",agent_version:"0.12.0",arch:"aarch64"});
+      hostname:"test-host.invalid",agent_version:"0.13.0",arch:"aarch64"});
     await inventory(installed,"hello");
     const run=(plugin=media,params=mediaParams)=>request(runs,{plugin,params,refresh:true},202);
     const result=(value=report(),frame=frames.at(-1))=>send({type:"plugin_result",run_id:frame.run_id,report:value});
@@ -197,7 +202,7 @@ test("manual delivery uses selected channels only, deduplicates late frames and 
   assert.equal(f.telegram[0].text,event.message);
   assert.equal(f.telegram[0].link_preview_options.is_disabled,true);
   assert.ok(event.message.includes(event.report_url));
-  assert.doesNotMatch(JSON.stringify([event,f.telegram,a.frames]),/should_remain_private|private_test_|test-host|region_source|results|http_status/);
+  assert.doesNotMatch(JSON.stringify([event,f.telegram,a.frames]),/title_metadata|region_title|catalog_visible|region_blocked|dns_evidence|private_test_|test-host|region_source|results|http_status/);
   const receipt=(await a.get(media)).last_delivery;
   assert.equal(receipt.telegram,"ok");
   assert.equal(receipt.webhook,"ok");
@@ -225,7 +230,7 @@ test("anomaly, cooldown and recovery state survive hibernation without posting t
   }
   assert.deepEqual(f.webhook.map(e=>e.event),["plugin_abnormal","plugin_recovered"]);
   assert.deepEqual(f.telegram,[]);
-  assert.doesNotMatch(JSON.stringify(f.webhook),/should_remain_private|region_hint/);
+  assert.doesNotMatch(JSON.stringify(f.webhook),/title_metadata|region_title|catalog_visible|region_blocked|dns_evidence|region_hint/);
 });
 
 test("numeric thresholds are bound to the selected metric, never a process row or the whole report",async t=>{
@@ -280,7 +285,7 @@ test("the shared DO alarm runs the saved parameters once per slot and skips miss
   assert.equal(events.length,4);
   assert.deepEqual(events.map(e=>e.status),["success","pending","success","pending"]);
   assert.ok(events.every(e=>e.actor==="system" && e.detail.plugin===media));
-  assert.doesNotMatch(JSON.stringify(events),/services|netflix|should_remain_private/);
+  assert.doesNotMatch(JSON.stringify(events),/services|netflix|title_metadata|region_title|catalog_visible|region_blocked|dns_evidence/);
   await a.save(media,defaults);
   await f.alarm(interval);
   assert.equal(a.frames.length,2);
@@ -387,12 +392,18 @@ test("high-cost runs remain interactive, SSH actions and process lists cannot be
   await f.alarm(interval);
   assert.equal(a.frames.length,0);
   await f.request(a.runs,{plugin:benchmark},403);
-  const challenge=await f.request(a.runs,{plugin:benchmark,params:{items:["cpu","memory","disk","network"]},confirmation:"prepare"});
-  const start={plugin:benchmark,params:challenge.params,confirm:true,confirmation_id:challenge.confirmation_id};
+  const params={items:["cpu","memory","disk","network"],cpu_threads:4,memory_mode:"deep"};
+  const challenge=await f.request(a.runs,{plugin:benchmark,params,confirmation:"prepare"});
+  const start={plugin:benchmark,params:challenge.params,confirm:true,multithread_confirmed:true,confirmation_id:challenge.confirmation_id};
   await f.request(a.runs,start,202);
   assert.equal(a.frames.length,1);
   assert.equal(a.frames[0].benchmark.confirmed,true);
-  await a.result(benchmarkReport);
+  assert.equal(a.frames[0].benchmark.multithread_confirmed,true);
+  // The deep sample has no throughput rows. Reuse the measured 10 MiB network fixture.
+  const sample=structuredClone(benchmarkReport);
+  sample.results.splice(9,9,...networkReport.results.slice(9,18));
+  sample.results.push(...networkReport.results.filter(row=>row.rank>0));
+  await a.result(sample);
   assert.equal(f.webhook.length,1);
   assert.equal(f.webhook[0].event,"plugin_completed");
   assert.doesNotMatch(JSON.stringify(f.webhook),/confirmation_id|disk_file_mib|cpu_score/);

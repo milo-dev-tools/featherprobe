@@ -14,8 +14,8 @@
     "category": { "enum": ["network", "system", "benchmark"] },
     "permissions": {
       "type": "array", "uniqueItems": true,
-      "items": { "enum": ["network.https", "network.icmp", "system.read", "cpu.benchmark", "disk.temporary", "network.bulk"] },
-      "if": { "contains": { "const": "network.icmp" } },
+      "items": { "enum": ["network.https", "network.smtp", "network.stun", "network.icmp", "network.tcp_connect", "network.tcp_route", "system.read", "cpu.benchmark", "cpu.multithread", "disk.temporary", "network.bulk"] },
+      "if": { "contains": { "enum": ["network.icmp", "network.tcp_connect", "network.tcp_route"] } },
       "then": { "maxItems": 1 }
     },
     "parameters": {

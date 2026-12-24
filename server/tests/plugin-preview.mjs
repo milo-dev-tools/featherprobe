@@ -4,30 +4,72 @@ import { agentRelease } from "../src/releases.js";
 import { createServer } from "node:http";
 import { readFile, realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { WebSocketServer } from "ws";
 import media from "../../plugins/media/manifest.json" with { type:"json" };
-import loadSample from "../../plugins/load/report.example.json" with { type:"json" };
-import ipSample from "../../plugins/ipquality/report.example.json" with { type:"json" };
+import mediaSample from "../../plugins/media/next/report.example.json" with {type:"json"};
+import loadSample from "../../plugins/load/next/report.example.json" with { type:"json" };
+import ipSample from "../../plugins/ipquality/next/report.example.json" with { type:"json" };
 import traceSample from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtraceSample from "../../plugins/backtrace/report.example.json" with { type:"json" };
 import {benchmarkPlan} from "../src/benchmark-confirmations.js";
-import benchmarkDraft from "../../plugins/benchmark/plugin.draft.json" with { type:"json" };
-import benchmarkSample from "../../plugins/benchmark/report.example.json" with { type:"json" };
-import { catalog, normalize, validReport, PluginStore } from "../src/plugins.js";
-import { genericManifest, permissionProfile, validGenericRows } from "../src/plugin-contract.js";
+import benchmarkSample from "../../plugins/benchmark/previous/report.example.json" with { type:"json" };
+import { normalize, validReport, PluginStore } from "../src/plugins.js";
+import { permissionProfile, validGenericRows } from "../src/plugin-contract.js";
 import { ReportShares } from "../src/report-shares.js";
 import { ruleOptions } from "../src/plugin-alert-rules.js";
 
+// Exercise the real sharing policy and lifecycle against simulated reports.
+// The database and link secret live only for this loopback process.
+const db = new DatabaseSync(":memory:");
+const shareHub = {
+  env:{SESSION_SECRET:randomUUID()}, serverRow:id => nodes.find(n => n.id === id),
+  ctx:{waitUntil(){},storage:{transactionSync:fn=>fn()}}, wakeBy(){},
+  sql:{exec(sql,...args) {
+    if (sql.startsWith("CREATE")) return db.exec(sql);
+    const stmt = db.prepare(sql);
+    if (!/^\s*SELECT|\bRETURNING\b/i.test(sql)) return {rowsWritten:stmt.run(...args).changes};
+    const rows = stmt.all(...args);
+    return {toArray:() => rows, one:() => rows[0]};
+  }},
+};
+shareHub.plugins = new PluginStore(shareHub);
+
+// Bind simulations to the bundled descriptors. The test modules provide
+// result rows only. A same-version draft cannot replace a signed release.
+const released = slug => {
+  const item = shareHub.plugins.registry.get("nodepulse-"+slug);
+  if (!item) throw Error("Missing bundled fixture: " + slug);
+  return item;
+};
+
+// Checkup combines only the local, synthetic fixtures. No live plugin runs,
+// installations or remote catalog changes are possible in this process.
+const checkup = process.argv.includes("--checkup");
+const selected = flag => checkup || process.argv.includes(flag);
+const mailFixture = selected("--mailcheck") ? await import("./mailcheck-fixture.mjs") : null;
+const mailcheck = mailFixture && released("mailcheck");
+const diagnosis = selected("--netdiag") ? await import("./netdiag-fixture.mjs") : null;
+const netdiag = diagnosis && released("netdiag");
+const speed = selected("--regionspeed") ? await import("./regionspeed-fixture.mjs") : null;
+const regional = speed && released("regionspeed");
+const mediaEvidence = selected("--media-evidence");
+const ipQuality = selected("--ipquality") ? await import("./ipquality-fixture.mjs") : null;
+const installDiagnostics = process.argv.includes("--install-diagnostics");
 const overview = process.argv.includes("--atlas");
-const port = Number(process.env.PORT || (overview ? 17858 : 8795));
+const deep = selected("--benchmark-deep");
+const advanced = deep ? await import("./benchmark-deep-fixture.mjs") : process.argv.includes("--benchmark-advanced") ? await import("./benchmark-advanced-fixture.mjs") : null;
+const routes = selected("--tcproute") ? await import("./tcproute-fixture.mjs") : null;
+const tcpRoute = routes && released("tcproute");
+const port = Number(process.env.PORT || (checkup ? 8812 : mailcheck ? 8813 : netdiag ? 8811 : speed ? 8810 : mediaEvidence ? 8804 : ipQuality ? 8803 : deep ? 8802 : installDiagnostics ? 8801 : overview ? 17858 : routes ? 8798 : advanced ? 8797 : 8795));
 const host = "127.0.0.1:" + port;
 const origin = "http://" + host;
 const root = fileURLToPath(new URL("../public/", import.meta.url));
 const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.png","setup.js","setup.css","dashboard.js","dashboard.css","globe.js","vendor/earth.js","style.css","workspace.css","app.js","project.js","project.css","telegram.js","telegram.css","audit.js","audit.css",
-  "plugins.js","plugins.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-automation.js","plugin-runner.js","plugin-runner.css",
-  "report-sharing.js","share.html","share.js","share.css","report-orbit.svg","capsules.css",
+  "plugins.js","plugins.css","briefs.js","briefs.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-automation.js","plugin-runner.js","plugin-runner.css",
+  "checkup.js","checkup.css","checkup-export.js","checkup-report.js",
+  "report-sharing.js","share.html","share.js","share.css","report-orbit.svg","capsules.css","benchmark.css","ipquality.css",
   "plugin-icons.js","plugin-icons.css",...["media","load","trace","backtrace","benchmark","docker","security","ipquality"].map(id=>"plugins/"+id+"/icon.svg"),"vendor/panel-icons.svg","vendor/inter-latin.woff2","vendor/uplot.min.js",
   "vendor/uplot.min.css","vendor/xterm.css","vendor/xterm.js","vendor/addon-fit.js","vendor/qrcode.js"]);
 const mime = {html:"text/html",js:"text/javascript",css:"text/css",svg:"image/svg+xml",ico:"image/x-icon",png:"image/png",woff2:"font/woff2"};
@@ -43,20 +85,39 @@ function fixture(slug, name, category, permission, parameters, ttl, seconds, mem
     limits:{ timeout_sec:seconds, memory_mib:memory, min_interval_sec:5, stdout_bytes:65536, stderr_bytes:4096 },
     artifacts:{"linux-x86_64":pkg(912384),"linux-aarch64":pkg(806912)} };
 }
-const ipInfo = fixture("ip-info","查看出口 IP、网络运营商与地区信息。","network","network.https",
+const ipInfo = ipQuality ? released("ipquality") : fixture("ip-info","查看出口 IP、网络运营商与地区信息。","network","network.https",
   {ip:choice("both","4","6"), timeout:count(1,10,5)},86400,20,16);
 const network = fixture("network","对比不同地区的 HTTPS 延迟和连接成功率。","network","network.https",
   {targets:multiple("tokyo","singapore","frankfurt"), attempts:count(1,5,3)},300,45,24);
 const system = fixture("system","查看 CPU、内存与磁盘的使用快照。","system","system.read",
   {metrics:multiple("cpu","memory","disk")},15,5,8);
-const benchmark = genericManifest({...benchmarkDraft,descriptor_sha256:"b".repeat(64),
-  manifest:{...benchmarkDraft.manifest,artifacts:{"linux-x86_64":pkg(512384),"linux-aarch64":pkg(406912)}}});
-const published = (await catalog().json()).plugins;
-const load = published.find(p => p.id === "nodepulse-load");
-const trace = published.find(p => p.id === traceSample.plugin);
-const backtrace = published.find(p => p.id === backtraceSample.plugin);
-const ipQuality = published.find(p => p.id === ipSample.plugin);
-const plugins = [media, load, trace, backtrace, ipInfo, network, system, benchmark, ipQuality];
+// The 0.2 and 0.3 walkthroughs exercise the old network and random-I/O
+// interfaces separately. The latter never shipped and has a test-only issuer.
+const priorBenchmark = [...shareHub.plugins.previous.values()].find(p=>p.id==="nodepulse-benchmark" && p.version==="0.2.0");
+const benchmark = deep ? released("benchmark") : advanced?.manifest ?? priorBenchmark;
+if (advanced && !deep) {
+  shareHub.plugins.registry.set(benchmark.id,priorBenchmark);
+  shareHub.plugins.accept([advanced]);
+  if (released("benchmark") !== benchmark) throw Error("Benchmark preview rejected");
+}
+const trinet = selected("--trinet") && released("trinet");
+const trinetSample = trinet && (await import("../../plugins/trinet/report.example.json",{with:{type:"json"}})).default;
+const diagnostics = selected("--diagnostics") ? await import("./diagnostics-fixture.mjs") : null;
+const load = released("load");
+const trace = released("trace");
+const backtrace = released("backtrace");
+const publishedIpQuality = ipQuality ? null : released("ipquality");
+const docker = released("docker");
+const security = released("security");
+const dockerSample = checkup && (await import("../../plugins/docker/report.example.json",{with:{type:"json"}})).default;
+const securitySample = checkup && (await import("../../plugins/security/report.example.json",{with:{type:"json"}})).default;
+const plugins = [media, load, trace, backtrace, ipInfo, ...(checkup ? [docker,security] : [network,system]), benchmark];
+if (publishedIpQuality) plugins.push(publishedIpQuality);
+if (mailcheck) plugins.unshift(mailcheck);
+if (netdiag) plugins.unshift(netdiag);
+if (regional) plugins.unshift(regional);
+if (trinet) plugins.unshift(trinet);
+if (routes) plugins.unshift(tcpRoute);
 const find = id => plugins.find(p => p.id === id);
 const digest = p => p.descriptor_sha256 ? {descriptor_sha256:p.descriptor_sha256} : {};
 const installed = (p, enabled = true) => ({id:p.id, version:p.version, schema_version:1, enabled,...digest(p)});
@@ -76,7 +137,7 @@ function server(id, name, provider, cpu, ram, disk, rate, entries = []) {
 const nodes = [
   server("jp","东京 · JP-01","Vultr",31,42,48,.62,[installed(media),installed(ipInfo),installed(network)]),
   server("sg","新加坡 · SG-02","DigitalOcean",18,37,40,1.27),
-  server("hk","香港 · HK-01","阿里云",53,69,61,3.84,[installed(media,false),installed(load),installed(backtrace),installed(system),installed(ipQuality)]),
+  server("hk","香港 · HK-01","阿里云",53,69,61,3.84,[installed(media,false),installed(load),installed(backtrace),installed(system),...(publishedIpQuality ? [installed(publishedIpQuality)] : [])]),
   server("us","洛杉矶 · US-01","CloudCone",26,35,45,.23),
   server("de","法兰克福 · DE-01","Hetzner",12,43,37,1.16,
     [installed(trace),installed(backtrace),installed(benchmark),{...installed(network),version:"0.1.0",update_available:true}]),
@@ -85,6 +146,102 @@ const nodes = [
 for (const node of nodes.filter(n => n.id === "de" || n.id === "jp")) {
   node.hello.agent_version = "0.12.0";
   node.hello.capabilities.push("plugin_benchmark_v1");
+}
+if (checkup) {
+  for (const node of nodes) {
+    node.name += "（模拟）";
+    node.hello.plugins = node.hello.plugins.filter(p => find(p.id));
+  }
+  nodes[0].hello.agent_version = "0.13.0";
+  nodes[0].hello.plugins = plugins.map(p => installed(p));
+  nodes[1].hello.agent_version = "0.13.0";
+  nodes[1].hello.plugins.push(installed(load),installed(docker),installed(netdiag,false));
+  nodes[4].hello.agent_version = "0.13.0";
+  nodes[4].hello.plugins.push(installed(ipInfo),installed(tcpRoute));
+} else {
+  if (ipQuality) {
+    for (const i of [0,1,2,4]) {
+      nodes[i].name += "（模拟）";
+      if (i) nodes[i].hello.plugins.push(installed(ipInfo));
+    }
+  }
+  if (mailcheck) {
+    nodes[0].name += "（模拟）";
+    nodes[0].hello.agent_version = "0.13.0";
+    nodes[0].hello.plugins.push(installed(mailcheck));
+  }
+  if (netdiag) {
+    nodes[0].name += "（模拟）";
+    nodes[0].hello.agent_version = "0.13.0";
+    nodes[0].hello.plugins.push(installed(netdiag));
+  }
+  if (regional) {
+    nodes[0].name += "（模拟）";
+    nodes[0].hello.agent_version = "0.13.0";
+    nodes[0].hello.plugins.push(installed(regional));
+  }
+  if (mediaEvidence) nodes[0].name += "（模拟）";
+  if (trinet) {
+    nodes[0].name += "（模拟）";
+    nodes[0].hello.agent_version = "0.13.0";
+    nodes[0].hello.plugins.push(installed(trinet));
+  }
+  if (diagnostics) {
+    for (const i of [0,2,4]) {
+      nodes[i].name += "（模拟）";
+      if (i !== 2) nodes[i].hello.plugins.push(installed(load));
+    }
+    nodes[2].hello.agent_version = "0.12.0";
+    nodes[2].hello.capabilities.push("plugin_benchmark_v1");
+    nodes[2].hello.plugins.push(installed(benchmark));
+  }
+  if (advanced) {
+    for (const node of [nodes[2],nodes[4]]) {
+      node.hello.agent_version = "0.13.0";
+      if (!diagnostics) node.name += "（模拟）";
+    }
+    if (!diagnostics) {
+      nodes[2].hello.capabilities.push("plugin_benchmark_v1");
+      nodes[2].hello.plugins.push(installed(benchmark));
+    }
+  }
+  if (routes) {
+    const node = nodes[4];
+    node.hello.agent_version = "0.13.0";
+    if (!advanced && !diagnostics) node.name += "（模拟）";
+    node.hello.plugins.push(installed(tcpRoute));
+  }
+}
+// This mode models different VPS download paths. Only the simulation's
+// inventory changes. No packages are served and no upstream requests are made.
+const updateFailures = new Map();
+if (installDiagnostics) {
+  const raw = await readFile(new URL("../public/plugins/load/0.1.0/plugin.json",import.meta.url));
+  const previous = {...JSON.parse(raw).manifest,descriptor_sha256:createHash("sha256").update(raw).digest("hex")};
+  nodes.splice(5,1,server("fr","巴黎 · FR-01","OVH",19,29,22,.7),
+    server("gb","伦敦 · GB-01","Vultr",27,33,46,.98),
+    server("au","悉尼 · AU-01","Vultr",12,36,34,.45));
+  const scenarios = {
+    jp:["更新重试","0.13.0","cdn_tls"],
+    sg:["旧仓库地址","0.8.0"],
+    hk:["签名校验","0.13.0","signature_invalid"],
+    us:["Agent 过旧","0.2.1"],
+    de:["受限网络","0.13.0","github_forbidden"],
+    fr:["架构不支持","0.13.0"],
+    gb:["旧版下载","0.7.0","download_failed"],
+    au:["首次安装","0.13.0"],
+  };
+  for (const n of nodes) {
+    const [label,version,failure] = scenarios[n.id];
+    n.name += "（模拟）";
+    n.group = label;
+    n.hello.agent_version = version;
+    if (n.id === "fr") n.hello.arch = "riscv64";
+    n.hello.plugins = n.hello.plugins.filter(p=>p.id !== load.id);
+    if (failure || n.id === "sg")
+      n.hello.plugins.push({...installed(previous),update_available:true});
+    if (failure) updateFailures.set(n.id,failure);
+  }
 }
 // Optional fleet for testing search, paging, and routing with duplicate names.
 // Each node has its own mutable inventory and can be managed in the demo.
@@ -141,12 +298,48 @@ function backtraceResults({targets,max_hops,timeout_ms}) {
       : row));
 }
 function results(node, plugin, params) {
+  if (plugin === docker) return dockerSample.results.filter(row=>params.detail==="full" || row.kind!=="container");
+  if (plugin === security) return securitySample.results.map(row=>{
+    const result={...row};
+    if (row.kind==="ssh_failed") result.label=params.hours+"h";
+    if (row.detail) result.detail=row.detail.replace("24h",params.hours+"h");
+    if (params.detail==="full") {
+      if (row.kind==="ssh_sources") result.detail="独立来源 IP 数；明细为完整来源";
+      if (row.kind==="ssh_top") result.label=row.label.replace(".0/24",".1");
+    }
+    return result;
+  });
+  if (plugin===mailcheck) return mailFixture.mailRows(params);
+  if (plugin===netdiag) return diagnosis.netdiagRows(params);
+  if (plugin===regional) return speed.regionRows(params,{mixed:true});
+  if (plugin === media) return params.services.flatMap(service=>families(params).map(ip=>
+    structuredClone(mediaSample.results.find(row=>row.service===service && row.ip_version===ip))));
+  if (plugin === tcpRoute) return routes.routeRows(params);
+  if (plugin === trinet) {
+    const {regions,carriers,ip,samples} = params;
+    return regions.flatMap((region,i) => carriers.map((carrier,j) => {
+      const sample = trinetSample.results.find(r=>r.region===region && r.carrier===carrier);
+      if (sample && ip === "4" && samples === 3) return sample;
+      const value = (i*11 + j*13)%87 + 14;
+      return {region,carrier,ip,status:"ok",attempts:samples,successful:samples,timeouts:0,refused:0,unreachable:0,
+        median_ms:value,min_ms:value-1,max_ms:value+1,jitter_ms:1};
+    }));
+  }
   if (plugin === trace) return traceResults(params);
   if (plugin === backtrace) return backtraceResults(params);
-  if (plugin === ipQuality) return ipSample.results;
-  if (plugin === load) return params.processes === "top" ? loadSample.results :
-    loadSample.results.filter(r => !r.rank).map(r =>
-      ["visible","truncated"].includes(r.kind) ? {...r,value:null} : r);
+  if (plugin === publishedIpQuality) return ipSample.results;
+  if (plugin === load) {
+    const rows = (diagnostics?.sample ?? loadSample).results;
+    const changes = {disk_sample_ms:1000*params.seconds+1};
+    if (diagnostics) {
+      if (node.id === "jp") Object.assign(changes,{read_mib_s:null,write_mib_s:null,disk_state:2,psi_state:3,cpu_psi:0.25});
+      if (node.id === "de") Object.assign(changes,{read_mib_s:0.000244,write_mib_s:2.75,psi_state:0,cpu_psi:0,mem_psi:0,io_psi:0});
+    }
+    if (params.processes === "summary") Object.assign(changes,{visible:null,truncated:null});
+    return rows.filter(r=>!r.rank || params.processes === "top").map(r =>
+      Object.hasOwn(changes,r.kind) ? {...r,value:changes[r.kind]} : r);
+  }
+  if (ipQuality && plugin === ipInfo) return ipQuality.ipRows(["jp","sg","hk","de"].includes(node.id) ? node.id : "jp");
   if (plugin === ipInfo) return families(params).map(ip => ({ip_version:ip, country:node.net.country,
     address:ip === 4 ? node.net.ip : "2001:db8::1", provider:node.net.as_org}));
   if (plugin === network) return params.targets.map((target,i) => ({target, attempts:params.attempts,
@@ -154,6 +347,7 @@ function results(node, plugin, params) {
   if (plugin === system) return params.metrics.map(metric => ({metric, used_pct:Math.round({
     cpu:node.latest.cpu_pct, memory:100*node.latest.mem_used/node.latest.mem_total,
     disk:100*node.latest.disk_used/node.latest.disk_total}[metric])}));
+  if (plugin === benchmark && advanced) return advanced.benchmarkRows(params,{tmpfs:node.id==="hk",refused:deep && node.id==="hk"});
   if (plugin === benchmark) {
     const hardware = params.items.filter(item => item !== "network").length;
     return benchmarkSample.results.flatMap(row => {
@@ -170,61 +364,62 @@ function results(node, plugin, params) {
       return row;
     });
   }
-  return params.services.flatMap((service,i) => families(params).map(ip_version => {
-    const v6 = ip_version === 6;
-    const status = service === "disneyplus" || (v6 && service === "claude") ? "restricted"
-      : v6 && service === "prime_video" ? "unknown" : v6 && service === "spotify" ? "network_error" : "reachable";
-    const source = status === "reachable" && ({netflix:"request_country",youtube_premium:"page_gl",
-      prime_video:"page_locale"})[service] || null;
-    return {service, ip_version, status, truncated:false,
-      reason:({restricted:"region_error", unknown:"challenge", network_error:"no_address"})[status] ||
-        (service === "netflix" ? "title_metadata" : "public_page"),
-      region_hint:source ? node.net.country : null, region_source:source,
-      http_status:status === "network_error" ? null : status === "restricted" ? 403 : 200,
-      elapsed_ms:91+(i*53)%198+(v6 ? 26 : 0)};
-  }));
+  throw new Error("No preview sample for " + plugin.id);
 }
 
-// Exercise the real sharing policy and lifecycle against simulated reports.
-// The database and link secret live only for this loopback process.
-const db = new DatabaseSync(":memory:");
-const shareHub = {
-  env:{SESSION_SECRET:randomUUID()}, serverRow:id => nodes.find(n => n.id === id),
-  ctx:{waitUntil(){}}, wakeBy(){},
-  sql:{exec(sql,...args) {
-    if (sql.startsWith("CREATE")) return db.exec(sql);
-    const stmt = db.prepare(sql);
-    if (!/^\s*SELECT|\bRETURNING\b/i.test(sql)) return {rowsWritten:stmt.run(...args).changes};
-    const rows = stmt.all(...args);
-    return {toArray:() => rows, one:() => rows[0]};
-  }},
-};
-shareHub.plugins = new PluginStore(shareHub);
 const shares = new ReportShares(shareHub);
 const history = new Map(), busy = new Set(), changes = new Map();
 const reviews = new Map(), preferences = new Map();
 const keyOf = (node, plugin) => node.id + "/" + plugin.id;
-function start(node, plugin, params, initial = false) {
+function start(node, plugin, params, initial = false, baseline = false) {
   const key = keyOf(node,plugin);
   const prior = history.get(key);
   const previous = prior?.latest.report ? prior.latest : prior?.previous || null;
-  const began = Date.now() - (initial ? 120000 : 0);
+  const age = baseline ? 3600000 : plugin === mailcheck ? 360000 : plugin === netdiag ? 180000 : (advanced && plugin === benchmark || plugin === regional) ? 720000 : plugin === tcpRoute ? 360000 : 120000;
+  const began = Date.now() - (initial ? age : 0);
   const run = { run_id:randomUUID(), server_id:node.id, plugin:plugin.id, version:plugin.version, schema_version:1,
     ...digest(plugin), params, created_at:began, finished_at:null, status:"running", fresh:false };
   const rows = results(node,plugin,params);
+  // Feed a simulated earlier report through the same private history path.
+  // One round is inconclusive for ICMP. Both TCP rounds confirm the CU change.
+  if (baseline) for (const [i,r] of rows.entries()) {
+    if (plugin === tcpRoute && r.target === "bj_cu" && [4,5].includes(r.hop))
+      rows[i] = {...r,asn:4837,line:"cu4837",country:"CN",address:"219.158.36.161"};
+    if (plugin === backtrace && r.target === "bj_ct" && r.hop === 3)
+      rows[i] = {...r,asn:4809,line:"cn2",address:"1.81.92.1"};
+  }
   const duration_ms = plugin === trace ? Math.ceil(rows.reduce((ms,row) => ms + (row.rtt_ms ?? params.timeout_ms),0))
-    : plugin === load || plugin === benchmark ? params.seconds*1000 : 3160;
+    : plugin === docker ? params.seconds*1000+12
+    : plugin === security ? securitySample.duration_ms
+    : ipQuality && plugin === ipInfo ? ipQuality.sample.duration_ms
+    : plugin === mailcheck ? 1520
+    : plugin === netdiag ? (params.checks.every(k=>k==="local") ? 10 : 1820)
+    : plugin === regional ? rows.reduce((sum,r)=>sum+r.elapsed_ms,30)
+    : plugin === tcpRoute ? routes.sample.duration_ms
+    : plugin === trinet ? trinetSample.duration_ms
+    : plugin === load ? params.seconds*1000+18
+    : deep && plugin === benchmark ? Math.max(1,
+        (params.items.includes("cpu") ? params.cpu_threads > 1 ? 2 : 1 : 0) * params.seconds * 1000 +
+        (params.items.includes("memory") ? params.memory_mode === "deep" ? 4 : 1 : 0) * params.seconds * 1000 +
+        (params.items.includes("disk") ? 760 : 0) + (params.items.includes("network") ? 2400 : 0))
+    : plugin === benchmark ? params.seconds*1000 : mediaSample.duration_ms;
   const complete = () => {
     if (run.finished_at) return;
+    if (checkup && process.env.CHECKUP_FAIL===plugin.id) {
+      Object.assign(run,{status:"failed",code:"plugin_failed",finished_at:Date.now()});
+      busy.delete(node.id);
+      return;
+    }
     const report = {schema_version:1, plugin:plugin.id, version:plugin.version, checked_at_ms:began,
       duration_ms, results:rows};
-    if (plugin === benchmark ? !validGenericRows(plugin.report,rows,params) :
+    if (plugin === benchmark && !advanced ? !validGenericRows(plugin.report,rows,params) :
         (plugin === media || plugin.standard_version === "1.1") && !validReport(report,params,plugin))
       throw new Error("Invalid preview report for " + plugin.id);
     const expires = plugin === media && report.results.some(r => ["network_error","unknown"].includes(r.status))
       ? 300 : plugin.cache_ttl_sec;
-    Object.assign(run,{status:"succeeded", finished_at:began+report.duration_ms, report,
-      expires_at:began+report.duration_ms+expires*1000, fresh:expires > 0});
+    const finished = checkup ? Date.now() : began+report.duration_ms;
+    Object.assign(run,{status:"succeeded", finished_at:finished, report,
+      expires_at:finished+expires*1000, fresh:expires > 0});
     if (shareHub.plugins.registry.has(plugin.id)) {
       shareHub.sql.exec(`INSERT INTO plugin_runs
         (run_id,server_id,connection,plugin,version,schema_version,params,status,actor,trigger,
@@ -232,19 +427,38 @@ function start(node, plugin, params, initial = false) {
         VALUES(?,?,'local',?,?,1,?,'succeeded','demo','manual',?,?,?,?,?)`,
         run.run_id,node.id,plugin.id,plugin.version,JSON.stringify(params),began,run.finished_at,
         run.finished_at,JSON.stringify(report),plugin.descriptor_sha256 ?? null);
+      if (routes && (plugin === tcpRoute || plugin === backtrace))
+        run.route_changes = shareHub.plugins.routeHistory.record(run,report,began-7*86400000);
     }
     busy.delete(node.id);
   };
   history.set(key,{latest:run,previous});
   if (initial) complete();
-  else { busy.add(node.id); setTimeout(complete, duration_ms); }
+  else {
+    busy.add(node.id);
+    // Keep the measured sample times, but accelerate the local queue.
+    setTimeout(complete,checkup ? 300 : plugin===regional ? Math.min(1800,duration_ms) : duration_ms);
+  }
   return run;
 }
-for (const plugin of [media, ipInfo, network]) start(nodes[0],plugin,normalize({},plugin),true);
-start(nodes[2],load,normalize({},load),true);
-start(nodes[2],ipQuality,normalize({},ipQuality),true);
-start(nodes[4],trace,normalize({},trace),true);
-for (const node of [nodes[2],nodes[4]]) start(node,backtrace,normalize({},backtrace),true);
+if (!checkup) {
+  for (const plugin of [media, ipInfo, network]) start(nodes[0],plugin,normalize({},plugin),true);
+  if (routes) {
+    for (const plugin of [tcpRoute,backtrace]) start(nodes[4],plugin,normalize({},plugin),true,true);
+    start(nodes[4],tcpRoute,normalize({},tcpRoute),true);
+  }
+  if (ipQuality) for (const i of [1,2,4]) start(nodes[i],ipInfo,{},true);
+  else start(nodes[2],publishedIpQuality,normalize({},publishedIpQuality),true);
+  if (advanced) for (const i of [2,4]) start(nodes[i],benchmark,normalize({disk_mode:"both",...(deep && {cpu_threads:4,memory_mode:"deep"})},benchmark),true);
+  if (mailcheck) start(nodes[0],mailcheck,normalize(mailFixture.allParams,mailcheck),true);
+  if (netdiag) start(nodes[0],netdiag,normalize(diagnosis.allParams,netdiag),true);
+  if (regional) start(nodes[0],regional,normalize(speed.allParams,regional),true);
+  if (trinet) start(nodes[0],trinet,normalize({},trinet),true);
+  if (!installDiagnostics) start(nodes[2],load,normalize({},load),true);
+  if (diagnostics) for (const i of [0,4]) start(nodes[i],load,normalize({},load),true);
+  start(nodes[4],trace,normalize({},trace),true);
+  for (const node of [nodes[2],nodes[4]]) start(node,backtrace,normalize({},backtrace),true);
+}
 
 const ws = new WebSocketServer({noServer:true, maxPayload:1024});
 function broadcast(msg) {
@@ -256,6 +470,17 @@ function change(node, plugin, action, entry) {
   changes.set(key,job);
   busy.add(node.id);
   setTimeout(() => {
+    const failure = plugin === load && action === "update" && updateFailures.get(node.id);
+    if (failure) {
+      // The first manual retry fails on JP, then a fresh retry succeeds.
+      if (node.id === "jp") updateFailures.delete(node.id);
+      job.status = "failed";
+      job.code = failure === "signature_invalid" ? "verification_failed" : "download_failed";
+      if (failure !== "download_failed") job.diagnostic = failure;
+      job.retained_version = entry.version;
+      busy.delete(node.id);
+      return;
+    }
     const list = node.hello.plugins;
     if (action === "install") list.push(installed(plugin,false));
     if (action === "update") list.splice(list.indexOf(entry),1,installed(plugin,entry.enabled));
@@ -278,7 +503,44 @@ const previewScript = `
   function openStore() {
     if (demo.classList.contains("hidden")) return;
     watch.disconnect();
-    if (!${overview}) document.querySelector('[data-nav="plugins"]').click();
+    if (${checkup}) {
+      const showCheckup = () => {
+        if (!state.servers.has("jp") || !pluginDirectory.size) return requestAnimationFrame(showCheckup);
+        openCheckup("jp");
+      };
+      showCheckup();
+      return;
+    }
+    if (${!!(mailcheck || netdiag || regional || mediaEvidence || ipQuality || installDiagnostics || trinet || diagnostics || advanced || routes)}) {
+      const server = "${routes || advanced ? "de" : diagnostics ? "hk" : "jp"}";
+      const ready = new MutationObserver(() => {
+        if (!state.servers.has(server) || !document.querySelector("#ps-list article")) return;
+        ready.disconnect();
+        if (${installDiagnostics}) {
+          const {plugins,agent_version,arch} = state.servers.get(server).hello;
+          if (plugins.some(p=>p.id === "nodepulse-load" && p.version === "0.1.0")) {
+            pluginChanges.set(changeKey(server,"nodepulse-load"),{action:"update",pending:false,
+              error:"更新失败",code:"download_failed",diagnostic:"cdn_tls",retained_version:"0.1.0",
+              from_version:"0.1.0",version:pluginDirectory.get("nodepulse-load").version,agent_version,arch,from_enabled:true,
+              from_descriptor:plugins.find(p=>p.id === "nodepulse-load").descriptor_sha256,
+              descriptor:pluginDirectory.get("nodepulse-load").descriptor_sha256});
+          }
+          openPluginStore(server,"nodepulse-load");
+          return;
+        }
+        openPluginRunner(server,"${mailcheck ? mailcheck.id : netdiag ? netdiag.id : regional ? regional.id : mediaEvidence ? "nodepulse-media" : ipQuality ? "nodepulse-ipquality" : routes ? "nodepulse-tcproute" : advanced ? "nodepulse-benchmark" : diagnostics ? "nodepulse-load" : "nodepulse-trinet"}");
+        if (${!!(mailcheck || netdiag || regional || mediaEvidence || ipQuality || diagnostics)}) {
+          const report = new MutationObserver(() => {
+            if (!document.querySelector("#pr-output ${mailcheck ? ".pr-mailcheck" : netdiag ? ".pr-netdiag" : regional ? ".pr-region-speed" : mediaEvidence ? ".pr-results" : ipQuality ? ".iq-report" : ".pr-diagnostics"}")) return;
+            report.disconnect();
+            document.getElementById("pr-report-tab").click();
+          });
+          report.observe(demo,{childList:true,subtree:true});
+        }
+      });
+      ready.observe(demo, {childList:true, subtree:true});
+    }
+    if (!${overview} || ${!!(mailcheck || netdiag || regional || mediaEvidence || ipQuality || installDiagnostics || trinet || diagnostics || advanced || routes)}) document.querySelector('[data-nav="plugins"]').click();
   }
   const watch = new MutationObserver(openStore);
   watch.observe(demo, {attributes:true, attributeFilter:["class"]});
@@ -289,6 +551,23 @@ const previewScript = `
     const data = ${JSON.stringify(sparks)};
     for (const node of state.servers.values()) node.spark = data[node.id];
     syncSparks();
+    // Fixed links for the two walkthroughs. No node or action comes from the URL.
+    if (!${overview}) return;
+    const scene = new URLSearchParams(location.search).get("demo");
+    if (scene === "inspection") {
+      document.querySelector('[data-nav="servers"]').click();
+      openDetail("hk","plugins");
+    } else if (scene === "handoff") {
+      const alerts = document.getElementById("alerts-list");
+      const ready = new MutationObserver(() => {
+        const button = alerts.querySelector('[data-brief-alert="2"]');
+        if (!button) return;
+        ready.disconnect();
+        button.click();
+      });
+      ready.observe(alerts,{childList:true});
+      document.querySelector('[data-nav="alerts"]').click();
+    }
   });
   charts.observe(document.getElementById("grid"), {childList:true});
   document.addEventListener("click", event => {
@@ -354,12 +633,16 @@ const http = createServer(async (req, res) => {
       }
       body = JSON.parse(raw);
     }
-    const plugin = find(match[3] || searchParams.get("plugin") || body.plugin || media.id);
+    // The Hub accepts run IDs with or without an explicit plugin filter.
+    const byId = !match[3] && match[4] && [...history.values()].flatMap(h=>[h.latest,h.previous])
+      .find(r=>r?.server_id===node.id && r.run_id===match[4]);
+    const plugin = find(match[3] || searchParams.get("plugin") || body.plugin || byId?.plugin || media.id);
     if (!plugin) return fail("plugin_not_found");
     const key = keyOf(node,plugin);
     if (match[2].endsWith("/automation") && !match[4]) {
       // Loopback preview only. Never schedule jobs or deliver anything.
-      const can_schedule = !permissionProfile(plugin).high_cost;
+      if (plugin === mailcheck || plugin === netdiag || plugin === trinet || plugin === regional) return fail("schedule_denied",403);
+      const can_schedule = plugin !== tcpRoute && !permissionProfile(plugin).high_cost;
       const saved = preferences.get(key);
       if (!get) {
         if (body.revision !== (saved?.revision ?? null)) return fail("conflict",409);
@@ -368,12 +651,12 @@ const http = createServer(async (req, res) => {
       }
       return reply({preview:true,version:plugin.version,descriptor_sha256:plugin.descriptor_sha256 ?? null,
         channels:{telegram:true,webhook:true},can_schedule,min_interval_min:5,
-        rule_options:plugin === media || plugin.report ? ruleOptions(plugin) : {status:false,fields:[],selectors:[]},
+        rule_options:plugin !== tcpRoute && (plugin === media || plugin.report) ? ruleOptions(plugin) : {status:false,fields:[],selectors:[]},
         config:{enabled:false,channels:[],events:[],cooldown_min:30,rule:null,schedule:false,interval_min:60,params:null},
         revision:null,...preferences.get(key)});
     }
     const historyItem = history.get(key);
-    const run = historyItem?.latest;
+    const run = byId?.plugin===plugin.id ? byId : historyItem?.latest;
     if (get) {
       if (match[3]) {
         const task = changes.get(key);
@@ -392,10 +675,22 @@ const http = createServer(async (req, res) => {
     if (match[4] || match[2] === "history") return fail();
     if (!node.online) return fail("offline",409);
     if (plugin.standard_version === "1.1" && !node.hello.capabilities.includes("plugin_generic_v1")) return fail("unsupported_version",409);
-    if (plugin === benchmark && !node.hello.capabilities.includes("plugin_benchmark_v1")) return fail("benchmark_unsupported",409);
-    if (busy.has(node.id)) return fail("busy",409);
+    if ((plugin === mailcheck || plugin === netdiag || plugin === regional || plugin === trinet || plugin === tcpRoute) && node.hello.agent_version !== "0.13.0") return fail("unsupported_version",409);
+    if ((plugin === regional || plugin === benchmark) && !node.hello.capabilities.includes("plugin_benchmark_v1")) return fail("benchmark_unsupported",409);
+    if (busy.has(node.id)) {
+      // A matching regular run may be followed by a second caller, who
+      // never receives the dispatch marker needed for checkup cancellation.
+      if (checkup && !match[3] && run && !run.finished_at && plugin!==regional && plugin!==benchmark &&
+          JSON.stringify(normalize(body.params,plugin))===JSON.stringify(run.params)) return reply(run,202);
+      return fail("busy",409);
+    }
     const entry = node.hello.plugins.find(p => p.id === plugin.id);
     if (match[3]) {
+      if (installDiagnostics && plugin === load && ["install","update"].includes(body.action)) {
+        if (node.hello.agent_version === "0.8.0") return fail("unsupported_version",409);
+        if (!["x86_64","aarch64"].includes(node.hello.arch)) return fail("unsupported_arch",409);
+        if (body.action === "update" && entry?.version === plugin.version) return fail("already_current",409);
+      }
       if (!node.hello.capabilities.includes("plugin_manage_v1")) return fail("management_disabled",409);
       if (!["install","update","enable","disable","uninstall"].includes(body.action) ||
           (body.action === "uninstall" && body.confirm !== true)) return fail("invalid_params",400);
@@ -408,9 +703,10 @@ const http = createServer(async (req, res) => {
     const params = normalize(body.params, plugin);
     if (!params) return fail("invalid_params",400);
     // Simulate one-use confirmation in memory. The preview never starts a process.
-    if (plugin === benchmark) {
+    if (plugin === regional || plugin === benchmark) {
       const now = Math.floor(Date.now()/1000);
       if (body.confirmation === "prepare") {
+        if (body.multithread_confirmed !== undefined) return fail("invalid_params",400);
         const review = {confirmation_id:randomUUID(),expires_at:now+60,...benchmarkPlan(node,plugin,params)};
         reviews.set(key,review);
         return reply(review);
@@ -420,12 +716,15 @@ const http = createServer(async (req, res) => {
       reviews.delete(key);
       if (body.confirm === false) return reply({cancelled:true});
       if (now >= review.expires_at) return fail("confirmation_expired",409);
+      if (review.budget.cpu_threads > 1 ? body.multithread_confirmed !== true : body.multithread_confirmed !== undefined)
+        return fail("confirmation_required",409);
       if (body.confirm !== true || JSON.stringify(params) !== JSON.stringify(review.params))
         return fail("confirmation_invalid",409);
     }
     if (!body.refresh && run?.fresh && run.expires_at > Date.now() &&
         JSON.stringify(run.params) === JSON.stringify(params)) return reply({...run,cached:true});
-    return reply(start(node,plugin,params),202);
+    const started = start(node,plugin,params);
+    return reply(checkup ? {...started,started:true} : started,202);
   } catch { return fail("invalid_request",400); }
 });
 http.on("upgrade", (req,socket,head) => {

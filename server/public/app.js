@@ -391,46 +391,36 @@ function render() {
 // ---------------------------------------------------------------------------
 
 const ALERT_TYPE_META = {
-  offline: { icon: "🔴", label: "节点离线", cls: "critical" },
-  cpu: { icon: "⚠️", label: "CPU 超阈值", cls: "warning" },
-  memory: { icon: "⚠️", label: "内存超阈值", cls: "warning" },
-  disk: { icon: "⚠️", label: "磁盘超阈值", cls: "warning" },
-  recovery: { icon: "🟢", label: "已恢复", cls: "recovery" },
+  offline: { icon: "unplug", label: "节点离线", cls: "critical" },
+  cpu: { icon: "triangle-alert", label: "CPU 超阈值", cls: "warning" },
+  memory: { icon: "triangle-alert", label: "内存超阈值", cls: "warning" },
+  disk: { icon: "triangle-alert", label: "磁盘超阈值", cls: "warning" },
+  recovery: { icon: "circle-check", label: "已恢复", cls: "recovery" },
 };
-function alertCardHtml(event) {
-  const meta = ALERT_TYPE_META[event.type] || { icon: "⚠️", label: event.type, cls: "warning" };
-  const metricLabel = { cpu: "CPU", memory: "内存", disk: "磁盘", offline: "离线" }[event.metric] || "";
-  const title = event.type === "recovery" && metricLabel
-    ? `${metricLabel}恢复` : meta.label;
-  const duration = event.status === "active"
-    ? Date.now() - event.started_at : event.duration_ms;
-  const trigger = event.type === "offline"
-    ? "Agent 连接中断，超过离线宽限仍未恢复"
-    : event.value != null
-      ? `${metricLabel || "指标"} ${Number(event.value).toFixed(1)}%` +
-        (event.threshold != null ? ` / 阈值 ${event.threshold}%` : "") +
-        (event.peak_value != null && event.peak_value !== event.value
-          ? ` · 峰值 ${Number(event.peak_value).toFixed(1)}%` : "")
-      : "—";
+function alertCardHtml(event, inDrawer = false) {
+  const meta = ALERT_TYPE_META[event.type] || { icon: "triangle-alert", label: event.type, cls: "warning" };
+  const {title,status,duration,label,value,timeLabel,time,end,endLabel} = nodeBriefs.alertFacts(event);
   const server = state.servers.get(event.server_id);
   const flag = countryFlag(server?.net?.country);
-  return `<article class="alert-card ${meta.cls} ${event.status}" data-alert-server="${esc(event.server_id)}" tabindex="0" title="点击查看服务器详情">
-    <div class="alert-card-icon" aria-hidden="true">${meta.icon}</div>
+  return `<article class="alert-card ${meta.cls} ${event.status}" data-alert-server="${esc(event.server_id)}"
+    ${!inDrawer && state.servers.has(event.server_id) ? 'tabindex="0" title="点击查看服务器详情"' : ""}>
+    <div class="alert-card-icon" aria-hidden="true">${pluginIcon(meta.icon,20)}</div>
     <div class="alert-card-main">
       <div class="alert-card-top">
         <h3>${esc(title)}</h3>
-        <span class="alert-status ${event.status}">${event.status === "active" ? "进行中" : "已恢复"}</span>
+        <span class="alert-status ${event.status}">${status}</span>
+        <button type="button" class="brief-handoff" data-brief-alert="${esc(event.id)}" aria-haspopup="dialog" title="预览告警交接摘要">
+          ${pluginIcon("copy",16)}交接摘要</button>
       </div>
       <p class="alert-server">${flag ? `${flag} ` : ""}<b>${esc(event.server_name)}</b><span>${esc(event.group || "未分组")}</span></p>
       <p class="alert-message">${esc(String(event.message || "")
         .replace(/^[🔴🟢⚠️✅]\s*/u, "")
         .replace(/（最后上报 [^）]+）/, ""))}</p>
       <dl class="alert-meta">
-        <div><dt>触发值</dt><dd>${esc(trigger)}</dd></div>
-        <div><dt>发生时间</dt><dd>${esc(fmtDateTime(event.started_at))}</dd></div>
+        <div><dt>${label}</dt><dd>${esc(value)}</dd></div>
+        <div><dt>${timeLabel}</dt><dd>${esc(time)}</dd></div>
         <div><dt>持续时长</dt><dd data-alert-duration="${event.id}">${esc(fmtDurationMs(duration))}</dd></div>
-        ${event.recovered_at && event.type !== "recovery"
-          ? `<div><dt>恢复时间</dt><dd>${esc(fmtDateTime(event.recovered_at))}</dd></div>` : ""}
+        ${end ? `<div><dt>${endLabel}</dt><dd>${esc(end)}</dd></div>` : ""}
       </dl>
     </div>
   </article>`;
@@ -444,7 +434,7 @@ function renderAlerts() {
     `${active} 条进行中 · 共保留最近 ${state.alerts.length} 条告警消息`;
   document.querySelectorAll("[data-alert-filter]").forEach((el) =>
     el.classList.toggle("active", el.dataset.alertFilter === state.alertFilter));
-  $("alerts-list").innerHTML = list.map(alertCardHtml).join("");
+  $("alerts-list").innerHTML = list.map(event => alertCardHtml(event)).join("");
   const empty = list.length === 0;
   $("alerts-empty").classList.toggle("hidden", !empty);
   $("alerts-list").classList.toggle("hidden", empty);
@@ -514,7 +504,7 @@ function showView(view) {
   if (title) title.textContent = alerts ? "告警中心" : view === "overview" ? "运行概览" : "服务器";
   if (subtitle) {
     subtitle.innerHTML = alerts
-      ? "离线、超阈值与恢复消息 · 每条告警一张卡片 · 保留最近 200 条"
+      ? "离线、超阈值与恢复记录 · 最近 200 条"
       : overviewTitleHtml;
   }
   if (alerts) { renderAlerts(); loadAlerts(); }
@@ -572,7 +562,7 @@ function renderDetailAlerts() {
   badge.classList.toggle("hidden", active === 0);
   $("d-alerts-summary").textContent =
     `${active} 条进行中 · 共保留最近 ${mine.length} 条该服务器告警消息`;
-  listEl.innerHTML = mine.map(alertCardHtml).join("");
+  listEl.innerHTML = mine.map(event => alertCardHtml(event,true)).join("");
   $("d-alerts-empty").classList.toggle("hidden", mine.length > 0);
   listEl.classList.toggle("hidden", mine.length === 0);
 }
@@ -605,7 +595,6 @@ function renderDetailLite() {
   const count = installedPlugins(server).length;
   $("d-plugin-count").classList.toggle("hidden", !server.online || !count);
   $("d-plugin-count").textContent = count || "";
-  $("d-plugins").textContent = count ? "管理插件" : "查看插件";
   $("d-name").textContent = server.name;
   const net = netLine(server);
   $("d-sub").textContent =
@@ -624,7 +613,6 @@ function renderDetailLite() {
   if (document.activeElement !== $("d-rename")) $("d-rename").value = server.name || "";
   renderReportStatus(server);
   updateTermHint(server);
-  renderDetailAlerts();
   renderDetailTermSessions();
   if (state.detailTab === "overview") drawChart();
 }
@@ -764,6 +752,7 @@ async function openDetail(id, tab = "overview") {
   $("drawer").classList.remove("hidden");
   $("drawer-overlay").classList.remove("hidden");
   setDetailTab(tab);
+  if (tab !== "alerts") renderDetailAlerts();
   renderSysinfo(server);
   renderDetailLite();
   try {
@@ -1406,6 +1395,7 @@ function handleWsMessage(msg) {
         if (t.server_id === msg.server_id) markTermClosed(t.session_id, "closed");
       }
       state.servers.delete(msg.server_id);
+      renderAlerts();
       if (state.detailId === msg.server_id) closeDetail();
       scheduleRender();
       break;
@@ -1590,6 +1580,17 @@ $("d-report-save").onclick = async () => {
 // Add server / share card
 // ---------------------------------------------------------------------------
 
+let installCmdCopied = false;
+function closePanelModal(id) {
+  if (id === "add-modal") {
+    if ($("add-create").disabled) return;
+    if (!$("add-step2").classList.contains("hidden") && !installCmdCopied &&
+        !confirm("安装命令里的 token 只显示这一次，关闭后将无法再查看。确定关闭吗？")) return;
+    $("install-cmd").textContent = $("manual-cmd").textContent = "";
+  }
+  $(id).classList.add("hidden");
+}
+
 function openAddModal() {
   installCmdCopied = false;
   addReport.sync(null, true);
@@ -1606,8 +1607,11 @@ function openAddModal() {
 }
 
 async function createServer() {
+  if ($("add-create").disabled) return;
   const name = $("add-name").value.trim();
   if (!name) { $("add-error").textContent = "请输入服务器名称"; $("add-error").classList.remove("hidden"); return; }
+  $("add-create").disabled = true;
+  $("add-create").textContent = "正在生成安装命令…";
   try {
     const group = $("add-group").value.trim();
     const data = await api("/api/servers", {
@@ -1626,6 +1630,9 @@ async function createServer() {
   } catch (e) {
     $("add-error").textContent = e.message;
     $("add-error").classList.remove("hidden");
+  } finally {
+    $("add-create").disabled = false;
+    $("add-create").textContent = "创建并生成安装命令";
   }
 }
 
@@ -1875,6 +1882,7 @@ function showLogin(telegramEnabled, expired = false) {
   loginGeneration++;
   state.loggedIn = false;
   reportSharing.close();
+  nodeBriefs.close();
   projectUI.stop();
   dashboard.stop();
   clearTimeout(toast._t);
@@ -1900,6 +1908,7 @@ function showLogin(telegramEnabled, expired = false) {
   if (state.detailId) closeDetail();
   $("plugin-confirm").close("cancel");
   if (state.view !== "overview") { showView("overview"); setNavActive("overview"); }
+  if (typeof checkup !== "undefined") checkup.clear();
   pluginChanges.clear();
   pluginDirectory.clear();
   previousPlugins.clear();
@@ -2149,13 +2158,13 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape" || document.querySelector("dialog[open]") || dismissPluginMenu(true)) return;
   if (document.body.classList.contains("np-drawer")) { setMobileSidebar(false); return; }
   for (const id of ["settings-modal", "share-modal", "add-modal"]) {
-    if (!$(id).classList.contains("hidden")) { $(id).classList.add("hidden"); return; }
+    if (!$(id).classList.contains("hidden")) { closePanelModal(id); return; }
   }
   if (state.detailId) { closeDetail(); return; }
   if (!$("term-dock").classList.contains("hidden")) closeTermDock();
 });
 document.querySelectorAll(".modal").forEach((modal) =>
-  modal.addEventListener("click", (e) => { if (e.target === modal) modal.classList.add("hidden"); }));
+  modal.addEventListener("click", (e) => { if (e.target === modal) closePanelModal(modal.id); }));
 $("grid").addEventListener("keydown", (e) => {
   if (e.target.closest("button")) return;
   const card = e.target.closest("[data-id]");
@@ -2181,18 +2190,17 @@ $("share-download").addEventListener("click", async () => {
   a.href = $("share-canvas").toDataURL("image/png");
   a.click();
 });
-let installCmdCopied = false;
 document.querySelectorAll("[data-close]").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    if (btn.dataset.close === "add-modal" &&
-        !$("add-step2").classList.contains("hidden") && !installCmdCopied &&
-        !confirm("安装命令里的 token 只显示这一次，关闭后将无法再查看。确定关闭吗？")) return;
-    $(btn.dataset.close).classList.add("hidden");
-  }));
+  btn.addEventListener("click", () => closePanelModal(btn.dataset.close)));
 document.querySelectorAll("[data-copy]").forEach((btn) =>
   btn.addEventListener("click", async () => {
     const text = $(btn.dataset.copy).textContent;
-    try { await navigator.clipboard.writeText(text); if (["install-cmd", "manual-cmd"].includes(btn.dataset.copy)) installCmdCopied = true; toast("已复制"); }
+    try {
+      await navigator.clipboard.writeText(text);
+      if (text && text === $(btn.dataset.copy).textContent && ["install-cmd", "manual-cmd"].includes(btn.dataset.copy))
+        installCmdCopied = true;
+      toast("已复制");
+    }
     catch { toast("复制失败，请手动选中复制"); }
   }));
 
@@ -2257,15 +2265,17 @@ $("alert-filter-pills").addEventListener("click", (e) => {
   state.alertFilter = pill.dataset.alertFilter;
   renderAlerts();
 });
+nodeBriefs.bind();
 $("alerts-refresh").addEventListener("click", loadAlerts);
 $("alerts-list").addEventListener("click", (e) => {
+  if (e.target.closest("button")) return;
   const card = e.target.closest("[data-alert-server]");
   if (!card || !state.servers.has(card.dataset.alertServer)) return;
-  setNavActive("servers");
-  showView("servers");
+  // Keep the incident list and its current filter behind the drawer.
   openDetail(card.dataset.alertServer, "alerts");
 });
 $("alerts-list").addEventListener("keydown", (e) => {
+  if (e.target.closest("button")) return;
   const card = e.target.closest("[data-alert-server]");
   if (card && (e.key === "Enter" || e.key === " ")) {
     e.preventDefault();
@@ -2273,7 +2283,7 @@ $("alerts-list").addEventListener("keydown", (e) => {
   }
 });
 setInterval(() => {
-  if (state.view !== "alerts") return;
+  if (state.view !== "alerts" && !(state.detailId && state.detailTab === "alerts")) return;
   for (const el of document.querySelectorAll("[data-alert-duration]")) {
     const event = state.alerts.find((a) => String(a.id) === el.dataset.alertDuration);
     if (event?.status === "active") {

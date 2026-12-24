@@ -5,11 +5,11 @@ import vm from "node:vm";
 import { catalog } from "../src/plugins.js";
 import { shareSnapshot } from "../src/report-shares.js";
 import media from "../../docs/plugin-v1/media.report.example.json" with { type:"json" };
-import load from "../../plugins/load/report.example.json" with { type:"json" };
+import load from "../../plugins/load/previous/report.example.json" with { type:"json" };
 import legacyLoad from "../public/plugins/load/0.1.0/plugin.json" with { type:"json" };
 import trace from "../../plugins/trace/report.example.json" with { type:"json" };
 import backtrace from "../../plugins/backtrace/report.example.json" with { type:"json" };
-import ipSample from "../../plugins/ipquality/report.example.json" with { type:"json" };
+import ipSample from "../../plugins/ipquality/previous/report.example.json" with { type:"json" };
 
 const ui = vm.createContext({});
 for (const file of ["plugin-icons.js","plugin-report.js","share.js"]) {

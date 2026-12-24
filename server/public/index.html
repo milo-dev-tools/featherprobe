@@ -15,8 +15,12 @@
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/plugins.css">
+<link rel="stylesheet" href="/briefs.css">
 <link rel="stylesheet" href="/plugin-store.css">
 <link rel="stylesheet" href="/plugin-runner.css">
+<link rel="stylesheet" href="/checkup.css">
+<link rel="stylesheet" href="/benchmark.css">
+<link rel="stylesheet" href="/ipquality.css">
 <link rel="stylesheet" href="/telegram.css">
 <link rel="stylesheet" href="/audit.css">
 <link rel="stylesheet" href="/project.css">
@@ -330,7 +334,7 @@
   <nav class="d-tabs pill-group" role="tablist" aria-label="服务器详情分组">
     <button class="pill active" role="tab" aria-selected="true" data-detail-tab="overview">概览</button>
     <button class="pill" role="tab" aria-selected="false" data-detail-tab="terminal">终端<span class="d-tab-badge hidden" id="d-term-count">0</span></button>
-    <button class="pill" role="tab" aria-selected="false" data-detail-tab="plugins" aria-controls="d-plugin-panel">插件<span class="d-tab-badge hidden" id="d-plugin-count"></span></button>
+    <button class="pill" role="tab" aria-selected="false" data-detail-tab="plugins" aria-controls="d-plugin-panel">验机与插件<span class="d-tab-badge hidden" id="d-plugin-count"></span></button>
     <button class="pill" role="tab" aria-selected="false" data-detail-tab="alerts">告警<span class="d-tab-badge warn hidden" id="d-alert-count">0</span></button>
     <button class="pill" role="tab" aria-selected="false" data-detail-tab="settings">设置</button>
   </nav>
@@ -349,7 +353,7 @@
     <h3>系统信息</h3>
     <dl class="sysinfo" id="d-sysinfo"></dl>
     <div class="d-overview-actions">
-      <button class="btn" id="d-plugins" data-detail-goto="plugins">查看插件</button>
+      <button class="btn" id="d-plugins" data-detail-goto="plugins">验机与插件</button>
       <button class="btn" id="d-share-btn">生成分享卡</button>
       <button class="btn" data-detail-goto="terminal">打开终端</button>
     </div>
@@ -691,7 +695,7 @@
         <div class="pref-rule">
           <h3>面板信息</h3>
           <dl class="pref-info">
-            <dt>Agent 发布版本</dt><dd><a id="agent-release-page" href="https://github.com/milo-dev-tools/featherprobe/releases" target="_blank" rel="noopener noreferrer">GitHub · v<span id="bundled-agent-version">0.12.0</span> ↗</a></dd>
+            <dt>Agent 发布版本</dt><dd><a id="agent-release-page" href="https://github.com/milo-dev-tools/featherprobe/releases" target="_blank" rel="noopener noreferrer">GitHub · v<span id="bundled-agent-version">0.13.0</span> ↗</a></dd>
             <dt>历史指标</dt><dd>每 30 秒记录一次，保留 7 天</dd>
             <dt>终端上限</dt><dd>单台 4 个，总计 16 个</dd>
             <dt>默认终端权限</dt><dd>关闭，逐台授权</dd>
@@ -797,12 +801,31 @@
       <button type="submit" value="uninstall" class="btn danger">确认卸载</button></div>
   </form>
 </dialog>
+<dialog id="brief-dialog" aria-labelledby="brief-title" aria-describedby="brief-hint">
+  <header>
+    <h2 id="brief-title"></h2>
+    <button type="button" id="brief-close" aria-label="关闭摘要" autofocus>
+      <svg width="19" height="19" class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-x"/></svg>
+    </button>
+  </header>
+  <p id="brief-hint"></p>
+  <div id="brief-text" tabindex="0" role="region" aria-label="待复制的摘要"></div>
+  <label id="brief-identity"><input type="checkbox" id="brief-name" autocomplete="off">附上服务器名称</label>
+  <footer>
+    <span role="status" id="brief-status"></span>
+    <button type="button" class="btn primary" id="brief-copy">复制摘要</button>
+  </footer>
+</dialog>
 <script src="/plugin-icons.js"></script>
+<script src="/briefs.js"></script>
 <script src="/plugins.js"></script>
 <script src="/plugin-store.js"></script>
 <script src="/plugin-report.js"></script>
 <script src="/report-sharing.js"></script>
 <script src="/plugin-automation.js"></script>
+<script src="/checkup-report.js"></script>
+<script src="/checkup-export.js"></script>
+<script src="/checkup.js"></script>
 <script src="/plugin-runner.js"></script>
 <script src="/telegram.js"></script>
 <script src="/audit.js"></script>

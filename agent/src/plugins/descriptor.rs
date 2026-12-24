@@ -1,5 +1,8 @@
 //! Pure v1.1 descriptor, argv and report checks. No data from a report is ever a command.
-use super::{benchmark, install, restrict::Network, Result};
+use super::{
+    benchmark, install, mailcheck, netdiag, regionspeed, restrict::Network, tcproute, trinet,
+    Result,
+};
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -323,6 +326,26 @@ impl Descriptor {
             if !benchmark::reviewed(&doc) {
                 return Err("policy_denied");
             }
+        } else if m["id"] == mailcheck::ID {
+            if !mailcheck::reviewed(&doc) {
+                return Err("policy_denied");
+            }
+        } else if m["id"] == netdiag::ID {
+            if !netdiag::reviewed(&doc) {
+                return Err("policy_denied");
+            }
+        } else if m["id"] == regionspeed::ID {
+            if !regionspeed::reviewed(&doc) {
+                return Err("policy_denied");
+            }
+        } else if m["id"] == tcproute::ID {
+            if !tcproute::reviewed(&doc) {
+                return Err("policy_denied");
+            }
+        } else if m["id"] == trinet::ID {
+            if !trinet::reviewed(&doc) {
+                return Err("policy_denied");
+            }
         } else if doc.get("cost").is_some()
             || !matches!(m["category"].as_str(), Some("system" | "network"))
             || !items(permissions, 0, 2, |s| {
@@ -430,10 +453,22 @@ impl Descriptor {
         &self.0["manifest"]
     }
     pub(super) fn network(&self) -> Network {
+        self.network_for(&Value::Null)
+    }
+    pub(super) fn network_for(&self, params: &Value) -> Network {
+        // The default netdiag run reads three sysctls. Grant ordinary DNS,
+        // HTTPS and UDP sockets only for explicitly selected external checks.
+        if self.id() == netdiag::ID
+            && !contains(&params["checks"], "bgp")
+            && !contains(&params["checks"], "nat")
+        {
+            return Network::None;
+        }
         let permissions = &self.manifest()["permissions"];
         if contains(permissions, "network.icmp") {
             Network::Icmp
-        } else if contains(permissions, "network.https") {
+        } else if contains(permissions, "network.https") || self.id() == trinet::ID {
+            // Both use ordinary TCP and DNS. Neither needs ICMP or raw sockets.
             Network::Https
         } else {
             Network::None
@@ -455,8 +490,7 @@ impl Descriptor {
         if self.id() == benchmark::ID {
             // Both versions must have passed benchmark::reviewed. Never relax
             // the ordinary permission-subset rule for any other transition.
-            return self.version() == benchmark::LEGACY
-                && next.version() == benchmark::WITH_NETWORK;
+            return benchmark::allows_update(self.version(), next.version());
         }
         let current = &self.manifest()["permissions"];
         items(&next.manifest()["permissions"], 0, 2, |s| {
@@ -510,6 +544,12 @@ impl Descriptor {
         let params = Value::Object(params);
         if params.to_string().len() > 4096 {
             return Err(PARAMS);
+        }
+        if self.id() == benchmark::ID && self.version() == benchmark::WITH_DEEP {
+            benchmark::deep_selection(&params)?;
+        }
+        if self.id() == regionspeed::ID {
+            regionspeed::network_bytes(&params)?;
         }
         Ok((args, params))
     }
@@ -579,6 +619,34 @@ impl Descriptor {
             if !seen.insert(values) {
                 return Err(REPORT);
             }
+        }
+        if self.id() == trinet::ID && !trinet::valid_rows(rows, params) {
+            return Err(REPORT);
+        }
+        if self.id() == mailcheck::ID
+            && !mailcheck::valid_rows(rows, params, r["duration_ms"].as_u64().ok_or(REPORT)?)
+        {
+            return Err(REPORT);
+        }
+        if self.id() == netdiag::ID
+            && (r["duration_ms"].as_u64().ok_or(REPORT)? > self.limit("timeout_sec") * 1000
+                || !netdiag::valid_rows(rows, params))
+        {
+            return Err(REPORT);
+        }
+        if self.id() == regionspeed::ID
+            && !regionspeed::valid_rows(rows, params, r["duration_ms"].as_u64().ok_or(REPORT)?)
+        {
+            return Err(REPORT);
+        }
+        if self.id() == benchmark::ID
+            && matches!(
+                self.version(),
+                benchmark::WITH_RANDOM | benchmark::WITH_DEEP
+            )
+            && !benchmark::valid_rows(rows, params, self.version())
+        {
+            return Err(REPORT);
         }
         Ok(r)
     }

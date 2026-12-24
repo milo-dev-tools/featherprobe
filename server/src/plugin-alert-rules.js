@@ -1,6 +1,7 @@
 // Only evaluated on reports accepted by PluginStore. Never interpolate row
 // text, arbitrary enum values or even a descriptor's labels in outbound text.
-import { benchmark, sshSummary } from "./plugin-contract.js";
+import { ipMatrix, ipScoreLabels, ipSignals } from "./ipquality-report.js";
+import { benchmark, benchmarkHasRandomIO, sshSummary } from "./plugin-contract.js";
 
 const media = "nodepulse-media";
 const services = { netflix:"Netflix", disneyplus:"Disney+", youtube_premium:"YouTube Premium",
@@ -10,8 +11,11 @@ const mediaStatus = { reachable:"可达", restricted:"受限", unknown:"无法�
 const routes = new Set(["nodepulse-trace","nodepulse-backtrace"]);
 const routeStatus = { reached:"已到达", hop:"达到跳数上限", timeout:"末跳超时", unreachable:"不可达",
   refused:"连接被拒绝", unavailable:"不可用", unknown:"无法确认" };
-const groups = { cpu_score:"cpu", cpu_ops:"cpu", memory_mib_s:"memory", disk_write_mib_s:"disk",
-  disk_read_mib_s:"disk", disk_file_mib:"disk" };
+const deepMetrics = {cpu_multi_ops:"cpu", memory_read_mib_s:"memory", memory_write_mib_s:"memory", memory_latency_ns:"memory"};
+const groups = { ...deepMetrics, cpu_score:"cpu", cpu_ops:"cpu", memory_mib_s:"memory", disk_write_mib_s:"disk",
+  disk_read_mib_s:"disk", disk_file_mib:"disk", disk_written_bytes:"disk",
+  random_read_ops:"disk", random_read_iops:"disk", random_read_p95_us:"disk", random_read_p99_us:"disk",
+  random_write_ops:"disk", random_write_iops:"disk", random_write_p95_us:"disk", random_write_p99_us:"disk" };
 // Only measurements also present in summary mode. PID, rankings, process
 // visibility/truncation and unselected benchmark tests never inform a rule.
 const systemMetrics = {
@@ -23,8 +27,13 @@ const systemMetrics = {
   cpu_psi:"CPU 压力（%）", io_psi:"I/O 压力（%）", mem_psi:"内存压力（%）", running:"运行中任务", blocked:"阻塞任务",
 };
 const testMetrics = {
+  cpu_multi_ops:"多线程总吞吐（ops/s）", memory_read_mib_s:"内存顺序读（MiB/s）",
+  memory_write_mib_s:"内存顺序写（MiB/s）", memory_latency_ns:"内存随机访问延迟（ns）",
   cpu_score:"CPU 单核分", cpu_ops:"CPU 运算（ops/s）", memory_mib_s:"内存带宽（MiB/s）",
   disk_write_mib_s:"磁盘写入（MiB/s）", disk_read_mib_s:"磁盘读取（MiB/s）", disk_file_mib:"临时文件（MiB）",
+  random_read_iops:"4 KiB 随机读（IOPS）", random_write_iops:"4 KiB 随机写（IOPS）",
+  random_read_p95_us:"4 KiB 随机读 P95（µs）", random_read_p99_us:"4 KiB 随机读 P99（µs）",
+  random_write_p95_us:"4 KiB 随机写 P95（µs）", random_write_p99_us:"4 KiB 随机写 P99（µs）",
   total_score:"综合分", cores:systemMetrics.cores, mem_total_mib:systemMetrics.mem_total_mib,
 };
 const diagnostic = m => m.id === sshSummary.id && !!m.report.fields.kind;
@@ -42,7 +51,8 @@ export function ruleOptions(m) {
   for (const [key,f] of Object.entries(m.report.fields)) {
     if (m.report.row_key.includes(key)) {
       if (f.type !== "enum") continue;
-      const metrics = diagnostic(m) ? systemMetrics : m.id === benchmark.id ? testMetrics : null;
+      const metrics = diagnostic(m) ? systemMetrics : m.id === benchmark.id ? testMetrics :
+        ipMatrix(m) ? ipScoreLabels : null;
       const choices = metrics ? f.choices.filter(k => Object.hasOwn(metrics,k)) : f.choices;
       const labels = metrics && Object.fromEntries(choices.map(k=>[k,metrics[k]]));
       selectors.push({key,label:f.label,choices,...(labels && {labels})});
@@ -63,7 +73,7 @@ export function validRule(m,rule) {
   // Comparing, for example, memory sizes and CPU percentages against the
   // same threshold makes a rule permanently active.
   const {match} = rule;
-  if (match === null) return !(diagnostic(m) || m.id === benchmark.id);
+  if (match === null) return !(diagnostic(m) || m.id === benchmark.id || ipMatrix(m));
   return exact(match,["key","value"]) &&
     selectors.some(s => s.key === match.key && s.choices.includes(match.value));
 }
@@ -90,6 +100,7 @@ function threshold(m,rows,rule,previous) {
   if (!count) return unknown(previous,"没有可用于判断阈值的读数");
   const condition = ({gt:">",gte:"≥",lt:"<",lte:"≤"})[op] + " " + value;
   const metric = diagnostic(m) ? systemMetrics[match.value] : m.id === benchmark.id ? testMetrics[match.value] :
+    ipMatrix(m) ? ipScoreLabels[match.value]+" 风险分" :
     routes.has(m.id) ? "往返延迟（ms）" : m.id === media ?
       (match ? services[match.value] + " " : "") + "响应时间（ms）" : "检测指标";
   const summary = metric + " " + condition + (hits ? `，${hits}/${count} 项触发` : "，未触发");
@@ -97,7 +108,7 @@ function threshold(m,rows,rule,previous) {
   return result(previous,hits > 0,hits > 0 ? "1" : "0",summary);
 }
 
-function mediaResult(rows,previous) {
+function mediaResult(rows,previous,evidence) {
   const names = Object.keys(services), codes = Object.keys(mediaStatus);
   const marks = Array(names.length*2).fill("-");
   const changes = [], alerts = [];
@@ -113,7 +124,8 @@ function mediaResult(rows,previous) {
     if (row.status !== "reachable") alerts.push(`${label} ${now}`);
   }
   const details = changes.length ? changes : alerts;
-  const summary = alerts.length ? `${alerts.length}/${rows.length} 项受限、异常或无法确认` : `${rows.length} 项服务检测均可达`;
+  const summary = alerts.length ? `${alerts.length}/${rows.length} 项受限、异常或无法确认` :
+    evidence ? `${rows.length} 个公开页面均可达` : `${rows.length} 项服务检测均可达`;
   return result(previous,alerts.length > 0,marks.join(""),[summary,...details.slice(0,4)].join("\n"));
 }
 
@@ -130,6 +142,23 @@ function routeResult(rows,previous) {
   const marks = ends.map(status => Object.keys(routeStatus).indexOf(status)).join("");
   return result(previous,bad.length > 0,marks,bad.length ?
     `${bad.length}/${ends.length} 条线路未到达目标（${reasons.join("、")}）` : `${ends.length} 条线路均已到达目标`);
+}
+
+// Keep a fixed ordinal per source, family and signal, never IP addresses or
+// provider text. Only comparable observations can clear an earlier warning.
+function ipQualityResult(rows,previous) {
+  const observed = [];
+  let flagged = 0;
+  for (const r of rows) {
+    if (r.kind.startsWith("ip_") || r.kind.startsWith("ipinfo_")) continue;
+    observed.push(r.value === null ? null : r.value >= 70 ? "2" : r.value >= 40 ? "1" : "0");
+    for (const key of ipSignals) observed.push(r[key] === "unknown" ? null : r[key] === "hit" ? "2" : "0");
+    if (r.status === "risk" || r.status === "notice") flagged++;
+  }
+  const marks = observed.map((v,i)=>v ?? previous?.marks?.[i] ?? "0").join("");
+  if (!flagged && (observed.every(v=>v===null) || /[12]/.test(marks)))
+    return unknown(previous,"缺少可对照的风险证据，暂时无法判断");
+  return result(previous,flagged > 0,marks,flagged ? `${flagged} 条来源记录需要关注` : "已取得的读数未触发风险提示");
 }
 
 function genericResult(m,rows,previous) {
@@ -160,6 +189,15 @@ export function evaluateReport(m,report,rule,previous = null,params = {}) {
     // Disabled tests and the deliberately unmeasured network row are
     // reported as unavailable. A partial total is expected for subsets.
     const items = params.items ?? m.parameters.items.default;
+    if (m.version === benchmark.deepVersion) {
+      rows = rows.filter(r => !deepMetrics[r.kind] ||
+        (deepMetrics[r.kind] === "cpu" ? params.cpu_threads > 1 : params.memory_mode === "deep"));
+    }
+    if (benchmarkHasRandomIO(m)) {
+      const mode = params.disk_mode ?? m.parameters.disk_mode.default;
+      rows = rows.filter(r => !(mode === "sequential" && r.kind.startsWith("random_")) &&
+        !(mode === "random4k" && ["disk_read_mib_s","disk_write_mib_s"].includes(r.kind)));
+    }
     rows = rows.filter(r => groups[r.kind] ? items.includes(groups[r.kind])
       : !!rule && ["total_score","cores","mem_total_mib"].includes(r.kind));
     if (!rule) {
@@ -170,7 +208,8 @@ export function evaluateReport(m,report,rule,previous = null,params = {}) {
     }
   }
   if (rule) return threshold(m,rows,rule,previous);
-  if (m.id === media) return mediaResult(rows,previous);
+  if (ipMatrix(m)) return ipQualityResult(rows,previous);
+  if (m.id === media) return mediaResult(rows,previous,m.version==="0.2.0");
   if (routes.has(m.id)) return routeResult(rows,previous);
   return genericResult(m,rows,previous);
 }

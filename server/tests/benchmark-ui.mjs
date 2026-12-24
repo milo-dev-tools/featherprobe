@@ -7,8 +7,8 @@ import {spawn} from "node:child_process";
 import {once} from "node:events";
 import vm from "node:vm";
 import offline from "../public/plugins/benchmark/0.1.0/plugin.json" with {type:"json"};
-import draft from "../../plugins/benchmark/plugin.draft.json" with {type:"json"};
-import sample from "../../plugins/benchmark/report.example.json" with {type:"json"};
+import draft from "../../plugins/benchmark/previous/plugin.draft.json" with {type:"json"};
+import sample from "../../plugins/benchmark/previous/report.example.json" with {type:"json"};
 import {genericManifest,permissionProfile} from "../src/plugin-contract.js";
 import {shareSnapshot} from "../src/report-shares.js";
 

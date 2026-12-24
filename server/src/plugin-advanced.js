@@ -42,7 +42,7 @@ export class AdvancedPlugins {
   // Re-evaluate against this socket's exact inventory. A Telegram proof must
   // not travel across a reconnect, disable/re-enable, update, or node rename.
   inspect(server, action, pluginId = policy.id) {
-    const release = summaryRelease(pluginId);
+    let release = summaryRelease(pluginId);
     if (typeof server !== "string" || !isSummaryAction(action) || !release) return {error:"invalid_params"};
     const node = this.hub.serverRow(server);
     if (!node) return {error:"server_not_found"};
@@ -67,11 +67,16 @@ export class AdvancedPlugins {
       if (action === policy.installAction && (ready || managed)) return {error:"already_installed"};
       if (action === policy.removeAction && !managed) return {error:"policy_denied"};
     }
+    const item = list.find(p => p.id === release.id);
+    // Uninstall remains available through the original shared collector binding.
+    if (action !== policy.removeAction && item?.version === "0.2.1" && item.id === policy.id) {
+      if (!agentAtLeast(att.agent_version,"0.13.0")) return {error:"unsupported_version"};
+      release = summaryRelease(item.id,item.version);
+    }
     const binding = JSON.stringify([action,server,node.name,att.connection,att.summary_generation,
       release.id,release.version,release.descriptor_sha256]);
     // Revocation stays available after the user removes the diagnostic.
     if (action === policy.removeAction) return {binding,ws,att};
-    const item = list.find(p => p.id === release.id);
     if (!item) return {error:"not_installed"};
     // Fresh store installs are disabled. Let the user finish setup here
     // without activating the diagnostic or granting it any read permission.
@@ -195,10 +200,11 @@ export class AdvancedPlugins {
         ("plugin" in body && !summaryRelease(body.plugin)) ||
         ("proof" in body && "totp" in body)) return fail("invalid_params");
     const {action, plugin = policy.id} = body;
-    const release = summaryRelease(plugin);
     const {auth,plugins} = this.hub;
     const node = this.hub.serverRow(server);
     if (!node) return fail("server_not_found",404);
+    const plan = this.inspect(server,action,plugin);
+    const release = bindingRelease(plan.binding) ?? summaryRelease(plugin);
     const grant = plugins.operation(request,session,node,"authorize",release);
     const verification = "totp" in body ? "totp" : "proof" in body ? "telegram" : "";
     const deny = (reason,status) => {
@@ -207,7 +213,6 @@ export class AdvancedPlugins {
       return fail(reason,status);
     };
     if (!verification) return deny("verification_required",403);
-    const plan = this.inspect(server,action,plugin);
     if (plan.error) return deny(plan.error,409);
     // Don't spend an authenticator code during cooldown. A Telegram proof
     // already exists, so redeem it and return the actual outcome to the Bot.

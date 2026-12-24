@@ -230,6 +230,26 @@ test("dashboard uses live Agent locations and history, handles globe controls an
     assert.deepEqual((await api("overview")).points,[]);
     await page.setViewportSize({width:320,height:760});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    // A one-time command must be guarded on every exit, including the backdrop.
+    await page.setViewportSize({width:1280,height:820});
+    await page.click("#atlas-add");
+    await page.fill("#add-name","First VPS");
+    await page.click("#add-create");
+    await page.waitForSelector("#install-cmd");
+    const decisions = [];
+    page.on("dialog", async dialog => {
+      decisions.push(dialog.type());
+      if (decisions.length < 3) await dialog.dismiss();
+      else await dialog.accept();
+    });
+    await page.keyboard.press("Escape");
+    assert.ok(await page.isVisible("#install-cmd"));
+    await page.mouse.click(5,5);
+    assert.ok(await page.isVisible("#install-cmd"));
+    await page.click('#add-step2 [data-close]');
+    assert.deepEqual(decisions,["confirm","confirm","confirm"]);
+    assert.equal(await page.textContent("#install-cmd"),"");
+    assert.equal(await page.textContent("#manual-cmd"),"");
     assert.deepEqual(errors,[]);
   } finally {
     for (const ws of agents) ws.terminate();
