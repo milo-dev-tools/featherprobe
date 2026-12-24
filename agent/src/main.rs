@@ -1,20 +1,21 @@
 //! FeatherProbe Agent: outbound-only WSS probe.
-//! No async runtime: main thread owns the WebSocket (polling read with a
-//! short socket timeout), a PTY reader thread forwards terminal output
-//! over an mpsc channel. Metrics are collected on the main loop.
+//! The main thread polls the WebSocket and bounded PTY queues together.
+//! Metrics, plugin jobs and heartbeats share the same deadline loop.
 
 mod plugins;
+mod tcp;
+mod terminal;
+mod transport;
 
+use transport::Ws;
 use serde::Serialize;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::CString;
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{client_tls, connect, Message};
 
 const AGENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -328,15 +329,7 @@ impl Sampler {
             .and_then(|v| v.parse::<f64>().ok())
             .unwrap_or(0.0) as u64;
 
-        // ESTABLISHED (state 01) connections in /proc/net/tcp{,6}
-        let mut tcp_conn = 0u64;
-        for path in ["/proc/net/tcp", "/proc/net/tcp6"] {
-            for line in read_file(path).lines().skip(1) {
-                if line.split_whitespace().nth(3) == Some("01") {
-                    tcp_conn += 1;
-                }
-            }
-        }
+        let tcp_conn = tcp::established();
 
         let process_count = std::fs::read_dir("/proc")
             .map(|rd| {
@@ -446,16 +439,11 @@ fn hello(term_sessions: Vec<String>, report_interval_secs: u64) -> Hello {
 
 // ---------------------------------------------------------------- PTY
 
-enum Outbound {
-    Binary(String, u64, Vec<u8>), // (session_id, generation, data)
-    TermExited(String, u64),      // (session_id, generation)
-}
-
 struct Pty {
-    gen: u64,
-    master: i32,
-    pid: i32,
-    stop: Arc<AtomicBool>,
+    // Keep the descriptor live until both the session and its reader are gone.
+    master: Arc<OwnedFd>,
+    output: Arc<terminal::Output>,
+    input: terminal::Input,
 }
 
 fn now_ms() -> u64 {
@@ -656,7 +644,8 @@ fn reap(pid: i32) {
     }
 }
 
-fn open_pty(sid: String, gen: u64, cols: u16, rows: u16, tx: Sender<Outbound>) -> io::Result<Pty> {
+fn open_pty(cols: u16, rows: u16) -> io::Result<Pty> {
+    let output = Arc::new(terminal::Output::new()?);
     let shell = pick_shell();
     let shell_c = CString::new(shell.clone())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "invalid shell path"))?;
@@ -765,125 +754,41 @@ fn open_pty(sid: String, gen: u64, cols: u16, rows: u16, tx: Sender<Outbound>) -
         libc::fcntl(master, libc::F_SETFL, flags | libc::O_NONBLOCK);
     }
 
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_thread = stop.clone();
-    std::thread::Builder::new()
+    let master = Arc::new(unsafe { OwnedFd::from_raw_fd(master) });
+    let reader = Arc::clone(&master);
+    let queue = Arc::clone(&output);
+    if let Err(e) = std::thread::Builder::new()
         .name("pty-reader".into())
         .stack_size(128 * 1024)
         .spawn(move || {
-            let mut buf = [0u8; 8192];
-            let mut exited = false;
-            loop {
-                if stop_thread.load(Ordering::Relaxed) {
-                    break;
-                }
-                let mut pfd = libc::pollfd {
-                    fd: master,
-                    events: libc::POLLIN,
-                    revents: 0,
-                };
-                let pr = unsafe { libc::poll(&mut pfd, 1, 200) };
-                if pr < 0 {
-                    if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-                        continue;
-                    }
-                    exited = true;
-                    break;
-                }
-                if pr == 0 {
-                    continue;
-                }
-                if pfd.revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR) != 0 {
-                    let n = unsafe {
-                        libc::read(master, buf.as_mut_ptr() as *mut libc::c_void, buf.len())
-                    };
-                    if n > 0 {
-                        if tx
-                            .send(Outbound::Binary(sid.clone(), gen, buf[..n as usize].to_vec()))
-                            .is_err()
-                        {
-                            break;
-                        }
-                    } else if n == 0 {
-                        exited = true;
-                        break;
-                    } else {
-                        let e = io::Error::last_os_error();
-                        if e.kind() == io::ErrorKind::WouldBlock
-                            || e.kind() == io::ErrorKind::Interrupted
-                        {
-                            if pfd.revents & (libc::POLLHUP | libc::POLLERR) != 0 {
-                                exited = true;
-                                break;
-                            }
-                            continue;
-                        }
-                        exited = true; // EIO: slave side closed
-                        break;
-                    }
+            queue.read_pty(reader.as_raw_fd());
+            // Only the reader signals and reaps its child. A delayed close
+            // cannot signal a recycled PID after the shell has exited.
+            if queue.cancelled() {
+                unsafe {
+                    libc::kill(-pid, libc::SIGTERM);
+                    libc::kill(pid, libc::SIGTERM);
                 }
             }
             reap(pid);
-            unsafe { libc::close(master) };
-            if exited && !stop_thread.load(Ordering::Relaxed) {
-                let _ = tx.send(Outbound::TermExited(sid, gen));
-            }
+            queue.finish();
         })
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+    {
+        unsafe { libc::kill(pid, libc::SIGKILL); }
+        reap(pid);
+        return Err(e);
+    }
 
-    Ok(Pty {
-        gen,
-        master,
-        pid,
-        stop,
-    })
+    Ok(Pty { master, output, input: terminal::Input::default() })
 }
 
 impl Pty {
-    /// Intentional close: kill the process group, reader thread reaps.
     fn close(&self) {
-        self.stop.store(true, Ordering::Relaxed);
-        unsafe {
-            libc::kill(-self.pid, libc::SIGTERM);
-            libc::kill(self.pid, libc::SIGTERM);
-        }
-    }
-
-    fn write_input(&self, data: &[u8]) {
-        let mut off = 0;
-        while off < data.len() {
-            let n = unsafe {
-                libc::write(
-                    self.master,
-                    data[off..].as_ptr() as *const libc::c_void,
-                    data.len() - off,
-                )
-            };
-            if n > 0 {
-                off += n as usize;
-            } else {
-                let e = io::Error::last_os_error();
-                if e.kind() == io::ErrorKind::WouldBlock {
-                    // pty input buffer full; brief wait then retry a few times
-                    let mut pfd = libc::pollfd {
-                        fd: self.master,
-                        events: libc::POLLOUT,
-                        revents: 0,
-                    };
-                    if unsafe { libc::poll(&mut pfd, 1, 100) } <= 0 {
-                        break;
-                    }
-                    continue;
-                }
-                break;
-            }
-        }
+        self.output.cancel();
     }
 }
 
 // ---------------------------------------------------------------- session
-
-type Ws = tungstenite::WebSocket<MaybeTlsStream<std::net::TcpStream>>;
 
 /// One live terminal: PTY + replay ring buffer + last activity (input or
 /// output). Sessions live in TermState, which outlives individual WS
@@ -893,21 +798,38 @@ type Ws = tungstenite::WebSocket<MaybeTlsStream<std::net::TcpStream>>;
 struct TermSession {
     pty: Pty,
     buffer: VecDeque<u8>,
-    last_activity_ms: u64,
+    last_activity: Instant,
 }
 
 struct TermState {
     sessions: HashMap<String, TermSession>,
-    next_gen: u64,
-    tx: Sender<Outbound>,
-    rx: Receiver<Outbound>,
+    cursor: usize,
 }
 
 impl TermState {
     fn new() -> Self {
-        let (tx, rx) = channel();
-        TermState { sessions: HashMap::new(), next_gen: 1, tx, rx }
+        TermState { sessions: HashMap::new(), cursor: 0 }
     }
+
+    fn wait(&self, ws: Option<&Ws>, mut timeout: Duration) -> io::Result<()> {
+        // A pending network write takes priority over consuming more PTY data.
+        // While offline, keep draining the queues into their replay rings.
+        let mut fds = [terminal::interest(-1, 0); 2 * MAX_TERM_SESSIONS + 1];
+        if let Some(ws) = ws {
+            fds[0] = ws.interest();
+        }
+        for (i, sess) in self.sessions.values().enumerate() {
+            timeout = timeout.min(TERM_IDLE_TIMEOUT.saturating_sub(sess.last_activity.elapsed()));
+            if !ws.is_some_and(Ws::blocked) {
+                fds[2 * i + 1] = terminal::interest(sess.pty.output.ready_fd(), libc::POLLIN);
+            }
+            if sess.pty.input.pending() {
+                fds[2 * i + 2] = terminal::interest(sess.pty.master.as_raw_fd(), libc::POLLOUT);
+            }
+        }
+        terminal::wait(&mut fds[..2 * self.sessions.len() + 1], Some(timeout))
+    }
+
     fn session_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.sessions.keys().cloned().collect();
         ids.sort();
@@ -951,62 +873,66 @@ fn append_replay(buf: &mut VecDeque<u8>, data: &[u8]) {
         buf.extend(&data[data.len() - TERM_REPLAY_CAP..]);
         return;
     }
+    // Evict before extending: a full 64 KiB ring must not grow to 128 KiB.
+    let excess = (buf.len() + data.len()).saturating_sub(TERM_REPLAY_CAP);
+    buf.drain(..excess);
     buf.extend(data);
-    if buf.len() > TERM_REPLAY_CAP {
-        buf.drain(..buf.len() - TERM_REPLAY_CAP);
-    }
 }
 
-/// Move PTY output into replay buffers and (when connected) on to the
-/// server. Also reaps exited shells. Safe to call while disconnected:
-/// output is buffered for replay on reattach, exits are reconciled via
-/// the next hello's term_sessions list.
-fn drain_term_output(state: &mut TermState, mut ws: Option<&mut Ws>) -> Result<(), String> {
-    while let Ok(out) = state.rx.try_recv() {
-        match out {
-            Outbound::Binary(sid, gen, data) => {
-                let live = match state.sessions.get_mut(&sid) {
-                    Some(sess) if sess.pty.gen == gen => {
-                        append_replay(&mut sess.buffer, &data);
-                        sess.last_activity_ms = now_ms();
-                        true
-                    }
-                    _ => false,
-                };
-                if live {
-                    if let Some(ws) = ws.as_deref_mut() {
-                        let frame = encode_frame(&sid, 0, &data);
-                        if ws.send(Message::Binary(frame.into())).is_err() {
-                            return Err("send terminal output failed".into());
-                        }
-                    }
+/// One quantum per session, then return to network input and timers.
+/// Each reader owns its session's queue, so a reused ID cannot inherit
+/// queued bytes or an exit signal from the previous shell.
+fn service_terminals(state: &mut TermState, mut ws: Option<&mut Ws>) -> Result<(), String> {
+    for sess in state.sessions.values_mut() {
+        sess.pty.input.flush(sess.pty.master.as_raw_fd());
+    }
+    if state.sessions.is_empty() || ws.as_deref().is_some_and(Ws::blocked) {
+        return Ok(());
+    }
+    let start = Instant::now();
+    let mut data = [0; terminal::QUANTUM];
+    for _ in 0..state.sessions.len() {
+        let pos = state.cursor % state.sessions.len();
+        state.cursor = pos + 1;
+        let (sid, sess) = state.sessions.iter_mut().nth(pos).unwrap();
+        match sess.pty.output.take(&mut data) {
+            None => continue,
+            Some(0) => {
+                let sid = sid.clone();
+                state.sessions.remove(&sid);
+                state.cursor = pos;
+                log(&format!("terminal {sid} shell exited"));
+                if let Some(ws) = ws.as_deref_mut() {
+                    let msg = serde_json::json!({
+                        "type": "term_closed", "session_id": sid, "reason": "exit"
+                    });
+                    ws.send(Message::Text(msg.to_string().into()))
+                        .map_err(|_| "send terminal exit failed")?;
                 }
             }
-            Outbound::TermExited(sid, gen) => {
-                let exited = matches!(state.sessions.get(&sid), Some(sess) if sess.pty.gen == gen);
-                if exited {
-                    state.sessions.remove(&sid);
-                    log(&format!("terminal {sid} shell exited"));
-                    if let Some(ws) = ws.as_deref_mut() {
-                        let msg = serde_json::json!({
-                            "type": "term_closed", "session_id": sid, "reason": "exit"
-                        });
-                        let _ = ws.send(Message::Text(msg.to_string().into()));
-                    }
+            Some(n) => {
+                append_replay(&mut sess.buffer, &data[..n]);
+                sess.last_activity = Instant::now();
+                if let Some(ws) = ws.as_deref_mut() {
+                    let frame = encode_frame(sid, 0, &data[..n]);
+                    ws.send(Message::Binary(frame.into()))
+                        .map_err(|_| "send terminal output failed")?;
                 }
             }
+        }
+        if ws.as_deref().is_some_and(Ws::blocked) || start.elapsed() >= Duration::from_millis(2) {
+            break;
         }
     }
     Ok(())
 }
 
 /// Close sessions idle (no input and no output) past the timeout.
-fn expire_idle_sessions(state: &mut TermState, mut ws: Option<&mut Ws>) {
-    let now = now_ms();
+fn expire_idle_sessions(state: &mut TermState, mut ws: Option<&mut Ws>) -> Result<(), String> {
     let expired: Vec<String> = state
         .sessions
         .iter()
-        .filter(|(_, sess)| now.saturating_sub(sess.last_activity_ms) >= TERM_IDLE_TIMEOUT.as_millis() as u64)
+        .filter(|(_, sess)| sess.last_activity.elapsed() >= TERM_IDLE_TIMEOUT)
         .map(|(sid, _)| sid.clone())
         .collect();
     for sid in expired {
@@ -1017,17 +943,20 @@ fn expire_idle_sessions(state: &mut TermState, mut ws: Option<&mut Ws>) {
                 let msg = serde_json::json!({
                     "type": "term_closed", "session_id": sid, "reason": "idle_timeout"
                 });
-                let _ = ws.send(Message::Text(msg.to_string().into()));
+                ws.send(Message::Text(msg.to_string().into()))
+                    .map_err(|_| "send terminal timeout failed")?;
             }
         }
     }
+    Ok(())
 }
 
-fn send_term_error(ws: &mut Ws, sid: &str, message: &str) {
+fn send_term_error(ws: &mut Ws, sid: &str, message: &str) -> Result<(), String> {
     let msg = serde_json::json!({
         "type": "term_error", "session_id": sid, "message": message
     });
-    let _ = ws.send(Message::Text(msg.to_string().into()));
+    ws.send(Message::Text(msg.to_string().into()))
+        .map_err(|_| "send terminal error failed".into())
 }
 
 /// Accept ws://, wss://, http:// and https:// panel origins; return the
@@ -1043,42 +972,6 @@ fn agent_ws_url(server: &str) -> String {
     };
     format!("{}/ws/agent", base.trim_end_matches('/'))
 }
-
-/// Dead-peer detection is primarily at the WebSocket layer (protocol
-/// Ping every 20s + 60s no-inbound watchdog in run_session); TCP
-/// keepalive probes (idle 60s, every 15s, 4 tries) plus
-/// TCP_USER_TIMEOUT are the backstop so a write to a dead peer fails
-/// instead of hanging. The short read timeout only paces the poll loop;
-/// WouldBlock/TimedOut are treated as "no data yet", never as a drop.
-fn tune_tcp(s: &std::net::TcpStream, read_timeout: Duration) {
-    use std::os::unix::io::AsRawFd;
-    let _ = s.set_read_timeout(Some(read_timeout));
-    let _ = s.set_nodelay(true);
-    let fd = s.as_raw_fd();
-    let set = |level: i32, name: i32, val: i32| unsafe {
-        libc::setsockopt(
-            fd,
-            level,
-            name,
-            &val as *const i32 as *const libc::c_void,
-            std::mem::size_of::<i32>() as libc::socklen_t,
-        );
-    };
-    set(libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1);
-    set(libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, 60);
-    set(libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, 15);
-    set(libc::IPPROTO_TCP, libc::TCP_KEEPCNT, 4);
-    set(libc::IPPROTO_TCP, libc::TCP_USER_TIMEOUT, 120_000);
-}
-
-fn set_read_timeout(ws: &mut Ws, dur: Duration) {
-    match ws.get_mut() {
-        MaybeTlsStream::Plain(s) => tune_tcp(s, dur),
-        MaybeTlsStream::Rustls(s) => tune_tcp(s.get_mut(), dur),
-        _ => {}
-    }
-}
-
 
 // ---------------------------------------------------------------- proxy
 
@@ -1348,7 +1241,7 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
         .body(())
         .map_err(|e| format!("bad request: {e}"))?;
     let (tls, target_host, target_port) = target_host_port(&url);
-    let (mut ws, _resp) = match proxy_for(tls, &target_host, target_port)? {
+    let (ws, _resp) = match proxy_for(tls, &target_host, target_port)? {
         Some(proxy) => {
             log(&format!(
                 "connecting via HTTP proxy {}:{}",
@@ -1362,7 +1255,7 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
         None => connect(request).map_err(|e| format!("connect failed: {e}"))?,
     };
     log(&format!("connected to {}", cfg.server));
-    set_read_timeout(&mut ws, Duration::from_millis(100));
+    let mut ws = Ws::new(ws).map_err(|e| format!("configure socket: {e}"))?;
 
     let mut runner = plugins::Runner::new(&url);
     let mut greeting = serde_json::to_value(hello(term.session_ids(), cfg.interval)).unwrap();
@@ -1401,7 +1294,10 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
     let mut next_ws_ping = Instant::now() + Duration::from_secs(cfg.ws_ping_secs);
 
     let result = loop {
-        if last_inbound.elapsed() > Duration::from_secs(cfg.dead_after_secs) {
+        if ws.blocked() && ws.flush().is_err() {
+            break Err("flush websocket failed".into());
+        }
+        if last_inbound.elapsed() >= Duration::from_secs(cfg.dead_after_secs) {
             break Err(format!(
                 "no inbound traffic for {}s (dead connection), reconnecting",
                 cfg.dead_after_secs
@@ -1413,10 +1309,10 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
             }
             next_ws_ping = Instant::now() + Duration::from_secs(cfg.ws_ping_secs);
         }
-        if let Err(e) = drain_term_output(term, Some(&mut ws)) {
+        if let Err(e) = service_terminals(term, Some(&mut ws)) {
             break Err(e);
         }
-        expire_idle_sessions(term, Some(&mut ws));
+        expire_idle_sessions(term, Some(&mut ws))?;
 
         if let Some(reply) = runner.poll() {
             ws.send(Message::Text(reply.to_string().into()))
@@ -1450,7 +1346,8 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
             last_metrics = Some(Instant::now());
         }
 
-        // inbound (blocks up to the 100ms socket timeout)
+        // Read first: both TLS and the WebSocket parser may have already
+        // buffered more messages without any remaining TCP readability.
         let inbound = ws.read();
         if inbound.is_ok() {
             last_inbound = Instant::now();
@@ -1495,29 +1392,27 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
                     }
                     Some("term_open") => {
                         if !valid_session_id(&sid) {
-                            send_term_error(&mut ws, &sid, "invalid session_id");
+                            send_term_error(&mut ws, &sid, "invalid session_id")?;
                         } else if term.sessions.contains_key(&sid) {
                             // duplicate open: keep the live shell, just resize
                             if let Some(sess) = term.sessions.get(&sid) {
-                                set_winsize(sess.pty.master, cols.max(1), rows.max(1));
+                                set_winsize(sess.pty.master.as_raw_fd(), cols.max(1), rows.max(1));
                             }
                         } else if term.sessions.len() >= MAX_TERM_SESSIONS {
-                            send_term_error(&mut ws, &sid, "terminal session limit reached for this server (max 4)");
+                            send_term_error(&mut ws, &sid, "terminal session limit reached for this server (max 4)")?;
                         } else {
-                            let gen = term.next_gen;
-                            term.next_gen += 1;
-                            match open_pty(sid.clone(), gen, cols.max(1), rows.max(1), term.tx.clone()) {
+                            match open_pty(cols.max(1), rows.max(1)) {
                                 Ok(pty) => {
                                     log(&format!("terminal {sid} opened ({}x{})", cols, rows));
                                     term.sessions.insert(sid, TermSession {
                                         pty,
                                         buffer: VecDeque::new(),
-                                        last_activity_ms: now_ms(),
+                                        last_activity: Instant::now(),
                                     });
                                 }
                                 Err(e) => {
                                     log(&format!("terminal {sid} open failed: {e}"));
-                                    send_term_error(&mut ws, &sid, "failed to open terminal");
+                                    send_term_error(&mut ws, &sid, "failed to open terminal")?;
                                 }
                             }
                         }
@@ -1527,9 +1422,9 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
                         match term.sessions.get_mut(&sid) {
                             Some(sess) => {
                                 if has_size {
-                                    set_winsize(sess.pty.master, cols.max(1), rows.max(1));
+                                    set_winsize(sess.pty.master.as_raw_fd(), cols.max(1), rows.max(1));
                                 }
-                                sess.last_activity_ms = now_ms();
+                                sess.last_activity = Instant::now();
                                 // replay payload: [attach_id_len][attach_id][buffered output]
                                 let mut payload = Vec::with_capacity(1 + attach_id.len() + sess.buffer.len());
                                 payload.push(attach_id.len().min(255) as u8);
@@ -1542,14 +1437,15 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
                                 let msg = serde_json::json!({
                                     "type": "term_attached", "session_id": sid, "attach_id": attach_id
                                 });
-                                let _ = ws.send(Message::Text(msg.to_string().into()));
+                                ws.send(Message::Text(msg.to_string().into()))
+                                    .map_err(|_| "send terminal attach failed")?;
                             }
-                            None => send_term_error(&mut ws, &sid, "terminal session not found"),
+                            None => send_term_error(&mut ws, &sid, "terminal session not found")?,
                         }
                     }
                     Some("term_resize") => {
                         if let Some(sess) = term.sessions.get(&sid) {
-                            set_winsize(sess.pty.master, cols.max(1), rows.max(1));
+                            set_winsize(sess.pty.master.as_raw_fd(), cols.max(1), rows.max(1));
                         }
                     }
                     Some("term_close") => {
@@ -1572,23 +1468,36 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
             Ok(Message::Binary(data)) => {
                 if let Some((_flags, sid, payload)) = decode_frame(&data) {
                     if let Some(sess) = term.sessions.get_mut(&sid) {
-                        sess.last_activity_ms = now_ms();
-                        sess.pty.write_input(payload);
+                        sess.last_activity = Instant::now();
+                        if !sess.pty.input.enqueue(payload) {
+                            // A term_error would destroy the entire remote session.
+                            // Reject the whole incoming frame, never a partial command.
+                            let warning = b"\r\n[FeatherProbe] Terminal input buffer full; input frame rejected.\r\n";
+                            ws.send(Message::Binary(encode_frame(&sid, 0, warning).into()))
+                                .map_err(|_| "send terminal input warning failed")?;
+                        }
                     }
                 }
             }
-            Ok(Message::Ping(data)) => {
-                let _ = ws.send(Message::Pong(data));
+            Ok(Message::Ping(_)) => {
+                // tungstenite enqueues the protocol Pong on read.
+                ws.flush().map_err(|_| "flush pong failed")?;
             }
             Ok(Message::Pong(_)) => {}
             Ok(Message::Close(_)) => break Err("server closed connection".into()),
             Ok(_) => {}
-            Err(tungstenite::Error::Io(ref e))
-                if e.kind() == io::ErrorKind::WouldBlock
-                    || e.kind() == io::ErrorKind::TimedOut
-                    || e.kind() == io::ErrorKind::Interrupted =>
-            {
-                continue;
+            Err(tungstenite::Error::Io(ref e)) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(tungstenite::Error::Io(ref e)) if e.kind() == io::ErrorKind::WouldBlock => {
+                let now = Instant::now();
+                let next_metrics = Duration::from_secs(report_interval)
+                    .saturating_sub(last_metrics.unwrap().elapsed());
+                let watchdog = Duration::from_secs(cfg.dead_after_secs)
+                    .saturating_sub(last_inbound.elapsed());
+                let wait = next_metrics.min(watchdog)
+                    .min(next_ws_ping.saturating_duration_since(now))
+                    .min(next_ping.saturating_duration_since(now))
+                    .min(runner.wait_time(now));
+                term.wait(Some(&ws), wait).map_err(|e| format!("socket poll failed: {e}"))?;
             }
             Err(e) => break Err(format!("read failed: {e}")),
         }
@@ -1597,7 +1506,7 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
     // Terminal sessions intentionally survive WS drops; they are reaped by
     // manual close, shell exit, or the idle timeout (checked while
     // reconnecting too), and reconciled via hello on the next connect.
-    let _ = ws.close(None);
+    ws.close();
     result
 }
 
@@ -1651,9 +1560,11 @@ fn main() {
         // keep buffering terminal output (and expiring idle shells) while down
         let deadline = Instant::now() + sleep;
         while Instant::now() < deadline {
-            let _ = drain_term_output(&mut term, None);
-            expire_idle_sessions(&mut term, None);
-            std::thread::sleep(Duration::from_millis(100));
+            let _ = service_terminals(&mut term, None);
+            let _ = expire_idle_sessions(&mut term, None);
+            if term.wait(None, deadline.saturating_duration_since(Instant::now())).is_err() {
+                std::thread::sleep(Duration::from_millis(100));
+            }
         }
         backoff = (backoff * 2).min(Duration::from_secs(60));
     }
@@ -1702,6 +1613,20 @@ mod tests {
         assert_eq!(p.port, 8888);
         assert!(parse_proxy("socks5://127.0.0.1:1080").is_err());
         assert!(parse_proxy("https://127.0.0.1:8443").is_err());
+    }
+
+    #[test]
+    fn replay_keeps_latest_bytes_without_growing_a_full_ring() {
+        let mut buf = VecDeque::from(vec![b'a'; TERM_REPLAY_CAP]);
+        let capacity = buf.capacity();
+        for _ in 0..4 {
+            append_replay(&mut buf, &vec![b'b'; TERM_REPLAY_CAP / 4]);
+            assert_eq!(buf.capacity(), capacity);
+        }
+        assert_eq!(buf.len(), TERM_REPLAY_CAP);
+        assert!(buf.iter().all(|v| *v == b'b'));
+        append_replay(&mut buf, &vec![b'c'; TERM_REPLAY_CAP + 1]);
+        assert!(buf.iter().eq(std::iter::repeat_n(&b'c', TERM_REPLAY_CAP)));
     }
 
     #[test]

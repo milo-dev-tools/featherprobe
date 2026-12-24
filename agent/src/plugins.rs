@@ -732,6 +732,24 @@ impl Runner {
         }
     }
 
+    /// Jobs and downloads still need their original 100 ms service cadence.
+    /// Idle inventory scans should not require ten wakeups per second.
+    pub fn wait_time(&self, now: Instant) -> Duration {
+        if self.collector.is_some() {
+            // poll() services an active collector before the inventory.
+            return Duration::from_millis(100);
+        }
+        if self.inventory_due {
+            return Duration::ZERO;
+        }
+        let inventory = self.check_at.saturating_duration_since(now);
+        if self.active.is_some() || self.download.is_some() {
+            inventory.min(Duration::from_millis(100))
+        } else {
+            inventory
+        }
+    }
+
     pub fn poll(&mut self) -> Option<Value> {
         if let Some(mut reply) = management::poll(&mut self.download) {
             self.refresh();
