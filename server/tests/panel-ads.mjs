@@ -116,6 +116,58 @@ let chromium;
 try { ({chromium} = createRequire(import.meta.url)("playwright-core")); }
 catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
 
+test("reload and tab return show independent notices and ads even after a cached empty feed", {
+  skip:!chromium && "Chrome and playwright-core required",
+}, async t => {
+  const entries = [], banner = ad(), notice = {kind:"notice", title:"维护公告", text:"说明",
+    link:"", revision:randomUUID(), start:null, end:null};
+  const {hub,password,close} = await localPair(entries);
+  t.after(close);
+  const browser = await chromium.launch({channel:"chrome"});
+  t.after(()=>browser.close());
+  const page = await browser.newPage();
+  page.setDefaultTimeout(7000);
+  await page.goto(hub.base);
+  await page.fill("#login-password",password);
+  const reload = () => page.reload();
+  const resume = () => page.evaluate(() => {
+    Object.defineProperty(document,"hidden",{value:true, configurable:true});
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.hidden;
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  async function show(items, action) {
+    entries.splice(0,entries.length,...items);
+    const response = page.waitForResponse(r => new URL(r.url()).pathname === "/api/project");
+    await action();
+    const {entries:result} = await (await response).json();
+    assert.deepEqual(result.map(e=>e.revision).sort(),items.map(e=>e.revision).sort());
+    await page.waitForFunction(([ad,notice]) =>
+      document.querySelector("#project-status").textContent.includes("完成") &&
+      (document.querySelector(".npad strong")?.textContent || "") === ad &&
+      (document.querySelector("#project-news article b")?.textContent || "") === notice,
+      ["ad","notice"].map(kind=>items.find(i=>i.kind===kind)?.title || ""));
+    assert.equal(await page.locator("#project-news").isVisible(), items.length > 0);
+    assert.equal(await page.locator(".npad").isVisible(), items.includes(banner));
+    assert.equal(await page.locator("#project-news article").isVisible(), items.includes(notice));
+  }
+  await show([],()=>page.click("#login-form button[type=submit]"));
+  await show([banner],reload);
+  const slide = await page.locator(".npad").elementHandle();
+  await show([banner,notice],resume);
+  assert.ok(await slide.evaluate(el=>el.isConnected), "notice changes preserve the carousel");
+  await show([notice],resume);
+  await show([],reload);
+  await page.setViewportSize({width:375,height:812});
+  await show([notice],reload);
+  notice.title = "修改后的公告";
+  notice.revision = randomUUID();
+  await show([notice],resume);
+  await show([notice,banner],resume);
+  await show([banner],resume);
+  await show([],resume);
+});
+
 test("panel carousel rotation, pause, swipe, placement, accessibility and responsive layout",{
   skip:!chromium && "Chrome and playwright-core required",
 },async t => {
@@ -159,8 +211,12 @@ test("panel carousel rotation, pause, swipe, placement, accessibility and respon
   await page.waitForTimeout(3180);
   assert.equal(await title.innerText(),"首页 2");
   await page.click(".npad [data-slide=prev]");
+  const ink = () => page.locator(".npad").evaluate(el=>getComputedStyle(el).getPropertyValue("--ad-ink").trim());
+  assert.equal(await ink(),"#f5f5f7");
   await page.click("#np-theme");
-  assert.equal(await page.locator(".npad").evaluate(el=>getComputedStyle(el).getPropertyValue("--ad-ink").trim()),"#fff");
+  assert.equal(await ink(),"#292958");
+  await page.click("#np-theme");
+  assert.equal(await ink(),"#f5f5f7");
   for (const width of [1440,1024,900,768,600,375,320]) {
     await page.setViewportSize({width,height:820});
     const fits = await page.locator(".npad").evaluate(el=>{

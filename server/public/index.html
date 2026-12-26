@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<script>
+/* 主题引导：默认深色，仅当用户明确选过浅色时才用浅色；在样式加载前落类避免闪白。 */
+(function(){try{var d=localStorage.getItem("np-theme")!=="light";document.documentElement.classList.toggle("dark",d);}catch(e){document.documentElement.classList.add("dark");}})();
+</script>
 <title>FeatherProbe 羽毛探针 · 服务器监控</title>
 <meta name="description" content="FeatherProbe 羽毛探针，轻量部署，随时掌握服务器状态。">
 <link rel="icon" href="/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64 128x128 256x256">
@@ -21,13 +26,15 @@
 <link rel="stylesheet" href="/checkup.css">
 <link rel="stylesheet" href="/benchmark.css">
 <link rel="stylesheet" href="/ipquality.css">
-<link rel="stylesheet" href="/telegram.css">
+<link rel="stylesheet" href="/telegram.css?v=20261226o">
 <link rel="stylesheet" href="/audit.css">
 <link rel="stylesheet" href="/project.css">
 <link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/renewals.css?v=2">
 <link rel="stylesheet" href="/setup.css">
 <!-- Glass 主题覆盖层（可整体移除回退到默认扁平主题） -->
-<link rel="stylesheet" href="/glass-theme.css">
+<link rel="stylesheet" href="/glass-theme.css?v=20261226n">
+<link rel="stylesheet" href="/health.css">
 </head>
 <body>
 <div class="orbs" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span><span class="orb o4"></span></div>
@@ -119,6 +126,15 @@
       </div>
     </header>
 
+    <section id="renewal-notice" class="glass hidden" aria-label="待续费服务器">
+      <div class="renewal-heading">
+        <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-9 3v3m0 2v.1"/></svg>
+        <h2>续费提醒</h2>
+      </div>
+      <div id="renewal-nearest"></div>
+      <button type="button" id="renewal-toggle" class="hidden" aria-expanded="false" aria-controls="renewal-list"></button>
+      <div id="renewal-list" class="hidden"></div>
+    </section>
     <section id="project-news" class="hidden" aria-label="项目动态"></section>
     <section class="stat-grid hidden" aria-label="总览统计">
       <article class="glass stat-card" id="kpi-online"><h2>在线服务器</h2>
@@ -298,6 +314,36 @@
       <div id="grid"></div>
       <p id="no-match" class="muted center hidden">没有匹配的服务器。<button class="btn" id="clear-search">清除搜索与筛选</button></p>
     </section>
+
+    <section id="wall-view" class="wall-view hidden" aria-label="服务器监控状态墙">
+      <header class="wall-header">
+        <div class="wall-titleblock">
+          <img class="wall-mark" src="/mark.svg" alt="">
+          <div>
+            <h1>服务器状态墙</h1>
+            <p id="wall-sub">实时汇总在线状态与基础资源指标</p>
+          </div>
+        </div>
+        <div class="wall-summary" aria-label="服务器汇总">
+          <div class="wall-stat"><b id="wall-total">0</b><span>总数</span></div>
+          <div class="wall-stat ok"><b id="wall-online">0</b><span>在线</span></div>
+          <div class="wall-stat warn"><b id="wall-alert">0</b><span>告警</span></div>
+          <div class="wall-stat danger"><b id="wall-offline">0</b><span>离线</span></div>
+          <div class="wall-stat"><b id="wall-cpu">–</b><span>平均 CPU</span></div>
+          <div class="wall-stat"><b id="wall-mem">–</b><span>平均内存</span></div>
+        </div>
+        <div class="wall-clock">
+          <b id="wall-time">--:--:--</b>
+          <span id="wall-date">等待数据</span>
+        </div>
+        <button type="button" class="wall-exit" id="wall-exit">返回列表</button>
+      </header>
+      <div id="wall-grid" class="wall-grid"></div>
+      <div id="wall-empty" class="wall-empty hidden">
+        <h2>还没有可展示的服务器</h2>
+        <p>接入 Agent 后，这里会以全屏状态墙展示每台服务器的基础监控信息。</p>
+      </div>
+    </section>
   </main>
  </div>
 </div>
@@ -328,7 +374,7 @@
       <p class="muted small" id="d-sub">–</p>
     </div>
     <div class="drawer-head-actions">
-      <span id="d-health" class="health-badge">–</span>
+      <button type="button" id="d-health" class="health-badge" aria-haspopup="dialog" title="查看健康分明细">–</button>
       <button class="btn ghost" id="drawer-close" aria-label="关闭详情">✕</button>
     </div>
   </div>
@@ -410,15 +456,57 @@
       </span>
     </label>
 
-    <h3 id="d-report-title">指标上报间隔（心跳）</h3>
+    <section id="d-renewal" aria-labelledby="d-renewal-title">
+      <h3 id="d-renewal-title">续费提醒 <span id="d-renewal-status" class="hidden"></span></h3>
+      <div class="renewal-fields" id="d-renewal-fields"></div>
+      <div id="d-renewal-extend" class="hidden">
+        <span>从原到期日顺延</span>
+        <button type="button" data-months="1">1 个月</button>
+        <button type="button" data-months="3">3 个月</button>
+        <button type="button" data-months="12">1 年</button>
+      </div>
+      <p class="muted small" id="d-renewal-hint"></p>
+      <p role="alert" class="error" id="d-renewal-error"></p>
+      <div class="renewal-controls">
+        <button type="button" id="d-renewal-clear" class="btn ghost hidden">清除</button>
+        <button type="button" id="d-renewal-confirm" class="btn primary hidden">已续费</button>
+        <button type="button" id="d-renewal-save" class="btn" disabled>保存提醒</button>
+      </div>
+    </section>
+
+    <section id="d-reissue" class="hidden" aria-labelledby="d-reissue-title">
+      <h3 id="d-reissue-title">首次接入</h3>
+      <p class="muted small">仅用于从未接入的节点。若 VPS 留有同一面板的 NodePulse 配置，请先核实原节点已删除，再按安装提示输入 YES 切换服务。请勿用于其他在用节点。</p>
+      <div id="d-reissue-form">
+        <label class="allow-manage"><input type="checkbox" id="d-reissue-plugins" autocomplete="off">允许面板管理签名插件及可选的官方采集器</label>
+        <button type="button" class="btn" id="d-reissue-generate">重新生成安装命令</button>
+        <p class="muted small">重新生成后，旧令牌和旧安装命令将立即失效。</p>
+      </div>
+      <div id="d-reissue-result" class="hidden">
+        <p class="small"><strong>命令含有凭据，仅本次显示，复制后请保密。</strong>离开此页会清除命令。</p>
+        <p class="muted small">请先结束检测任务和终端会话，再通过独立 SSH 或 VPS 控制台以 root 身份执行。请勿在面板自带终端执行。</p>
+        <p class="muted small">旧插件文件名仅在 VPS 上列出，不会自动上传。请在节点上线后按需重新安装。</p>
+        <div class="cmd-row"><code id="d-reissue-command"></code><button class="btn" type="button" data-copy="d-reissue-command">复制</button></div>
+        <button class="btn ghost" type="button" id="d-reissue-clear">清除命令</button>
+      </div>
+      <p class="error small" id="d-reissue-error" role="alert"></p>
+    </section>
+
+    <h3 id="d-report-title">指标采样间隔</h3>
     <div class="report-editor">
       <fieldset id="d-report" class="report-picker" aria-labelledby="d-report-title" aria-describedby="d-report-status"></fieldset>
       <button type="button" class="btn" id="d-report-save" disabled>保存间隔</button>
     </div>
     <p class="muted small" role="status" id="d-report-status"></p>
-    <div id="d-report-upgrade" class="hidden">
-      <p class="muted small">通过 GitHub Releases 升级。命令会校验安装脚本与程序的 SHA-256，保留本机配置和插件授权，随后重启 Agent。</p>
-      <div class="cmd-row"><code id="d-report-command"></code><button type="button" class="btn" data-copy="d-report-command">复制</button></div>
+    <div id="d-report-upgrade" class="hidden" tabindex="-1">
+      <p id="d-upgrade-info" class="muted small">通过 GitHub Releases 升级。命令会校验安装脚本与程序的 SHA-256，保留本机配置和插件授权，随后重启 Agent。</p>
+      <div id="d-migration-info" class="hidden">
+        <h3>迁移旧版 Agent</h3>
+        <p class="muted small">请先结束检测任务和终端会话。迁移会停止旧服务，请用独立 SSH 连接或 VPS 控制台，以 root 身份执行。<strong>请勿在面板自带终端执行。</strong></p>
+        <p id="d-migration-keep" class="muted small">下方命令仅适用于本节点，保留原节点 ID、上报间隔和插件安装授权。节点重新上线后，请从商店重新安装所需插件。</p>
+        <p id="d-migration-fallback" class="muted small">当前无法生成保留节点 ID 的迁移命令。请通过 HTTPS 打开面板并刷新。若选择重新接入，请在「添加服务器」生成首次安装命令，按需授权并重新安装插件。重新接入会创建新节点。</p>
+      </div>
+      <div id="d-report-copy" class="cmd-row"><code id="d-report-command"></code><button type="button" class="btn" data-copy="d-report-command">复制</button></div>
     </div>
 
     <h3>终端权限</h3>
@@ -435,13 +523,33 @@
     <h3>分享</h3>
     <button class="btn" id="d-share-btn-settings">生成分享卡</button>
 
-    <div class="danger-zone">
-      <div>
-        <b>删除服务器</b>
-        <p class="muted small">历史指标一并删除，Agent 将无法再连接。此操作不可恢复。</p>
+    <section id="d-removal" aria-labelledby="d-removal-title">
+      <h3 id="d-removal-title">移除与卸载</h3>
+      <div class="danger-zone">
+        <div>
+          <b>从面板移除</b>
+          <p class="muted small">删除节点、历史指标和插件报告，撤销分享。保留 VPS 上的服务、配置和插件。</p>
+        </div>
+        <button type="button" class="btn" id="d-delete-btn">仅移除节点</button>
       </div>
-      <button class="btn danger" id="d-delete-btn">删除服务器</button>
-    </div>
+      <div class="danger-zone">
+        <div>
+          <b>卸载 Agent 并移除节点</b>
+          <p class="muted small" id="d-uninstall-method"></p>
+        </div>
+        <button type="button" class="btn danger" id="d-uninstall-btn" aria-haspopup="dialog">彻底卸载</button>
+      </div>
+      <div id="d-uninstall-progress" class="hidden">
+        <p role="status" id="d-uninstall-status"></p>
+        <div class="hidden" id="d-uninstall-manual">
+          <p>请在独立 SSH 或 VPS 控制台以 root 身份执行，按提示输入 <strong id="d-uninstall-id"></strong>。请勿在面板自带终端执行。</p>
+          <p>命令含一次性凭据，仅在此处显示，切换页面后清除。请勿转发。</p>
+          <div class="cmd-row"><code id="d-uninstall-command"></code><button class="btn" type="button" data-copy="d-uninstall-command">复制</button></div>
+        </div>
+        <button type="button" class="btn hidden" id="d-uninstall-cancel">撤销未执行的命令</button>
+      </div>
+      <p id="d-uninstall-error" class="error" role="alert"></p>
+    </section>
   </section>
 </aside>
 
@@ -457,7 +565,10 @@
         <input id="add-group" type="text" list="group-list" placeholder="例如：生产 / 测试，留空为未分组" maxlength="64">
         <datalist id="group-list"></datalist>
       </label>
-      <div id="add-report-title">指标上报间隔（心跳）</div>
+      <p class="renewal-caption">续费提醒 <span>可选</span></p>
+      <div class="renewal-fields" id="add-renewal-fields"></div>
+      <p class="muted small" id="add-renewal-hint"></p>
+      <div id="add-report-title">指标采样间隔</div>
       <fieldset id="add-report" class="report-picker" aria-labelledby="add-report-title" aria-describedby="add-report-info"></fieldset>
       <p id="add-report-info" class="muted small"></p>
       <div id="add-plugin-option">
@@ -678,8 +789,8 @@
       </section>
 
       <section id="settings-panel" role="tabpanel" aria-labelledby="settings-tab-panel" class="pref-page hidden"><h2>面板偏好</h2>
-        <h3 id="setting-report-title">默认上报间隔（心跳）</h3>
-        <p class="pref-help">仅影响跟随全局的节点。Agent 0.4.0 及以上版本支持在线切换。</p>
+        <h3 id="setting-report-title">默认指标采样间隔</h3>
+        <p class="pref-help">仅影响跟随全局的节点。支持自适应上报的节点在总览默认每 5 秒上报，无人查看时仍在本机采样，每 30 秒上报一次。查看详情、使用终端或运行诊断时，目标节点每 2 秒上报。超阈值和恢复立即上报，心跳独立运行。</p>
         <div class="report-editor">
           <fieldset id="setting-report" class="report-picker" aria-labelledby="setting-report-title" aria-describedby="setting-report-status" disabled></fieldset>
           <button type="button" class="btn primary" id="setting-report-save" disabled>保存间隔</button>
@@ -698,6 +809,7 @@
           <h3>面板信息</h3>
           <dl class="pref-info">
             <dt>Agent 发布版本</dt><dd><a id="agent-release-page" href="https://github.com/milo-dev-tools/featherprobe/releases" target="_blank" rel="noopener noreferrer">GitHub · v<span id="bundled-agent-version">0.14.0</span> ↗</a></dd>
+            <dt>支持项目</dt><dd><a href="https://console.featherprobe.com/sponsor" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">赞助 FeatherProbe 官方 ↗</a></dd>
             <dt>历史指标</dt><dd>每 30 秒记录一次，保留 7 天</dd>
             <dt>终端上限</dt><dd>单台 4 个，总计 16 个</dd>
             <dt>默认终端权限</dt><dd>关闭，逐台授权</dd>
@@ -738,6 +850,33 @@
     </form>
     <dl id="audit-detail"></dl>
   </div>
+</dialog>
+
+<dialog id="uninstall-auth" aria-labelledby="uninstall-title" aria-describedby="uninstall-scope">
+  <form id="uninstall-form">
+    <div class="modal-head">
+      <h2 id="uninstall-title">彻底卸载</h2>
+      <button type="button" class="btn ghost" id="uninstall-close" aria-label="关闭卸载确认" autofocus>✕</button>
+    </div>
+    <div class="term-auth-node"><b id="uninstall-name"></b><span id="uninstall-id"></span></div>
+    <p id="uninstall-scope">请先结束终端和检测任务。卸载将停止 Agent，清理本节点的程序、服务、配置、受管插件和采集器。手动安装的组件和其他文件会保留。</p>
+    <p>收到成功回执后，面板将永久删除节点、历史指标、告警记录和插件报告，撤销分享链接。审计日志保留。</p>
+    <p id="uninstall-instruction"></p>
+    <p id="uninstall-loading" role="status">正在读取验证方式…</p>
+    <div id="uninstall-verify" class="hidden">
+      <label class="uninstall-check"><input type="checkbox" id="uninstall-confirm" autocomplete="off" required>我已核对节点，确认以上数据可以永久删除</label>
+      <div id="uninstall-totp">
+        <label>验证器动态码<input id="uninstall-code" type="text" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="输入新的 6 位验证码"></label>
+        <button class="btn danger block" type="submit" id="uninstall-submit" disabled>验证并卸载</button>
+      </div>
+      <button type="button" id="uninstall-telegram" class="btn block" disabled>使用 Telegram 确认</button>
+    </div>
+    <div id="uninstall-empty" class="hidden">
+      <p>彻底卸载需要单独验证。请先开启两步验证或绑定 Telegram。</p>
+      <button type="button" id="uninstall-settings" class="btn primary block">前往登录安全设置</button>
+    </div>
+    <p class="error" id="uninstall-error" role="alert"></p>
+  </form>
 </dialog>
 
 <dialog id="term-auth" aria-labelledby="term-auth-title" aria-describedby="term-auth-description">
@@ -818,6 +957,28 @@
     <button type="button" class="btn primary" id="brief-copy">复制摘要</button>
   </footer>
 </dialog>
+<dialog id="health-dialog" aria-labelledby="health-title" aria-describedby="health-name health-total health-summary">
+  <header>
+    <div class="score-ring" aria-hidden="true"><b id="health-total"></b></div>
+    <div class="health-heading">
+      <h2 id="health-title">健康分明细</h2>
+      <div id="health-name"></div>
+    </div>
+    <button type="button" id="health-close" aria-label="关闭健康分明细" autofocus>✕</button>
+  </header>
+  <div class="health-body">
+    <div id="health-summary"></div>
+    <div id="health-parts"></div>
+    <details id="health-rules">
+      <summary>健康分怎么算？</summary>
+      <p>同一项取压力最大的指标，避免重复扣分。下表从左侧数值开始按比例扣分，到右侧数值扣完该项。每核负载为 1 分钟负载除以 CPU 核数。</p>
+      <div id="health-limits"></div>
+      <p>延迟是 Agent 到面板的往返时间。抖动取近 10 分钟内连续延迟采样的平均绝对变化。PSI 表示最近 10 秒内有任务等待资源的时间占比。</p>
+      <p>在线稳定性最多回看 24 小时。每次离线扣 1 分，离线时长每占观测时间的 1% 再扣 1 分，最多扣 15 分。新节点无中断时观测满 5 分钟再计分。</p>
+      <p>没有有效数据的项目不参与计算。总分按实际得分占可用满分的比例折算为百分制，四舍五入取整。健康分不影响告警阈值。</p>
+    </details>
+  </div>
+</dialog>
 <script src="/plugin-icons.js"></script>
 <script src="/briefs.js"></script>
 <script src="/plugins.js"></script>
@@ -829,13 +990,16 @@
 <script src="/checkup-export.js"></script>
 <script src="/checkup.js"></script>
 <script src="/plugin-runner.js"></script>
-<script src="/telegram.js"></script>
+<script src="/telegram.js?v=20261226o"></script>
+<script src="/uninstall.js"></script>
 <script src="/audit.js"></script>
-<script src="/project.js"></script>
+<script src="/project.js?v=20261226-feed1"></script>
 <script src="/setup.js"></script>
 <script src="/vendor/earth.js"></script>
 <script src="/globe.js"></script>
 <script src="/dashboard.js"></script>
-<script src="/app.js"></script>
+<script type="module" src="/renewals.js?v=2"></script>
+<script type="module" src="/health-ui.js"></script>
+<script defer src="/app.js?v=20261226p-health1"></script>
 </body>
 </html>

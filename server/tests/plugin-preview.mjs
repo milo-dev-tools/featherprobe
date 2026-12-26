@@ -66,10 +66,11 @@ const port = Number(process.env.PORT || (checkup ? 8812 : mailcheck ? 8813 : net
 const host = "127.0.0.1:" + port;
 const origin = "http://" + host;
 const root = fileURLToPath(new URL("../public/", import.meta.url));
-const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.png","setup.js","setup.css","dashboard.js","dashboard.css","globe.js","vendor/earth.js","style.css","workspace.css","app.js","project.js","project.css","telegram.js","telegram.css","audit.js","audit.css",
+const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.png","setup.js","setup.css","dashboard.js","dashboard.css","globe.js","vendor/earth.js","style.css","workspace.css","app.js","project.js","project.css","telegram.js","telegram.css","uninstall.js","audit.js","audit.css",
   "plugins.js","plugins.css","briefs.js","briefs.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-automation.js","plugin-runner.js","plugin-runner.css",
-  "checkup.js","checkup.css","checkup-export.js","checkup-report.js",
-  "report-sharing.js","share.html","share.js","share.css","report-orbit.svg","capsules.css","benchmark.css","ipquality.css","glass-theme.css",
+  "checkup.js","checkup.css","checkup-export.js","checkup-report.js","renewals.js","renewals.css","renewal-calendar.js",
+  "health.js","health-ui.js","health.css",
+  "report-sharing.js","share.html","share.js","share.css","wall.html","wall.js","report-orbit.svg","capsules.css","benchmark.css","ipquality.css","glass-theme.css",
   "plugin-icons.js","plugin-icons.css",...["media","load","trace","backtrace","benchmark","docker","security","ipquality"].map(id=>"plugins/"+id+"/icon.svg"),"vendor/panel-icons.svg","vendor/inter-latin.woff2","vendor/uplot.min.js",
   "vendor/uplot.min.css","vendor/xterm.css","vendor/xterm.js","vendor/addon-fit.js","vendor/qrcode.js"]);
 const mime = {html:"text/html",js:"text/javascript",css:"text/css",svg:"image/svg+xml",ico:"image/x-icon",png:"image/png",woff2:"font/woff2"};
@@ -599,7 +600,7 @@ const http = createServer(async (req, res) => {
         const ext = file.split(".").at(-1);
         if (file === "index.html") data = data.toString()
           .replace('<span id="np-connection">', '<small style="margin-left:auto;font-size:12px;white-space:nowrap;color:var(--link)">本地演示</small><span id="np-connection" style="margin-left:0">')
-          .replace("</body>",'<script src="/preview.js"></script></body>');
+          .replace("</body>",'<script defer src="/preview.js"></script></body>');
         return reply(data,200,mime[ext]);
       }
       if (path === "/favicon.ico") return reply("",204,"image/x-icon");
@@ -608,6 +609,38 @@ const http = createServer(async (req, res) => {
       if (path === "/api/project") return reply({status:sample?"ok":"off",panel:"0.1.0",now:Date.now(),entries:sample?.ads||[]});
       if (path === "/api/me") return reply({logged_in:true});
       if (path === "/api/servers") return reply({servers:nodes, agent_release:agentRelease, groups:[...new Set(nodes.map(n => n.group).filter(Boolean))]});
+      if (path === "/api/public/wall") {
+        const maskIp = (ip) => {
+          const parts = String(ip || "").split(".");
+          return parts.length === 4 ? `${parts[0]}.${parts[1]}.x.x` : "";
+        };
+        const wallServers = nodes.map((n) => {
+          const m = n.latest;
+          const mem = m ? m.mem_used / m.mem_total * 100 : 0;
+          const disk = m ? m.disk_used / m.disk_total * 100 : 0;
+          const alert = !n.online || (!!m && ((m.cpu_pct || 0) > 85 || mem > 85 || disk > 85));
+          return {
+            name:n.name, group:n.group || "", online:n.online, alert,
+            city:n.net?.city || "", country:n.net?.country || "", org:n.net?.as_org || "",
+            ip_masked:maskIp(n.net?.ip), os:n.hello?.os || "", cores:n.hello?.cpu_cores || 0,
+            mem_total:m?.mem_total || 0, latest:m || null,
+            spark:trend(n).slice(-48).map(p => [p.ts,p.cpu_pct]),
+          };
+        });
+        const online = wallServers.filter(s => s.online);
+        const avg = xs => xs.length ? Math.round(xs.reduce((a,b)=>a+b,0)/xs.length) : null;
+        return reply({
+          generated_at:Date.now(), refresh_seconds:20,
+          summary:{
+            total:wallServers.length, online:online.length,
+            alert:wallServers.filter(s=>s.alert).length,
+            offline:wallServers.length-online.length,
+            cpu:avg(online.map(s=>s.latest?.cpu_pct).filter(Number.isFinite)),
+            mem:avg(online.map(s=>s.latest ? s.latest.mem_used/s.latest.mem_total*100 : null).filter(Number.isFinite)),
+          },
+          servers:wallServers,
+        });
+      }
       if (path === "/api/plugins") return reply({plugins,supported:plugins.map(p => p.id),
         permission_profiles:Object.fromEntries(plugins.map(p=>[p.id,permissionProfile(p)]))});
       if (path === "/api/alerts") return reply({alerts:sample?.alerts || [],active_count:sample?.alerts.length || 0});

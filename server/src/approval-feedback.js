@@ -14,6 +14,7 @@ export function pluginReceipt({action_target,plugin}) {
 function receipt(row) {
   const {config_id, message_id, purpose, match_code, server, server_name, audit_id} = row;
   const safe = {config_id, message_id, purpose, match_code, server, server_name, audit_id};
+  if (purpose === "uninstall") return {...safe,action_target:row.action_target.split(":")[0]};
   if (purpose === "plugin") return {...safe, ...pluginReceipt(row)};
   const action_target = purpose === "revoke" && row.action_target !== "others" ? "one" : row.action_target;
   return {...safe, action_target};

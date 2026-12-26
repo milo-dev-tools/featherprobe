@@ -10,6 +10,7 @@
 .venv/
 *.sqlite*
 .DS_Store
+/server/public/glass-preview.html
 
 # Build output and dependencies
 node_modules/

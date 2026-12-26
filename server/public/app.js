@@ -137,27 +137,9 @@ function fmtDurationMs(ms) {
 const fmtDateTime = (ts) => ts
   ? new Date(ts).toLocaleString("zh-CN", { hour12: false }) : "–";
 
-/* Health score 0–100, computed in the frontend:
-   - offline (or no metrics yet) => 0 / unknown
-   - start at 100, subtract threshold penalties so a normally-loaded box
-     stays in the 90s and only sustained pressure pulls the score down:
-       CPU  above 70%: -(cpu-70)  * 1.2   (max -36)
-       MEM  above 70%: -(mem-70)  * 1.0   (max -30)
-       DISK above 80%: -(disk-80) * 1.5   (max -30)
-       load1 per core above 1.0: -(ratio-1) * 10 (max -20)
-   - clamp to [0, 100], round to integer. */
+// The public wall and the authenticated panel use the same six dimensions.
 function healthScore(server) {
-  const m = server.latest;
-  if (!server.online || !m) return null;
-  let score = 100;
-  score -= Math.min(36, Math.max(0, (m.cpu_pct || 0) - 40) * 0.55);
-  score -= Math.min(30, Math.max(0, pct(m.mem_used, m.mem_total) - 50) * 0.55);
-  score -= Math.min(30, Math.max(0, pct(m.disk_used, m.disk_total) - 60) * 0.7);
-  const cores = server.hello?.cpu_cores || 0;
-  if (cores > 0 && m.load1 != null) {
-    score -= Math.min(20, Math.max(0, m.load1 / cores - 1) * 10);
-  }
-  return Math.max(0, Math.min(100, Math.round(score)));
+  return healthUI.score(server);
 }
 function isAlert(server) {
   // Alert = offline, or CPU / memory / disk above 85% (real thresholds).
@@ -214,6 +196,14 @@ function upsertServer(server) {
   state.servers.set(server.id, { ...prev, ...server, spark: prev?.spark || [] });
 }
 
+function forgetServer(id) {
+  for (const tab of termTabs.values()) {
+    if (tab.server_id === id) markTermClosed(tab.session_id, "closed");
+  }
+  state.servers.delete(id);
+  if (state.detailId === id) closeDetail();
+}
+
 function toast(message) {
   if (!state.loggedIn) return;
   const el = $("toast");
@@ -247,6 +237,22 @@ function barRow(label, valuePct, valueText, cls = "") {
     <span class="bar-val">${esc(valueText)}</span></div>`;
 }
 
+/* v2 card building blocks: score ring + metric tiles (shared with wall views). */
+function scoreRingHtml(score, server) {
+  const p = score == null ? 0 : score;
+  return `<button type="button" data-health-id="${esc(server.id)}" aria-haspopup="dialog" class="score-ring${score == null ? " muted" : ""}" style="--p:${p};--c:${healthTone(score)}" title="健康分 ${score ?? "–"} · 查看明细" aria-label="查看${esc(server.name)}的健康分明细"><b>${score ?? "–"}</b></button>`;
+}
+function metricTile(label, valuePct, valueText, cls = "") {
+  const w = Number.isFinite(valuePct) ? Math.max(0, Math.min(100, valuePct)) : 0;
+  const hot = w > 85 ? " hot" : "";
+  const text = String(valueText);
+  const body = text.endsWith("%")
+    ? `${esc(text.slice(0, -1))}<i>%</i>`
+    : esc(text);
+  return `<div class="mtile"><span>${label}</span><b>${body}</b>
+    <div class="mtrack"><i class="${cls}${hot}" style="width:${w.toFixed(1)}%"></i></div></div>`;
+}
+
 function cardHtml(server) {
   const m = server.latest || {};
   const score = healthScore(server);
@@ -260,26 +266,33 @@ function cardHtml(server) {
     hello.os,
   ].filter(Boolean).join(" · ");
   const net = netLine(server);
-  const chip = net ? net.chip : (hello.arch || "—");
-  return `<article class="glass card ${server.online ? "" : "offline"} ${state.detailId === server.id ? "selected" : ""}" data-id="${esc(server.id)}" tabindex="0">
+  const loc = net ? `${net.flag ? net.flag + " " : ""}${net.text}` : (spec || server.id);
+  return `<article class="glass card v2 ${server.online ? "" : "offline"} ${state.detailId === server.id ? "selected" : ""}" data-id="${esc(server.id)}" tabindex="0">
     <div class="card-head">
-      <span class="dot ${nodeDot(server)}"></span>
-      <span class="card-name">${esc(server.name)}</span>
+      <div class="card-idblock">
+        <span class="card-name">${esc(server.name)}</span>
+        <span class="card-loc" title="${esc(net ? net.text : (spec || server.id))}">${esc(loc)}</span>
+      </div>
+      ${scoreRingHtml(score,server)}
+    </div>
+    <div class="card-meta">
       <span class="status ${status[0]}">${status[1]}</span>
-      <span class="card-health"><b style="color:${healthTone(score)}">${score ?? "–"}</b><small>健康分</small></span>
+      ${renewalUI.card(server)}
+      <span class="card-spec" title="${esc(spec)}">${esc(spec || hello.arch || "等待 Agent 信息")}</span>
     </div>
-    <div class="card-sub" title="${esc(net ? net.text : (spec || server.id))}"><span class="spec-chip">${esc(chip)}</span>${esc(net ? net.text : (spec || server.id))}</div>
-    ${net && spec ? `<div class="card-sub2" title="${esc(spec)}">${esc(spec)}</div>` : ""}
-    <div class="bars">
-      ${barRow("CPU", m.cpu_pct || 0, server.latest ? `${(m.cpu_pct || 0).toFixed(0)}%` : "–", "cpu")}
-      ${barRow("内存", memPct, server.latest ? `${memPct.toFixed(0)}%` : "–", "mem")}
-      ${barRow("磁盘", diskPct, server.latest ? `${diskPct.toFixed(0)}%` : "–", "disk")}
+    <div class="metric-tiles">
+      ${metricTile("CPU", m.cpu_pct || 0, Number.isFinite(m.cpu_pct) ? `${m.cpu_pct.toFixed(0)}%` : "–", "cpu")}
+      ${metricTile("内存", memPct, server.latest ? `${memPct.toFixed(0)}%` : "–", "mem")}
+      ${metricTile("磁盘", diskPct, server.latest ? `${diskPct.toFixed(0)}%` : "–", "disk")}
     </div>
-    <div class="spark" data-spark="${esc(server.id)}" aria-hidden="true"><span class="spark-empty">暂无曲线</span></div>
+    <div class="spark-well">
+      <div class="spark-cap"><span>CPU 趋势</span></div>
+      <div class="spark" data-spark="${esc(server.id)}" aria-hidden="true"><span class="spark-empty">暂无曲线</span></div>
+    </div>
     <div class="card-foot">
-      <span>负载 <b>${m.load1 != null ? Number(m.load1).toFixed(2) : "–"}</b></span>
-      <span>运行 <b>${fmtUptime(m.uptime_sec)}</b></span>
-      <span>延迟 <b>${fmtLatency(m)}</b></span>
+      <div><span>负载</span><b>${m.load1 != null ? Number(m.load1).toFixed(2) : "–"}</b></div>
+      <div><span>运行</span><b>${fmtUptime(m.uptime_sec)}</b></div>
+      <div><span>延迟</span><b>${fmtLatency(m)}</b></div>
     </div>
     <div class="np-card-tools">
       <span>↓ ${server.online ? fmtRate(m.net_rx_bps) : "–"}</span>
@@ -378,8 +391,139 @@ window.addEventListener("resize", () => {
   });
 });
 
+function wallSparkSvg(server) {
+  const pts = (server.spark || []).filter((p) => Array.isArray(p) && Number.isFinite(Number(p[1])));
+  if (!server.online || pts.length < 2) return "";
+  const w = 320, h = 68, pad = 6;
+  const values = pts.map((p) => Number(p[1]));
+  let lo = Math.min(...values);
+  let hi = Math.max(...values);
+  if (hi - lo < 8) {
+    const mid = (hi + lo) / 2;
+    lo = Math.max(0, mid - 4);
+    hi = Math.min(100, mid + 4);
+  } else {
+    const span = hi - lo;
+    lo = Math.max(0, lo - span * 0.12);
+    hi = Math.min(100, hi + span * 0.12);
+  }
+  const x = (i) => pad + i * (w - pad * 2) / (pts.length - 1);
+  const y = (v) => h - pad - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (h - pad * 2);
+  const line = values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const area = `${line} L${x(values.length - 1).toFixed(1)},${h - pad} L${x(0).toFixed(1)},${h - pad} Z`;
+  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" aria-hidden="true">
+    <path d="${area}" fill="rgba(47,95,224,.10)"></path>
+    <path d="${line}" fill="none" stroke="#2f5fe0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+  </svg>`;
+}
+
+const wallHistoryRequested = new Set();
+function ensureWallSpark(server) {
+  if (!server?.online || wallHistoryRequested.has(server.id)) return;
+  if ((server.spark || []).filter((p) => Array.isArray(p)).length >= 2) return;
+  wallHistoryRequested.add(server.id);
+  api(`/api/servers/${encodeURIComponent(server.id)}/history?hours=1`)
+    .then((data) => {
+      const current = state.servers.get(server.id);
+      if (!current) return;
+      if ((current.spark || []).filter((p) => Array.isArray(p)).length < 2) {
+        current.spark = (data.points || [])
+          .slice(-48)
+          .map((p) => [Number(p.ts) / 1000, Number(p.cpu_pct) || 0]);
+      }
+      if (state.view === "wall") renderWall();
+      else scheduleRender();
+    })
+    .catch(() => {});
+}
+
+function wallMeter(label, pct, valueText, cls = "") {
+  const width = Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : 0;
+  const hot = width > 85 ? " hot" : "";
+  return `<div class="wall-meter">
+    <span>${label}</span>
+    <div class="wall-track"><i class="${cls}${hot}" style="width:${width.toFixed(1)}%"></i></div>
+    <b>${esc(valueText)}</b>
+  </div>`;
+}
+
+function wallCardHtml(server) {
+  const m = server.latest || {};
+  const hello = server.hello || {};
+  const score = healthScore(server);
+  const status = !server.online ? ["offline", "离线"] : isAlert(server) ? ["alert", "告警"] : ["online", "在线"];
+  const memPct = pct(m.mem_used, m.mem_total);
+  const diskPct = pct(m.disk_used, m.disk_total);
+  const net = netLine(server);
+  const place = [server.net?.city, server.net?.country].filter(Boolean).join(", ");
+  const ip = server.net?.ip || server.id;
+  const osLine = [
+    hello.os,
+    hello.cpu_cores ? `${hello.cpu_cores} 核` : "",
+    m.mem_total ? fmtBytes(m.mem_total) : "",
+  ].filter(Boolean).join(" · ");
+  const spark = wallSparkSvg(server);
+  return `<article class="wall-card v2 ${status[0]}">
+    <header class="wall-card-head">
+      <div class="wall-nameblock">
+        <h3>${esc(server.name)}</h3>
+        <p>${net?.flag ? `${net.flag} ` : ""}${esc(place || "位置未知")}<span>${esc(ip)}</span></p>
+      </div>
+      ${scoreRingHtml(score,server)}
+    </header>
+    <div class="wall-tags">
+      <span class="wall-state ${status[0]}">${status[1]}</span>
+      <span class="wall-os" title="${esc(osLine)}">${esc(osLine || hello.hostname || "等待 Agent 信息")}</span>
+    </div>
+    <div class="metric-tiles">
+      ${metricTile("CPU", server.online ? m.cpu_pct || 0 : NaN, server.online && Number.isFinite(m.cpu_pct) ? `${m.cpu_pct.toFixed(0)}%` : "–", "cpu")}
+      ${metricTile("内存", memPct, server.online ? `${memPct.toFixed(0)}%` : "–", "mem")}
+      ${metricTile("磁盘", diskPct, server.online ? `${diskPct.toFixed(0)}%` : "–", "disk")}
+    </div>
+    <div class="spark-well wall">
+      <div class="spark-cap"><span>CPU · 近 1 小时</span></div>
+      ${spark ? `<div class="wall-spark">${spark}</div>` : `<div class="wall-spark empty">暂无曲线</div>`}
+    </div>
+    <dl class="wall-facts">
+      <div><dt>负载</dt><dd>${m.load1 != null ? Number(m.load1).toFixed(2) : "–"}</dd></div>
+      <div><dt>延迟</dt><dd>${fmtLatency(m)}</dd></div>
+      <div><dt>运行</dt><dd>${fmtUptime(m.uptime_sec)}</dd></div>
+      <div><dt>下行</dt><dd>${server.online ? fmtRate(m.net_rx_bps) : "–"}</dd></div>
+      <div><dt>上行</dt><dd>${server.online ? fmtRate(m.net_tx_bps) : "–"}</dd></div>
+    </dl>
+  </article>`;
+}
+
+function renderWall(allArg, onlineArg, alertArg) {
+  const all = allArg || [...state.servers.values()];
+  const online = onlineArg || all.filter((s) => s.online);
+  const alerts = alertArg || all.filter((s) => s.online && isAlert(s));
+  const offline = all.length - online.length;
+  const cpuValues = online.map((s) => s.latest?.cpu_pct).filter(Number.isFinite);
+  const memValues = online.map((s) => pct(s.latest?.mem_used, s.latest?.mem_total)).filter(Number.isFinite);
+  const average = (xs) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
+  $("wall-total").textContent = all.length;
+  $("wall-online").textContent = online.length;
+  $("wall-alert").textContent = alerts.length;
+  $("wall-offline").textContent = offline;
+  $("wall-cpu").textContent = average(cpuValues) == null ? "–" : `${average(cpuValues)}%`;
+  $("wall-mem").textContent = average(memValues) == null ? "–" : `${average(memValues)}%`;
+  const now = new Date();
+  $("wall-time").textContent = now.toLocaleTimeString("zh-CN", { hour12: false });
+  $("wall-date").textContent = state.lastUpdate
+    ? `${now.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" })} · 更新于 ${new Date(state.lastUpdate).toLocaleTimeString("zh-CN", { hour12: false })}`
+    : "等待实时数据";
+  const rank = (s) => !s.online ? 2 : isAlert(s) ? 1 : 0;
+  const list = [...all].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, "zh-CN"));
+  $("wall-grid").innerHTML = list.map(wallCardHtml).join("");
+  list.slice(0, 48).forEach(ensureWallSpark);
+  $("wall-empty").classList.toggle("hidden", all.length > 0);
+  $("wall-grid").classList.toggle("hidden", all.length === 0);
+}
+
 function render() {
   syncPluginViews();
+  healthUI.sync(state.servers);
   const all = [...state.servers.values()];
   const online = all.filter((s) => s.online);
   const alerts = all.filter((s) => s.online && isAlert(s));
@@ -406,6 +550,7 @@ function render() {
   const version = online.find((s) => s.hello?.agent_version)?.hello.agent_version;
   $("agent-version").textContent = version ? `v${version}` : "–";
   renderSidebar(all,online.length);
+  renewalUI.renderNotice(all);
   dashboard.render(all,online,alerts.length);
   projectUI.render();
   document.querySelectorAll("#filter-pills .pill").forEach((el) =>
@@ -449,6 +594,7 @@ function render() {
   $("group-list").innerHTML = allGroups.map((g) => `<option value="${esc(g)}">`).join("");
   $("no-match").classList.toggle("hidden", !(all.length && !visible.length));
   syncSparks();
+  if (state.view === "wall") renderWall(all, online, alerts);
   if (state.detailId && state.servers.has(state.detailId)) renderDetailLite();
 }
 
@@ -550,24 +696,29 @@ function showView(view) {
   if (state.view === "audit") auditUI.close();
   state.runnerServer = null;
   state.view = view;
+  queueMetricView();
+  renewalUI.renderNotice([...state.servers.values()]);
   dashboard.view();
   projectUI.render();
   const runner = view === "runner";
   $("plugin-runner-panel").classList.toggle("hidden", !runner);
   const audit = view === "audit";
+  const wall = view === "wall";
   $("audit-panel").classList.toggle("hidden", !audit);
-  document.querySelector(".page-head").classList.toggle("hidden", runner || view === "plugins" || audit);
-  setWorkspaceTrail(audit ? "分享与管理" : "工作空间", ({overview:"仪表盘",servers:"服务器",plugins:"插件商店",alerts:"告警",audit:"日志审计"})[view] || "插件");
+  document.querySelector(".page-head").classList.toggle("hidden", runner || view === "plugins" || audit || wall);
+  setWorkspaceTrail(audit ? "分享与管理" : "工作空间", ({overview:"仪表盘",servers:"服务器",plugins:"插件商店",alerts:"告警",audit:"日志审计",wall:"状态墙"})[view] || "插件");
   const alerts = view === "alerts";
   const store = view === "plugins";
+  document.body.classList.toggle("wall-mode", wall);
+  $("wall-view")?.classList.toggle("hidden", !wall);
   $("plugins-panel").classList.toggle("hidden", !store);
   if (store) pluginStore.open(); else pluginStore.close();
   $("alerts-panel").classList.toggle("hidden", !alerts);
-  $("nodes-panel").classList.toggle("hidden", alerts || store || runner || audit);
-  document.querySelector(".head-actions")?.classList.toggle("hidden", alerts || store || runner || audit);
+  $("nodes-panel").classList.toggle("hidden", alerts || store || runner || audit || wall || view === "overview");
+  document.querySelector(".head-actions")?.classList.toggle("hidden", alerts || store || runner || audit || wall);
   const title = document.querySelector(".page-title h1");
   const subtitle = document.querySelector(".page-title p");
-  if (title) title.textContent = alerts ? "告警中心" : view === "overview" ? "运行概览" : "服务器";
+  if (title) title.textContent = wall ? "状态墙" : alerts ? "告警中心" : view === "overview" ? "运行概览" : "服务器";
   if (subtitle) {
     subtitle.innerHTML = alerts
       ? "离线、超阈值与恢复记录 · 最近 200 条"
@@ -575,6 +726,7 @@ function showView(view) {
   }
   if (alerts) { renderAlerts(); loadAlerts(); }
   if (audit) auditUI.open();
+  if (wall) renderWall();
 }
 
 // ---------------------------------------------------------------------------
@@ -594,7 +746,7 @@ function detailTiles(server) {
   const tiles = [
     {
       k: "CPU",
-      v: server.latest ? `${(m.cpu_pct || 0).toFixed(1)}%` : "–",
+      v: Number.isFinite(m.cpu_pct) ? `${m.cpu_pct.toFixed(1)}%` : "–",
       viz: miniChart([{ values: cpu, fill: true }], {
         autoRange: true, minWindow: 24, minPad: 6,
       }),
@@ -658,11 +810,15 @@ function detailTiles(server) {
 
 function setDetailTab(tab) {
   if (!["overview", "terminal", "plugins", "alerts", "settings"].includes(tab)) tab = "overview";
+  if (tab !== "settings") installReissue.clear();
   state.detailTab = tab;
+  if (tab === "settings") window.serverRemoval?.enter();
+  else window.serverRemoval?.clear();
   dismissPluginMenu();
   if (tab === "plugins" && state.detailId) {
-    renderDrawerPlugins(state.servers.get(state.detailId));
-    if (!pluginDirectory.size) pluginCatalog().catch(() => toast("插件目录加载失败"));
+    const server = state.servers.get(state.detailId);
+    renderDrawerPlugins(server);
+    if (!legacyAgent(server) && !pluginDirectory.size) pluginCatalog().catch(() => toast("插件目录加载失败"));
   }
   document.querySelectorAll("[data-detail-tab]").forEach((el) => {
     const on = el.dataset.detailTab === tab;
@@ -717,8 +873,8 @@ function renderDetailLite() {
   const server = state.servers.get(state.detailId);
   if (!server) return;
   const score = healthScore(server);
-  const count = installedPlugins(server).length;
-  $("d-plugin-count").classList.toggle("hidden", !server.online || !count);
+  const count = displayPlugins(server).length;
+  $("d-plugin-count").classList.toggle("hidden", !count || (!server.online && !legacyAgent(server)));
   $("d-plugin-count").textContent = count || "";
   $("d-name").textContent = server.name;
   const net = netLine(server);
@@ -729,6 +885,7 @@ function renderDetailLite() {
   const badge = $("d-health");
   badge.innerHTML = `${score ?? "–"}<small>健康分</small>`;
   badge.dataset.pill = healthState(score);
+  badge.setAttribute("aria-label", (score == null ? "暂无健康分" : "健康分 " + score) + "，查看明细");
   $("d-metrics").innerHTML = detailTiles(server);
   renderSysinfo(server);
   document.querySelectorAll(".d-term-toggle").forEach((el) => {
@@ -737,6 +894,8 @@ function renderDetailLite() {
   if (document.activeElement !== $("d-group")) $("d-group").value = server.group || "";
   if (document.activeElement !== $("d-rename")) $("d-rename").value = server.name || "";
   renderReportStatus(server);
+  renewalUI.sync(server);
+  window.serverRemoval?.sync();
   updateTermHint(server);
   renderDetailTermSessions();
   if (state.detailTab === "overview") drawChart();
@@ -871,8 +1030,13 @@ function renderSysinfo(server) {
 async function openDetail(id, tab = "overview") {
   const server = state.servers.get(id);
   if (!server) return;
-  if (state.detailId !== id) nodeReport.sync(server.report_interval, true);
+  if (state.detailId !== id) {
+    healthUI.close();
+    installReissue.clear();
+    nodeReport.sync(server.report_interval, true);
+  }
   state.detailId = id;
+  queueMetricView();
   state.detailHistory = [];
   $("drawer").classList.remove("hidden");
   $("drawer-overlay").classList.remove("hidden");
@@ -891,8 +1055,14 @@ async function openDetail(id, tab = "overview") {
 }
 
 function closeDetail() {
+  healthUI.close();
   dismissPluginMenu();
+  renewalUI.resetEditor();
+  installReissue.clear();
+  window.serverRemoval?.clear();
   state.detailId = null;
+  queueMetricView();
+  $("d-report-command").textContent = "";
   $("drawer").classList.add("hidden");
   $("drawer-overlay").classList.add("hidden");
 }
@@ -1360,10 +1530,30 @@ function setWsStatus(on) {
   $("np-connection").title = on ? "已连接 Cloudflare" : "连接断开，数据可能过期，自动重连中…";
 }
 
+// A single navigation can close the drawer and open the plugin runner.
+// Send only the final selection, never a per-frame subscription.
+let queuedMetricView = false;
+function queueMetricView() {
+  if (queuedMetricView || !state.ws) return;
+  queuedMetricView = true;
+  queueMicrotask(() => {
+    queuedMetricView = false;
+    const ws = state.ws;
+    if (!state.loggedIn || !ws || ws.readyState !== WebSocket.OPEN) return;
+    const visible = !document.hidden && !state.paused;
+    const detail = visible ? state.detailId || state.runnerServer || null : null;
+    const frame = JSON.stringify({ type:"metric_view", visible, detail });
+    if (ws.metricView === frame) return;
+    ws.send(frame);
+    ws.metricView = frame;
+  });
+}
+document.addEventListener("visibilitychange", queueMetricView);
+
 function connectWs() {
   if (!state.loggedIn) return;
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  const ws = new WebSocket(`${proto}//${location.host}/ws/browser`);
+  const ws = new WebSocket(`${proto}//${location.host}/ws/browser${document.hidden || state.paused ? "?hidden=1" : ""}`);
   ws.binaryType = "arraybuffer";
   state.ws = ws;
   // Panel keepalive: exact-string ping is answered by the DO runtime
@@ -1376,7 +1566,7 @@ function connectWs() {
     if (Date.now() - lastInbound > 65000) { try { ws.close(); } catch { /* ignore */ } return; }
     try { ws.send('{"type":"ping"}'); } catch { /* onclose will retry */ }
   }, 25000);
-  ws.onopen = () => { opened = true; state.wsRetryMs = 1000; lastInbound = Date.now(); setWsStatus(true); };
+  ws.onopen = () => { opened = true; state.wsRetryMs = 1000; lastInbound = Date.now(); setWsStatus(true); queueMetricView(); };
   ws.onclose = event => {
     clearInterval(pingTimer);
     if (state.ws !== ws) return;
@@ -1425,6 +1615,7 @@ async function refreshServers() {
   try {
     const data = await api("/api/servers");
     syncAgentRelease(data.agent_release);
+    renewalUI.setChannels(data.alert_channels);
     syncReporting(data.reporting);
     dashboard.ready();
     for (const s of data.servers) upsertServer(s);
@@ -1438,8 +1629,17 @@ function handleWsMessage(msg) {
       dashboard.ready();
       state.lastUpdate = Date.now();
       syncAgentRelease(msg.agent_release);
+      renewalUI.setChannels(msg.alert_channels);
       syncReporting(msg.reporting);
-      for (const s of msg.servers || []) upsertServer(s);
+      if (Array.isArray(msg.servers)) {
+        // A deletion (including its renewal schedule) could have been missed
+        // while this tab was disconnected.
+        const current = new Set(msg.servers.map(server => server.id));
+        for (const id of state.servers.keys()) {
+          if (!current.has(id)) forgetServer(id);
+        }
+        for (const server of msg.servers) upsertServer(server);
+      }
       if (Array.isArray(msg.alerts)) state.alerts = msg.alerts;
       if (Number.isFinite(msg.active_alert_count)) {
         state.activeAlertCount = msg.active_alert_count;
@@ -1450,6 +1650,9 @@ function handleWsMessage(msg) {
       break;
     case "reporting_updated":
       syncReporting(msg);
+      break;
+    case "alert_channels":
+      renewalUI.setChannels(msg.alert_channels);
       break;
     case "alert_event":
       upsertAlertEvent(msg.event, msg.active_alert_count);
@@ -1467,10 +1670,11 @@ function handleWsMessage(msg) {
       const server = state.servers.get(msg.server_id);
       if (!server) { refreshServers(); break; }
       server.latest = msg.data;
+      if (Object.hasOwn(msg,"health_history")) server.health_history = msg.health_history;
       server.online = true;
       state.lastUpdate = Date.now();
       server.last_seen = Date.now();
-      server.spark.push([Date.now() / 1000, msg.data.cpu_pct || 0]);
+      if (Number.isFinite(msg.data.cpu_pct)) server.spark.push([Date.now() / 1000, msg.data.cpu_pct]);
       if (server.spark.length > 48) server.spark.shift();
       if (state.detailId === msg.server_id) {
         state.detailHistory.push({
@@ -1501,7 +1705,11 @@ function handleWsMessage(msg) {
     case "server_online": {
       const server = state.servers.get(msg.server_id);
       if (!server) { refreshServers(); break; }
+      if (msg.plugins_pending) server.latest = server.health_history = null;
       server.online = true;
+      server.can_reissue_install = false;
+      server.uninstall_available = msg.uninstall_available === true;
+      if (state.detailId === server.id) installReissue.sync(server);
       server.plugins_pending = !!msg.plugins_pending;
       if (server.plugins_pending) clearReportAck(server);
       if (msg.hello) server.hello = msg.hello;
@@ -1523,16 +1731,15 @@ function handleWsMessage(msg) {
       break;
     }
     case "server_updated":
-      if (msg.server) { upsertServer(msg.server); scheduleRender(); }
+      if (msg.server) { upsertServer(msg.server); window.serverRemoval?.sync(); scheduleRender(); }
       break;
     case "server_deleted":
-      dashboard.reload();
-      for (const t of termTabs.values()) {
-        if (t.server_id === msg.server_id) markTermClosed(t.session_id, "closed");
+      if (msg.uninstall_job && state.servers.has(msg.server_id)) {
+        toast("已收到卸载成功回执，已移除「" + state.servers.get(msg.server_id).name + "」。");
       }
-      state.servers.delete(msg.server_id);
+      dashboard.reload();
+      forgetServer(msg.server_id);
       renderAlerts();
-      if (state.detailId === msg.server_id) closeDetail();
       scheduleRender();
       break;
     case "term_opened": {
@@ -1628,19 +1835,42 @@ function syncAgentRelease(release) {
   state.agentRelease = release;
   $("bundled-agent-version").textContent = release.version;
   $("agent-release-page").href = release.page;
-  $("d-report-command").textContent = release.upgrade;
+}
+
+function migrationCommand(template, id, origin) {
+  // The two substitutions become shell arguments in a server-provided script.
+  if (typeof template !== "string" || template.includes("--upgrade") ||
+      !template.includes("__PANEL__") || !template.includes("__NODE__") ||
+      typeof id !== "string" || !/^srv_[a-z0-9]+$/.test(id) ||
+      !/^https:\/\/[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(origin)) return "";
+  try {
+    const url = new URL(origin);
+    if (url.origin !== origin || !url.hostname.split(".").every(label =>
+        /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) return "";
+  } catch { return ""; }
+  const command = template.replace("__PANEL__",origin).replace("__NODE__",id);
+  return /__PANEL__|__NODE__/.test(command) ? "" : command;
+}
+
+function openAgentMigration(id) {
+  if (!legacyAgent(state.servers.get(id))) return;
+  if (state.detailId === id) setDetailTab("settings");
+  else openDetail(id,"settings");
+  const section = $("d-report-upgrade");
+  section.focus({preventScroll:true});
+  section.scrollIntoView({block:"nearest"});
 }
 
 function showAddInterval() {
   const seconds = addReport.read() ?? state.reportSeconds ?? 5;
-  $("add-report-info").textContent = `安装命令将设置为每 ${seconds} 秒上报一次。`;
+  $("add-report-info").textContent = `安装后每 ${seconds} 秒采样一次，支持自适应上报的节点空闲时每 30 秒发送一次。`;
 }
 function showDefaultInterval() {
   const seconds = defaultReport.read();
   const change = seconds === state.reportSeconds ? "" : "保存后，";
   $("setting-report-status").textContent = change + (seconds == null
-    ? "各节点沿用本机配置，新安装的节点默认每 5 秒上报一次。"
-    : `单台全天约上报 ${seconds === 2 ? "43,200" : "17,280"} 次，折合约 ${seconds === 2 ? "2,160" : "864"} 次 DO 请求，仅计算指标消息。`);
+    ? "各节点沿用本机配置，新安装的节点默认每 5 秒采样一次。"
+    : `单台全天查看总览约上报 ${seconds === 2 ? "43,200" : "17,280"} 次，折合约 ${seconds === 2 ? "2,160" : "864"} 次 DO 请求，仅计算指标消息。`);
 }
 function syncReporting(reporting, reset = false) {
   if (!reporting) return;
@@ -1651,10 +1881,12 @@ function syncReporting(reporting, reset = false) {
 }
 function clearReportAck(server) {
   server.report_actual = null;
+  server.report_adaptive = false;
   server.report_supported = server.report_pending = false;
 }
 function renderReportStatus(server) {
   if (!server) return;
+  installReissue.sync(server);
   nodeReport.sync(server.report_interval);
   const status = $("d-report-status");
   const target = server.report_interval ?? state.reportSeconds;
@@ -1671,6 +1903,8 @@ function renderReportStatus(server) {
     ? `当前每 ${server.report_actual} 秒上报`
     : `已生效 · 每 ${server.report_actual} 秒上报`;
   else message = `等待 Agent 确认 · 当前 ${server.report_actual ?? "–"} 秒`;
+  if (confirmed && server.report_adaptive)
+    message = `基础间隔 ${server.report_actual} 秒 · 总览 ${Math.min(5,server.report_actual)} 秒，详情 ${Math.min(2,server.report_actual)} 秒，空闲 30 秒`;
   if (!confirmed) message = (target == null ? "沿用本机" : `目标 ${target} 秒`) + " · " + message;
   if (draft) {
     const inherited = state.reportSeconds == null ? "沿用本机" : `${state.reportSeconds} 秒`;
@@ -1681,7 +1915,17 @@ function renderReportStatus(server) {
   const installed = server.hello?.agent_version;
   const bundled = $("bundled-agent-version").textContent;
   const newerBundle = pluginAgentAtLeast(installed, "0.0.0") && !pluginAgentAtLeast(installed, bundled);
-  $("d-report-upgrade").classList.toggle("hidden", !state.agentRelease || location.protocol !== "https:" || !(newerBundle || (oldAgent && !installed)));
+  const legacy = legacyAgent(server);
+  const canUpgrade = location.protocol === "https:" && (newerBundle || (oldAgent && !installed));
+  const command = legacy ? migrationCommand(state.agentRelease?.migrate,server.id,location.origin) :
+    (canUpgrade && state.agentRelease?.upgrade) || "";
+  $("d-report-upgrade").classList.toggle("hidden", !legacy && !command);
+  $("d-upgrade-info").classList.toggle("hidden",legacy);
+  $("d-migration-info").classList.toggle("hidden",!legacy);
+  $("d-migration-keep").classList.toggle("hidden",!command);
+  $("d-migration-fallback").classList.toggle("hidden",!!command);
+  $("d-report-copy").classList.toggle("hidden",!command);
+  if ($("d-report-command").textContent !== command) $("d-report-command").textContent = command;
 }
 
 $("setting-report-save").onclick = async () => {
@@ -1692,8 +1936,8 @@ $("setting-report-save").onclick = async () => {
     });
     syncReporting(data, true);
     if (state.ws?.readyState !== WebSocket.OPEN) refreshServers();
-    toast("默认上报间隔已保存");
-  } catch { toast("保存默认上报间隔失败，请重试"); }
+    toast("默认采样间隔已保存");
+  } catch { toast("保存默认采样间隔失败，请重试"); }
   finally { defaultReport.lock(false); }
 };
 $("d-report-save").onclick = async () => {
@@ -1707,14 +1951,90 @@ $("d-report-save").onclick = async () => {
     // A WebSocket update with the Agent's ACK may have overtaken this response.
     if (state.servers.get(server.id) === server) upsertServer(data.server);
     if (server.id === state.detailId) renderReportStatus(state.servers.get(server.id));
-    toast("节点上报间隔已保存");
-  } catch { toast("保存节点上报间隔失败，请重试"); }
+    toast("节点采样间隔已保存");
+  } catch { toast("保存节点采样间隔失败，请重试"); }
   finally { nodeReport.lock(false); }
 };
 
 // ---------------------------------------------------------------------------
 // Add server / share card
 // ---------------------------------------------------------------------------
+
+// Keep the one-time command only in the visible drawer. A late response must
+// never repopulate it after navigating away, even if the same node is reopened.
+const installReissue = (() => {
+  const section = $("d-reissue"), form = $("d-reissue-form"), result = $("d-reissue-result");
+  const command = $("d-reissue-command"), error = $("d-reissue-error");
+  const generate = $("d-reissue-generate"), plugins = $("d-reissue-plugins");
+  let pending;
+  function eligible(node) {
+    return location.protocol === "https:" && node?.can_reissue_install === true &&
+      !node.online && !node.hello && !node.last_seen && !node.latest;
+  }
+  function clear() {
+    pending?.abort();
+    pending = null;
+    command.textContent = error.textContent = "";
+    result.classList.add("hidden");
+    form.classList.remove("hidden");
+    plugins.checked = false;
+    plugins.disabled = generate.disabled = false;
+    generate.textContent = "重新生成安装命令";
+  }
+  function sync(node) {
+    const show = eligible(node);
+    if (!show && !section.classList.contains("hidden")) clear();
+    section.classList.toggle("hidden",!show);
+  }
+  function active() {
+    return state.loggedIn && state.detailTab === "settings" && eligible(state.servers.get(state.detailId));
+  }
+  generate.onclick = async () => {
+    if (!active() || pending || command.textContent) return;
+    const node = state.servers.get(state.detailId);
+    const allow = plugins.checked;
+    if (!window.confirm(`为「${node.name}」重新生成安装命令？\n节点 ID　${node.id}\n插件安装授权　${allow ? "开启" : "关闭"}\n\n` +
+        "确认后，旧令牌和旧安装命令将立即失效，即使从未使用。新命令含有凭据，仅显示一次，复制后请保密。")) return;
+    const controller = pending = new AbortController();
+    error.textContent = "";
+    plugins.disabled = generate.disabled = true;
+    generate.textContent = "正在生成…";
+    try {
+      const data = await api(`/api/servers/${encodeURIComponent(node.id)}/reissue-install`, {
+        method:"POST",cache:"no-store",redirect:"error",signal:controller.signal,
+        body:JSON.stringify({allow_plugin_install:allow}),
+      });
+      if (controller !== pending || !active() || state.detailId !== node.id) return;
+      if (typeof data.command !== "string" || !data.command.trim()) throw new Error("invalid_response");
+      command.textContent = data.command;
+      form.classList.add("hidden");
+      result.classList.remove("hidden");
+      result.querySelector("[data-copy]").focus({preventScroll:true});
+      result.scrollIntoView({block:"nearest"});
+    } catch (e) {
+      if (controller !== pending || !active()) return;
+      const messages = {
+        server_already_used:"此节点已接入过，不能重新生成安装命令。",
+        server_not_found:"此节点已删除，请刷新服务器列表。",
+        install_conflict:"安装令牌已变更，请先核对是否有人重新生成了命令。",
+        invalid_request:"请求无效，请刷新面板后重试。",
+        forbidden:"当前请求没有换发权限，请从原面板操作。",
+      };
+      error.textContent = Object.hasOwn(messages,e.message) ? messages[e.message] :
+        "无法确认生成结果，旧令牌可能已失效。请先刷新并核对节点状态。";
+      if (["server_already_used","server_not_found"].includes(e.message)) refreshServers();
+    } finally {
+      if (controller === pending) {
+        pending = null;
+        plugins.disabled = generate.disabled = false;
+        generate.textContent = "重新生成安装命令";
+      }
+    }
+  };
+  $("d-reissue-clear").onclick = () => { clear(); generate.focus(); };
+  window.addEventListener("pagehide",clear);
+  return {sync,clear,active};
+})();
 
 let installCmdCopied = false;
 function closePanelModal(id) {
@@ -1738,6 +2058,7 @@ function openAddModal() {
   $("add-plugin-option").classList.toggle("hidden", !$("add-plugins").checked);
   $("add-name").value = "";
   $("add-group").value = "";
+  renewalUI.resetAdd();
   $("add-modal").classList.remove("hidden");
   $("add-name").focus();
 }
@@ -1746,12 +2067,15 @@ async function createServer() {
   if ($("add-create").disabled) return;
   const name = $("add-name").value.trim();
   if (!name) { $("add-error").textContent = "请输入服务器名称"; $("add-error").classList.remove("hidden"); return; }
+  const renewal = renewalUI.readAdd();
+  if (!renewal) return;
   $("add-create").disabled = true;
   $("add-create").textContent = "正在生成安装命令…";
   try {
     const group = $("add-group").value.trim();
     const data = await api("/api/servers", {
-      method: "POST", body: JSON.stringify({ name, group, report_interval: addReport.read(), allow_plugin_install: $("add-plugins").checked }),
+      method: "POST", body: JSON.stringify({ name, group, report_interval: addReport.read(),
+        allow_plugin_install: $("add-plugins").checked, ...renewal }),
     });
     $("install-cmd").textContent = data.install_command;
     $("manual-cmd").textContent = data.manual_command;
@@ -1759,12 +2083,14 @@ async function createServer() {
     $("add-step2").classList.remove("hidden");
     upsertServer({
       id: data.id, name: data.name, group: data.group || "", terminal_enabled: false,
+      renewal_date: data.renewal_date, renewal_plan: data.renewal_plan,
       report_interval: data.report_interval, report_effective: data.report_effective,
       created_at: data.created_at, last_seen: null, online: false, hello: null, net: null, latest: null,
+      can_reissue_install: data.can_reissue_install === true,
     });
     scheduleRender();
   } catch (e) {
-    $("add-error").textContent = e.message;
+    $("add-error").textContent = renewalUI.errorMessage(e.message) || e.message;
     $("add-error").classList.remove("hidden");
   } finally {
     $("add-create").disabled = false;
@@ -1889,7 +2215,7 @@ function drawShareCard() {
   // --- metric bars: label | bar | percent + usage (right aligned) ---
   const rows = [
     ["CPU", m.cpu_pct || 0,
-      server.latest ? `${(m.cpu_pct || 0).toFixed(0)}%${server.hello?.cpu_cores ? ` · ${server.hello.cpu_cores} 核` : ""}` : "–",
+      Number.isFinite(m.cpu_pct) ? `${m.cpu_pct.toFixed(0)}%${server.hello?.cpu_cores ? ` · ${server.hello.cpu_cores} 核` : ""}` : "–",
       "#3b82f6"],
     ["内存", pct(m.mem_used, m.mem_total),
       server.latest ? `${pct(m.mem_used, m.mem_total).toFixed(0)}% · ${fmtBytes(m.mem_used)} / ${fmtBytes(m.mem_total)}` : "–",
@@ -2019,6 +2345,7 @@ function showLogin(telegramEnabled, expired = false) {
   state.loggedIn = false;
   reportSharing.close();
   nodeBriefs.close();
+  healthUI.close();
   projectUI.stop();
   dashboard.stop();
   clearTimeout(toast._t);
@@ -2053,6 +2380,9 @@ function showLogin(telegramEnabled, expired = false) {
   catalogRequest = null;
   dismissPluginMenu();
   state.servers.clear();
+  renewalUI.resetAdd();
+  renewalUI.setChannels(null);
+  state.agentRelease = null;
   state.alerts = [];
   state.detailHistory = [];
   state.activeAlertCount = state.lastUpdate = state.reportSeconds = null;
@@ -2101,6 +2431,13 @@ async function openPluginNotice(ready) {
 }
 window.addEventListener("hashchange",()=>openPluginNotice());
 
+function applyEntryView() {
+  const view = new URLSearchParams(location.search).get("view");
+  if (view === "wall") showView("wall");
+  else if (view === "servers") document.querySelector('[data-nav="servers"]')?.click();
+  else showView(state.view || "overview");
+}
+
 function showApp() {
   telegramUI.stop();
   $("login-password").type = "password";
@@ -2114,6 +2451,7 @@ function showApp() {
   openPluginNotice(refreshServers());
   loadAlerts();
   connectWs();
+  applyEntryView();
 }
 
 $("login-form").addEventListener("submit", async (e) => {
@@ -2159,6 +2497,12 @@ $("filter-pills").addEventListener("click", (e) => {
   render();
 });
 $("sort").addEventListener("change", (e) => { state.sort = e.target.value; render(); });
+$("wall-exit").addEventListener("click", () => {
+  const url = new URL(location.href);
+  url.searchParams.set("view", "servers");
+  history.replaceState(null, "", url);
+  document.querySelector('[data-nav="servers"]')?.click();
+});
 $("pause-btn").addEventListener("click", () => {
   setPanelPaused(!state.paused);
   if (!state.paused) render();
@@ -2166,6 +2510,7 @@ $("pause-btn").addEventListener("click", () => {
 });
 function setPanelPaused(paused) {
   state.paused = paused;
+  queueMetricView();
   document.body.classList.toggle("paused", state.paused);
   $("pause-btn").setAttribute("aria-pressed", String(state.paused));
   $("pause-btn").textContent = state.paused ? "▶ 继续刷新" : "❚❚ 暂停刷新";
@@ -2225,7 +2570,7 @@ document.querySelectorAll("#sidebar [data-nav]").forEach(b => {
   b.setAttribute("aria-label",b.title);
 });
 $("logout-btn").insertAdjacentHTML("afterbegin",pluginIcon("log-out",17));
-applyWorkspaceTheme(localStorage.getItem("np-theme") === "dark");
+applyWorkspaceTheme(localStorage.getItem("np-theme") !== "light");
 setWorkspaceTrail("工作空间","仪表盘");
 setMobileSidebar(false);
 
@@ -2260,8 +2605,15 @@ $("setting-share-hide").addEventListener("change", (e) =>
 $("settings-logout").addEventListener("click", () => $("logout-btn").click());
 $("grid").addEventListener("click", (e) => {
   const card = e.target.closest("[data-id]");
+  if (e.target.closest("[data-health-id]")) return;
   if (e.target.closest("[data-node-plugin]")) handleAvatarClick(e);
+  else if (card && e.target.closest(".renewal-chip")) renewalUI.edit(card.dataset.id);
   else if (card) openDetail(card.dataset.id);
+});
+$("d-health").onclick = e => healthUI.open(state.servers.get(state.detailId), e.currentTarget);
+for (const id of ["grid","wall-grid"]) $(id).addEventListener("click", e => {
+  const button = e.target.closest("[data-health-id]");
+  if (button) healthUI.open(state.servers.get(button.dataset.healthId),button);
 });
 $("drawer-close").addEventListener("click", closeDetail);
 document.querySelectorAll("[data-detail-tab]").forEach((el) =>
@@ -2330,7 +2682,10 @@ document.querySelectorAll("[data-close]").forEach((btn) =>
   btn.addEventListener("click", () => closePanelModal(btn.dataset.close)));
 document.querySelectorAll("[data-copy]").forEach((btn) =>
   btn.addEventListener("click", async () => {
+    if (btn.dataset.copy === "d-reissue-command" && !installReissue.active()) return;
+    if (btn.dataset.copy === "d-uninstall-command" && !window.serverRemoval?.canCopy()) return;
     const text = $(btn.dataset.copy).textContent;
+    if (!text) return;
     try {
       await navigator.clipboard.writeText(text);
       if (text && text === $(btn.dataset.copy).textContent && ["install-cmd", "manual-cmd"].includes(btn.dataset.copy))
@@ -2382,17 +2737,7 @@ $("term-tabs").addEventListener("click", (e) => {
   const tabEl = e.target.closest("[data-term-tab]");
   if (tabEl) { openTermDock(); activateTermTab(tabEl.dataset.termTab); }
 });
-$("d-delete-btn").addEventListener("click", async () => {
-  const server = state.servers.get(state.detailId);
-  if (!server || !confirm(`确定删除服务器「${server.name}」？其历史指标也会一并删除，Agent 将无法再连接。`)) return;
-  try {
-    await api(`/api/servers/${encodeURIComponent(server.id)}`, { method: "DELETE" });
-    state.servers.delete(server.id);
-    closeDetail();
-    scheduleRender();
-    toast("已删除");
-  } catch (err) { toast(`删除失败：${err.message}`); }
-});
+
 
 
 $("alert-filter-pills").addEventListener("click", (e) => {

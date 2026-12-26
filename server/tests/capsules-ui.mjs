@@ -7,7 +7,7 @@ import {dirname,join} from "node:path";
 
 const read = path => readFileSync(new URL("../"+path,import.meta.url),"utf8");
 const palette = read("public/capsules.css");
-const sheets = file => [...read(file).matchAll(/rel="stylesheet" href="\/([^"]+\.css)"/g)].map(m=>m[1]);
+const sheets = file => [...read(file).matchAll(/rel="stylesheet" href="\/([^"]+\.css)(?:[?][^"]*)?"/g)].map(m=>m[1]);
 test("panel and public report use the same capsule palette",()=>{
   for(const file of ["public/index.html","public/share.html"])
     assert.ok(sheets(file).includes("capsules.css"),file);
@@ -17,7 +17,7 @@ let chromium;
 try { ({chromium}=createRequire(import.meta.url)("playwright-core")); }
 catch (e) { if(e.code!=="MODULE_NOT_FOUND")throw e; }
 
-test("light and dark capsules match the design sheet and keep text contrast",{
+test("light and dark badges use the shared palette and intentional glass theme overrides",{
   skip:!chromium && "Requires Chrome and playwright-core",
 },async t=>{
   const b=await chromium.launch({channel:"chrome"});
@@ -40,12 +40,14 @@ test("light and dark capsules match the design sheet and keep text contrast",{
       <span class="pref-badge is-on"></span><span class="ps-version"></span><span class="ps-featured"></span>
       <span class="ps-online ps-down"></span><span class="pr-restricted"><span class="pr-tag"></span></span>
       <span class="ps-categories"><button class="ps-button" aria-pressed="true"></button></span>
-      <span id="pr-state" data-pill="info"></span>`,
-      "selected idle success danger warning warning success danger success neutral accent danger warning selected info"],
+      <span id="pr-state" data-pill="info"></span>
+      <button id="d-health" data-pill="success"></button><div class="health-row"><span data-pill="warning"></span></div>`,
+      ["selected idle @ok @danger @warn @brand success danger @brand @sub @brand @danger @warn selected .info .success .warning",
+       "selected idle success danger warning warning success danger success neutral accent danger .warning selected info success warning"]],
     ["public/share.html",`
       <span class="badge green"></span><span class="badge red"></span><span class="badge gold"></span>
       <span class="network pr-net pr-net-main"></span><span class="filters"><button aria-pressed="true"></button></span>`,
-      "success danger warning info selected"],
+      [".success .danger .warning info @key", ".success .danger .warning info @key"]],
   ];
   for(const [file,html,tones] of cases) {
     const page=await b.newPage();
@@ -58,7 +60,27 @@ test("light and dark capsules match the design sheet and keep text contrast",{
         const css=getComputedStyle(el);
         return [css.color,css.backgroundColor];
       }));
-      assert.deepEqual(pairs,tones.split(" ").map(tone=>expected[i][tone]),file+" "+mode);
+      // New glass badges use a dot and transparent background. @ uses a theme
+      // foreground token, . uses a design-sheet foreground without the fill.
+      const vars = await page.evaluate(() => {
+        const probe = document.createElement("span");
+        document.body.append(probe);
+        const tokens = Object.fromEntries(["brand","ok","warn","danger","sub","key"].map(name => {
+          probe.style.color = "var(--"+name+")";
+          return [name,getComputedStyle(probe).color];
+        }));
+        probe.remove();
+        return tokens;
+      });
+      const transparent = "rgba(0, 0, 0, 0)";
+      assert.deepEqual(pairs,tones[i].split(" ").map(tone=>{
+        if (tone.startsWith("@")) return [vars[tone.slice(1)], transparent];
+        if (tone.startsWith(".")) return [expected[i][tone.slice(1)][0], transparent];
+        if (tone==="selected" && mode==="light") return [expected[i][tone][0], vars.brand];
+        return expected[i][tone];
+      }),file+" "+mode);
+      if (file==="public/share.html")
+        assert.match(await page.locator(".filters button").evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
     }
   }
 });

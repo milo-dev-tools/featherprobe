@@ -188,6 +188,7 @@ test("panel, history and public snapshot agree on evidence and filtering across 
     return [document.documentElement,...elements].filter(e=>e.clientWidth<e.scrollWidth).map(e=>e.className);
   }),[]);
   const page=await context.newPage();
+  await page.addInitScript(() => localStorage.setItem("np-theme","light"));
   await page.goto(origin);
   const panel=page.locator(".pr-results");
   await panel.waitFor();

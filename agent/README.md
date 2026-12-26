@@ -8,6 +8,14 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 安装器将程序写入 `/usr/local/bin/featherprobe-agent`，通过 `featherprobe-agent.service` 加载 `/etc/featherprobe/agent.env`。测试节点请按[重新安装说明](../README.md#从测试版重新安装)操作。
 
+## 卸载
+
+仅移除面板记录会撤销连接凭据，VPS 上的服务和文件仍在。选择彻底卸载时，请先结束终端和检测任务。已发布的 0.14.0 及更早版本需在独立 SSH 或 VPS 控制台执行面板生成的一次性命令。不要在将要停用的 Agent 自带终端中执行。
+
+包含此功能的新构建默认关闭远程卸载。若需启用，请在标准安装的 `/etc/featherprobe/agent.env` 中单独设置一行 `FEATHERPROBE_ALLOW_UNINSTALL=1` 并重启服务。撤销时改为 `0` 并重启。配置文件须由 root 持有且权限为 `0600`。只有采用标准 systemd 服务、以 root 运行、通过 WSS 接入并具备 Bash、curl、flock 和 systemd-run 的节点才会声明 `uninstall_v1`。终端授权和插件管理权限彼此独立，均不能开启远程卸载。
+
+每次从面板发起彻底卸载均需二次验证。Agent 只接收任务 ID 和一次性凭据，通过独立的 systemd 临时服务运行构建时内置的[固定脚本](../server/public/uninstall-agent.sh)。脚本在操作前向配置中指定的 HTTPS 面板核实任务，随后清理标准安装及受管文件，并回报结果。若面板未收到成功回执，会保留节点记录。请从独立 SSH 核查本机状态。
+
 ## 插件
 
 0.14.0 支持硬件测评 0.4.0、全国三网质量、TCP 回程线路检测、分地区测速、网络环境诊断和邮件可用性。插件单独安装，使用前请核对[版本要求](../docs/github-releases.md#当前版本)与[检测预算](../docs/plugin-checkup.md#预算和运行)。
@@ -40,10 +48,10 @@ Agent 自 0.3.0 起支持从[插件商店](../docs/plugin-store.md)安装和更�
 
 ## 构建
 
-需要 Rust stable（edition 2021）。内存紧张的机器请限制并行度：
+在完整仓库的 `agent/` 目录中使用 Rust stable（edition 2021）构建。编译时会嵌入 [卸载脚本](../server/public/uninstall-agent.sh)，请保留它的相对路径。内存紧张的机器可以限制并行度。
 
 ```sh
-CARGO_BUILD_JOBS=1 cargo build --release
+CARGO_BUILD_JOBS=1 cargo build --locked --release
 cp target/release/featherprobe-agent ./featherprobe-agent
 ```
 
@@ -91,18 +99,19 @@ Linux 下的 `cargo test --locked benchmark` 覆盖两版清单、升级授权�
 | `--server` | `FEATHERPROBE_SERVER` | 面板地址，不含路径。接受 `ws://`、`wss://`、`http://`、`https://`。Agent 使用对应的 WebSocket 协议连接 `/ws/agent` |
 | `--id` | `FEATHERPROBE_ID` 或 `FEATHERPROBE_SERVER_ID` | 服务器 ID，作为 `X-Server-Id` 请求头 |
 | `--token` | `FEATHERPROBE_TOKEN` | 作为 `Authorization: Bearer <token>` 请求头，不会打印到日志 |
-| `--interval` | `FEATHERPROBE_INTERVAL` | 本地上报间隔，正整数秒，默认 5 |
+| `--interval` | `FEATHERPROBE_INTERVAL` | 基础采样间隔，正整数秒，默认 5 |
 | 仅环境变量 | `FEATHERPROBE_PLUGIN_INSTALL` | 设为 `1` 允许面板安装、更新、启动、停用和卸载签名插件，默认关闭 |
+| 标准服务配置 | `FEATHERPROBE_ALLOW_UNINSTALL` | 设为 `1` 允许二次验证后的远程卸载，默认关闭 |
 | 仅环境变量 | `FEATHERPROBE_ICMP_BROKER` | 设为 `0` 可关闭受限节点的 ICMP 代测 |
 | 仅环境变量 | `FEATHERPROBE_SSH_SUMMARY_SHA256` | 兼容已有自管采集器。商店安装无需配置。显式设置会优先使用本机版本，摘要错误时拒绝读取 |
 
-例如，`FEATHERPROBE_INTERVAL=2` 指定每两秒上报一次。安装脚本另支持 `FEATHERPROBE_USER`、`FEATHERPROBE_BINARY` 和 `FEATHERPROBE_SHA256`。使用 `--allow-plugin-install` 或 `--disable-plugin-install` 设置插件管理权限。
+例如，`FEATHERPROBE_INTERVAL=2` 指定基础采样间隔为两秒。安装脚本另支持 `FEATHERPROBE_USER`、`FEATHERPROBE_BINARY` 和 `FEATHERPROBE_SHA256`。使用 `--allow-plugin-install` 或 `--disable-plugin-install` 设置插件管理权限。
 
 `--help` 输出用法。日志打到 stderr，带 UTC 时间戳。
 
 ### 在线切换上报间隔
 
-从 Agent 0.4.0 起，面板可以把指标上报间隔切换为 **2 秒** 或 **5 秒**，也可以恢复本地值。切换不重启 Agent，不中断终端，也不改变 WebSocket 保活和延迟探测的频率。下一帧按上次发送时间和新间隔计算。
+从 Agent 0.4.0 起，面板可以把指标上报间隔切换为 **2 秒** 或 **5 秒**，也可以恢复本地值。切换不重启 Agent，不中断终端，也不改变 WebSocket 保活和延迟探测的频率。下一次采样参考上次采样时间及新间隔。
 
 每次连上面板，Agent 都先按本地值运行，在 `hello` 中通过 `report_interval_secs` 告知本地秒数，并在 `capabilities` 中声明 `report_interval_v1`。面板若有覆盖设置，需在每次重连时重新下发。旧面板不下发指令时，Agent 继续按本地值运行。
 
@@ -112,6 +121,18 @@ Linux 下的 `cargo test --locked benchmark` 覆盖两版清单、升级授权�
 | `{"type":"set_report_interval","seconds":5}` | 切换为 5 秒并立即回复 `{"type":"report_interval","seconds":5}` |
 | `{"type":"set_report_interval","seconds":null}` | 恢复本地值，回复中携带实际生效的秒数 |
 | 缺少 `seconds` 或取值无效 | 忽略该指令，保持当前间隔 |
+
+### 自适应上报
+
+支持 `adaptive_metrics_v1` 的 Agent 在本次连接收到有效的 `{"type":"metric_demand","mode":"idle","threshold":85}` 后启用自适应上报。阈值范围为 50–99。收到无效指令保持现状，重连后重新协商。基础间隔的确认与临时切换互相独立。
+
+| 模式 | 本地采样与发送 |
+| --- | --- |
+| `idle` | 最长每 5 秒采样，健康时每 30 秒上报一次。超过阈值的每帧和恢复首帧立即发送 |
+| `overview` | 最长每 5 秒采样并上报 |
+| `detail` | 最长每 2 秒采样并上报。运行终端或插件任务时本机也采用这一频率 |
+
+若设置了更短的基础间隔，保留更快采样。模式或阈值切换后在下一次采样刷新。空闲时未发送指标的采样周期使用协议 Ping 保持链路活性。上报阈值与面板一致，CPU、内存或磁盘使用率严格大于阈值时触发。周期上报使用独立的单调时钟，异常帧不会推迟后续历史点。
 
 ## 代理
 
@@ -139,6 +160,12 @@ TLS+WebSocket（ws 明文目标同样走隧道）：
   uptime（`/proc/uptime`）、`tcp_conn` 为 `/proc/net/tcp{,6}` 中 ESTABLISHED
   （状态 `01`）连接数、`process_count` 为 `/proc` 下数字目录数。IPv4 和 IPv6
   连接表共用 8 KiB 缓冲区，逐块读取，每次上报均重新统计。
+- 健康分采样使用同一组 `/proc/stat` 计数差，`cpu_pct`、`iowait_pct`、`steal_pct`
+  分别表示 CPU 使用率、I/O 等待和虚拟机 CPU 被抢占的时间百分比。没有有效差值、计数
+  倒退或读取失败时省略这三项，已有 CPU 异常会等到下一次有效采样再判断是否恢复。
+- `cpu_psi`、`mem_psi` 和 `io_psi` 对应 `/proc/pressure/{cpu,memory,io}` 中
+  `some` 行的 `avg10` 百分比。每 10 秒刷新一次，缺失项不上报。若三项均不可用，
+  5 分钟后再尝试，避免内核关闭 PSI 时持续读取不存在的文件。
 - 终端多会话：服务端发 `term_open{session_id,cols,rows}` 开 PTY（shell 取
   `$SHELL`，否则 `/bin/bash`、`/bin/sh`；`TERM=xterm-256color`）。已知
   shell 以真实名称交互启动（Bash 不以 `sh` 名义启动）；子进程环境在 fork
@@ -174,8 +201,7 @@ TLS+WebSocket（ws 明文目标同样走隧道）：
 ## 测试
 
 ```sh
-python3 tests/test_agent.py  # 默认测试 ./featherprobe-agent
-# 也可直接指定本地构建的程序
+cargo build --locked --release
 python3 tests/test_agent.py ./target/release/featherprobe-agent
 ```
 

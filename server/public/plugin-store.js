@@ -430,7 +430,7 @@ const pluginStore = (() => {
   }
 
   function diagnosis(n,info,task) {
-    if (!n?.online || info.unsupported || info.waiting || task?.pending) return null;
+    if (!n?.online || info.legacy || info.unsupported || info.waiting || task?.pending) return null;
     const blocked = (title,hint) => ({stage:"安装条件",title,hint});
     if (info.badArch) return blocked(n.hello.arch ? "没有适配该架构的安装包" : "无法确认节点架构",
       "此插件提供 Linux "+linux(product).map(k=>platforms[k]).join(" 和 ")+" 安装包。请核对节点架构，勿强制安装其他架构的程序。");
@@ -487,6 +487,7 @@ const pluginStore = (() => {
   }
 
   function installHint(node, info, task) {
+    if (info.legacy) return legacyMigrationHint;
     if (info.unsupported) return "当前版本暂未适配此插件。";
     if (!node) return "选择一台服务器，核对名称和 ID 后再确认安装。";
     if (!node.online) return "服务器已离线。请等待重新连接，或切换到其他服务器。";
@@ -526,7 +527,7 @@ const pluginStore = (() => {
         <div class="ps-state">${statusBadge(n,info,task)}<small>${esc(detail)}</small></div>
         <div class="ps-action">${nodeAction(n,info,task)}</div>
         ${diagnosticView(issue)}
-        ${pluginAccess(product).ssh ? collectorRow(n,info,task) : ""}
+        ${!info.legacy && pluginAccess(product).ssh ? collectorRow(n,info,task) : ""}
       </div>`;
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.ps : null;
     if (replaceIfChanged(box,content) && focused) {
@@ -601,6 +602,7 @@ const pluginStore = (() => {
 
   function statusBadge(n, info, task) {
     const badge = (text, tone = "neutral", glyph) => `<span class="ps-badge" data-pill="${tone}">${glyph ? icon(glyph,14) : ""}${esc(text)}</span>`;
+    if (info.legacy) return badge(info.label,"warning");
     if (info.unsupported) return badge("暂未适配");
     if (!n.online) return badge(info.entry ? "上次已安装" : info.reported ? "上次未安装" : "暂无上报");
     if (task?.pending) return badge("正在"+mediaVerbs[task.action],"info");
@@ -614,6 +616,7 @@ const pluginStore = (() => {
   }
 
   function nodeAction(n, info, task) {
+    if (info.legacy) return button("migrate","查看迁移说明"+icon("chevron-right",14),"ps-link");
     if (info.unsupported) return "—";
     if (collectorTask) return button("wait","请稍候","ps-muted","disabled");
     if (!n.online) return button("help","查看详情","ps-muted");
@@ -701,6 +704,12 @@ const pluginStore = (() => {
       case "ssh-install": manageCollector(node,"ssh_summary_install"); break;
       case "ssh-remove": manageCollector(node,"ssh_summary_remove"); break;
       case "add": $("ps-dialog").close(); openAddModal(); break;
+      case "migrate":
+        if (legacyAgent(node)) {
+          $("ps-dialog").close();
+          openAgentMigration(node.id);
+        }
+        break;
       case "sync": {
         const reload = panel().querySelectorAll("[data-ps=sync]");
         reload.forEach(b => b.disabled = true);
@@ -741,11 +750,15 @@ const pluginStore = (() => {
   }
 
   function howTo() {
+    const node = state.servers.get(target);
+    if (legacyAgent(node)) return openAgentMigration(node.id);
+    const mixed = !node && [...state.servers.values()].some(legacyAgent);
     dialog("安装与运行指南", `<ol>
       <li><b>选择插件</b><p>打开插件详情，核对权限、架构和资源预算。高消耗任务运行前需确认用量。</p></li>
       <li><b>在目标节点安装</b><p>选择服务器，核对名称和 ID 后点击「确认安装」。若节点未授权，请先打开「升级授权」查看说明。</p></li>
       <li><b>到服务器页面启动</b><p>新安装的插件默认停用。点击服务器卡片上的插件图标，选择「启动」，再按需运行。</p></li>
-    </ol>${location.protocol === "https:" ? `<details><summary>升级 Agent 并授权一键安装和更新</summary>${upgradeInstructions()}</details>` : ""}`);
+    </ol>${mixed ? `<p>${legacyMigrationHint}</p>` : location.protocol === "https:" ?
+      `<details><summary>升级 Agent 并授权一键安装和更新</summary>${upgradeInstructions()}</details>` : ""}`,node);
   }
 
   function about() {
@@ -787,6 +800,7 @@ const pluginStore = (() => {
 
   function nodeHelp(n) {
     if (!product || !available(product)) return;
+    if (legacyAgent(n)) return openAgentMigration(n.id);
     const info = pluginInfo(n,product);
     const arch = n.hello?.arch;
     if (info.unsupported) return;

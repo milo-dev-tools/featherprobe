@@ -16,7 +16,10 @@ window.auditUI = (() => {
   const actions = {
     login:"登录", logout:"退出登录", "admin.setup":"初始化管理员", "totp.enable":"开启两步验证", "totp.disable":"关闭两步验证",
     "telegram.bind":"绑定 Telegram", "telegram.unbind":"解绑 Telegram",
-    "server.create":"添加服务器", "server.delete":"删除服务器", "server.rename":"重命名服务器",
+    "server.create":"添加服务器", "server.delete":"仅移除节点", "server.rename":"重命名服务器",
+    "server.reissue_install":"重新生成安装命令", "server.uninstall":"彻底卸载 Agent",
+    "server.renewal":"修改续费提醒", "server.renewal_notify":"发送续费提醒",
+    "server.renewal_confirm":"确认已续费", "server.renewal_roll":"自动顺延提醒日期",
     "server.group":"调整服务器分组", "reporting.default":"修改默认上报间隔",
     "reporting.node":"修改节点上报间隔", "reporting.applied":"确认上报间隔",
     "alerts.update":"修改告警设置", "alerts.test":"测试告警通知",
@@ -45,6 +48,9 @@ window.auditUI = (() => {
     alert_bot_missing:"通知机器人未配置", https_required:"需要 HTTPS 连接",
     terminal_disabled:"终端权限已关闭", terminal_auth_required:"需要二次验证",
     invalid_grant_hours:"终端授权时长无效",
+    ok:"已完成", mismatch:"面板或节点不符", unsafe_path:"路径检查未通过",
+    systemd:"系统服务操作失败", cleanup_failed:"文件清理失败", launch_failed:"未能启动卸载程序",
+    job_pending:"已有卸载任务", uninstall_busy:"终端或检测任务占用", step_up_required:"需要二次验证",
     server_not_found:"服务器不存在", unauthorized:"登录已过期",
     manual:"手动关闭", exit:"进程退出", idle_timeout:"空闲超时", agent_error:"Agent 返回错误",
     server_deleted:"服务器已删除", permission_revoked:"权限已撤销", lost:"会话丢失",
@@ -52,6 +58,8 @@ window.auditUI = (() => {
     offline:"节点离线", limit:"已达上限", duplicate:"重复请求", invalid_request:"请求无效",
     verification_failed:"验证失败", verification_required:"需要本次授权", unavailable:"没有可用数据",
     failed:"操作失败", invalid_report_interval:"间隔无效",
+    invalid_renewal_date:"到期日无效",
+    invalid_renewal_plan:"计费周期或金额无效", renewal_changed:"续费信息已变化",
     timeout:"任务超时", invalid_report:"报告无效", install_disabled:"安装未授权",
     share_not_found:"分享不存在或已过期", share_limit:"分享数量已达上限", review_required:"需要审核公开字段",
     run_not_found:"未找到检测任务",
@@ -69,6 +77,7 @@ window.auditUI = (() => {
     invalid_filter:"筛选条件无效", export_too_large:"超过 5,000 条导出上限",
   };
   const fields = {
+    renewal_date:"到期日", cycle:"计费周期", auto_renew:"自动顺延提醒",
     reason:"原因", verification:"验证方式", source_changed:"来源提示", new_device:"新设备", new_region:"新地区",
     grant_hours:"所选授权时长", grant_expires_at:"连接授权截止",
     from:"变更前", to:"变更后", seconds:"上报间隔", source:"配置来源",
@@ -110,7 +119,7 @@ window.auditUI = (() => {
     if (key === "reason") return label(reasons,value);
     if (key === "source_changed") return value ? "扫码请求与登录来源不同" : "来源一致";
     if (key === "stage") return label({active:"已登记",queued:"已排队",completed:"已完成"},value);
-    if (key === "scope") return label({one:"指定设备",others:"除本机外的所有设备",
+    if (key === "scope") return label({one:"指定设备",others:"除本机外的所有设备",manual:"手动卸载",remote:"远程卸载",
       ssh_summary:"SSH 登录失败统计",ssh_summary_install:"安装 SSH 采集器",ssh_summary_remove:"卸载 SSH 采集器"},value);
     if (key === "category") return label({login:"登录日志",operation:"操作日志",terminal:"终端审计"},value);
     if (key === "verification") return label({totp:"动态码",telegram:"Telegram"},value);

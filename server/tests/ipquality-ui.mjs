@@ -148,6 +148,7 @@ test("matrix fits mobile, desktop, dark mode and the redacted public snapshot",{
   const fits=async target=>assert.ok(await target.evaluate(()=>document.documentElement.scrollWidth<=innerWidth &&
     [...document.querySelectorAll(".iq-grid,.iq-grid [role=row]>div,.iq-origin,.iq-origin bdi,.iq-report")].every(e=>e.scrollWidth<=e.clientWidth)));
   const page=await context.newPage();
+  await page.addInitScript(() => localStorage.setItem("np-theme","light"));
   await page.goto(origin);
   await page.waitForSelector(".iq-grid");
   await page.waitForFunction(()=>Number(document.querySelector("#nav-server-count")?.textContent)>0);

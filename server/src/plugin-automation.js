@@ -1,4 +1,5 @@
 import {mailcheckID} from "./mailcheck.js";
+import {alertChannels as channels} from "./alert-channels.js";
 import {netdiagID} from "./netdiag.js";
 // Only administrator choices control scheduling and delivery. The Agent
 // and plugin never receive credentials, callback URLs or alert policy.
@@ -21,10 +22,6 @@ const reply = (data,status=200) => Response.json(data,{status,headers:{"cache-co
 const fail = (error,status=400) => reply({error},status);
 const matches = (row,m) => row.version===m.version && row.descriptor_sha256===(m.descriptor_sha256 ?? null);
 const minInterval = m => Math.max(5,Math.ceil(m.limits.min_interval_sec/60));
-function channels(hub) {
-  const c=hub.alertConfig();
-  return {telegram:!!(c.tg_enabled && c.tg_bot_token && c.tg_chat_id),webhook:!!(c.webhook_enabled && c.webhook_url)};
-}
 function schedulable(m) {
   const p=permissionProfile(m);
   return p.tier==="normal" && !p.high_cost && m.id!==benchmark.id && m.id!==mailcheckID && m.id!==netdiagID && m.id!==trinet.id && m.id!==tcpRoute.id && minInterval(m)<=MAX_INTERVAL;

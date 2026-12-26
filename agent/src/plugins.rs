@@ -550,6 +550,7 @@ fn error(id: &str, code: &str) -> Value {
 // its child immediately when that particular WebSocket is lost.
 #[derive(Default)]
 pub struct Guard {
+    pub(super) uninstalling: bool,
     last_start: Option<Instant>,
     cooldowns: std::collections::HashMap<String, Instant>,
     recent_changes: VecDeque<String>,
@@ -608,7 +609,7 @@ impl Runner {
     }
 
     pub fn advertise(&self, msg: &mut Value) {
-        let mut capabilities = vec!["plugins_v1", "report_interval_v1", "plugin_generic_v1"];
+        let mut capabilities = vec!["plugins_v1", "report_interval_v1", "plugin_generic_v1", "adaptive_metrics_v1"];
         if self.manageable || self.install_authorized {
             capabilities.push("plugin_manage_v1");
         }
@@ -636,6 +637,10 @@ impl Runner {
         self.generic.refresh() || ssh_changed || before != (self.installed.stamp, self.manageable)
     }
 
+    pub fn busy(&self) -> bool {
+        self.active.is_some() || self.download.is_some() || self.collector.is_some()
+    }
+
     pub fn handle_wire(&mut self, bytes: &[u8], guard: &mut Guard) -> Option<Value> {
         if bytes.len() > 8192 {
             return None;
@@ -649,7 +654,7 @@ impl Runner {
             let mut reply = management::handle(
                 v,
                 guard,
-                self.active.is_some() || self.collector.is_some(),
+                guard.uninstalling || self.busy(),
                 self.install_authorized,
                 &mut self.download,
             )?;
@@ -678,7 +683,7 @@ impl Runner {
         if self.seen.len() >= 4096 {
             return Some(error(id, "rate_limited"));
         }
-        if self.active.is_some() || self.download.is_some() || self.collector.is_some() {
+        if guard.uninstalling || self.busy() {
             return Some(error(id, "busy"));
         }
         if v["type"] != "plugin_run" {

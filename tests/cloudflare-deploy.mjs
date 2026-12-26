@@ -23,6 +23,7 @@ test("the root template uses the same Hub and migration history as manual deploy
   assert.deepEqual(root.durable_objects,manual.durable_objects);
   assert.deepEqual(root.migrations,manual.migrations);
   assert.equal(root.assets.binding,manual.assets.binding);
+  assert.deepEqual(root.assets.run_worker_first,manual.assets.run_worker_first);
   assert.equal(root.keep_vars,true);
 });
 
@@ -60,9 +61,13 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
       assert.equal(response.status,200,path);
       assert.ok((await response.text()).length>0,path);
     }
-    const share = await fetch(origin+"/share");
-    assert.equal(share.status,200);
-    assert.equal(share.headers.get("cache-control"),"no-store");
+    for (const path of ["/share","/wall","/wall/","/wall.html"]) {
+      const response = await fetch(origin+path);
+      assert.equal(response.status,200,path);
+      assert.equal(response.headers.get("cache-control"),"no-store",path);
+      assert.equal(response.headers.get("referrer-policy"),"no-referrer",path);
+      assert.match(response.headers.get("x-robots-tag"),/noindex/,path);
+    }
     assert.equal((await fetch(origin+"/plugins/load/0.2.0/plugin.json")).status,404);
     assert.equal((await fetch(origin+"/api/servers")).status,401);
     assert.equal((await post("/api/setup",{token:secret(),password})).status,403);

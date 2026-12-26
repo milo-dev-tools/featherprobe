@@ -30,14 +30,20 @@
 // Storage is DO SQLite (ctx.storage.sql): servers + downsampled metrics.
 // Agent tokens are stored only as SHA-256 hashes.
 
-import { PluginStore, inventory, catalog, currentPlugins } from "./plugins.js";
+import { PluginStore, inventory, catalog, currentPlugins, legacyAgent } from "./plugins.js";
+import { Uninstalls } from "./uninstall.js";
+import { Renewals, renewalChange, renewalFields } from "./renewals.js";
+import { evaluateHealth } from "../public/health.js";
+import { alertChannels } from "./alert-channels.js";
 import { AdvancedPlugins } from "./plugin-advanced.js";
 import { agentRelease, installCommand } from "./releases.js";
 import { ReportShares } from "./report-shares.js";
-import { strictTokens, sshSummary, benchmark } from "./plugin-contract.js";
+import { strictTokens, readPluginBody, sshSummary, benchmark } from "./plugin-contract.js";
 import { PanelProject } from "./project.js";
 import { ProjectCatalog } from "./project-catalog.js";
+import { syncMetricDemand, updateMetricView } from "./metric-demand.js";
 import { MetricHistory } from "./metric-history.js";
+import { HealthHistory } from "./health-history.js";
 import { CloudflareUsage } from "./usage.js";
 import { Audit, edgeAuditSource } from "./audit.js";
 import { AuditArchive } from "./archive.js";
@@ -53,6 +59,7 @@ const FRAME_VERSION = 1;
 const FRAME_FLAG_REPLAY = 0x01;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const PUBLIC_REPORT = "/api/public/plugin-report";
+const PUBLIC_WALL_API = "/api/public/wall";
 const PUBLIC_PLUGIN_ICON = /^\/api\/plugin-icons\/([a-f0-9]{64})\.svg$/;
 
 // ---------------------------------------------------------------------------
@@ -74,8 +81,16 @@ function reportStatus(row, agent, seconds, hello) {
     report_effective: row.report_interval ?? seconds ?? local,
     report_supported: !!agent?.report_supported,
     report_actual: agent?.report_actual ?? null,
+    report_adaptive: !!agent?.adaptive,
     report_pending: agent?.report_target != null,
   };
+}
+
+// A successful WebSocket handshake persists last_seen even before the first
+// hello. Also exclude older rows with stored network or metric history.
+function canReissueInstall(row, online, latest) {
+  return !online && row.last_seen == null && row.hello_json == null &&
+    row.net_json == null && row.metric_tail == null && !latest;
 }
 
 function validSessionId(sid) {
@@ -109,6 +124,8 @@ function num(v, fallback = 0) {
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) ? n : fallback;
 }
+
+const metricValue = (v, max = Infinity) => Number.isFinite(v) && v >= 0 && v <= max ? v : null;
 
 // ---------------------------------------------------------------------------
 // Worker entry: route API/WS to the Hub DO, everything else to static assets.
@@ -165,8 +182,8 @@ export default {
       const headers = new Headers(request.headers);
       headers.delete("x-fp-net");
       headers.delete("x-fp-audit");
-      if (path === PUBLIC_REPORT || PUBLIC_PLUGIN_ICON.test(path)) {
-        // A report token grants read access to its own snapshot only.
+      if (path === PUBLIC_REPORT || path === PUBLIC_WALL_API || PUBLIC_PLUGIN_ICON.test(path)) {
+        // Public read-only endpoints do not inherit administrator sessions.
         headers.delete("cookie");
         headers.delete("authorization");
       } else if (path === "/ws/browser" || path === "/api/audit/export.csv" || path === "/api/devices" ||
@@ -184,8 +201,21 @@ export default {
     if (path.startsWith("/agent/") || /^\/plugins\/.*\/(?:featherprobe-[^/]+|plugin\.json(?:\.sig)?)$/.test(path))
       return new Response(null,{status:404});
     if (env.ASSETS) {
-      const asset = await env.ASSETS.fetch(request);
-      if (!/^\/share(?:\/|\.html)?$/.test(path)) return asset;
+      const isSharePage = /^\/share(?:\/|\.html)?$/.test(path);
+      const isWallPage = /^\/wall(?:\/|\.html)?$/.test(path);
+      if (!isSharePage && !isWallPage) return env.ASSETS.fetch(request);
+      let asset = isWallPage
+        ? await env.ASSETS.fetch(new Request(new URL("/wall", url), request))
+        : await env.ASSETS.fetch(request);
+      if (isWallPage && asset.status >= 300 && asset.status < 400) {
+        const location = asset.headers.get("location");
+        if (location) {
+          const redirectUrl = new URL(location, url);
+          if (redirectUrl.origin === url.origin) {
+            asset = await env.ASSETS.fetch(new Request(redirectUrl, request));
+          }
+        }
+      }
       const response = new Response(asset.body,asset);
       const headers = response.headers;
       headers.set("cache-control","no-store");
@@ -217,13 +247,14 @@ export class Hub {
     this.advanced = new AdvancedPlugins(this);
     this.reportShares = new ReportShares(this);
     this.auth = new Auth(this);
+    this.uninstalls = new Uninstalls(this);
     this.archive = new AuditArchive(this);
     this.usage = new CloudflareUsage(this);
     this.project = new PanelProject(ctx, env);
     this.projectCatalog = new ProjectCatalog(this.project.origin,items => this.plugins.accept(items));
     // In-memory latest metrics per server. Lost on hibernation by design:
     // snapshot falls back to the newest SQLite row until the agent's next
-    // metrics frame (<=5s after wake) repopulates it.
+    // metrics frame repopulates it. Live sockets retain pending history.
     // Exact-string auto-response: answered by the runtime without waking
     // this DO from hibernation. Agent latency pings and browser panel
     // pings both use this exact payload; a ping carrying extra fields
@@ -297,9 +328,13 @@ export class Hub {
     catch { /* column already exists */ }
     try { this.sql.exec("ALTER TABLE servers ADD COLUMN report_interval INTEGER CHECK(report_interval IN (2,5))"); }
     catch { /* column already exists */ }
+    try { this.sql.exec("ALTER TABLE servers ADD COLUMN renewal_date TEXT"); }
+    catch (e) { if (!/duplicate column name/i.test(e.message)) throw e; }
+    this.renewals = new Renewals(this);
     try { this.sql.exec("ALTER TABLE metrics ADD COLUMN latency_ms REAL"); }
     catch { /* column already exists */ }
     this.metrics = new MetricHistory(this);
+    this.health = new HealthHistory(this);
     try { this.sql.exec("ALTER TABLE term_sessions ADD COLUMN audit_ref TEXT"); }
     catch (e) { if (!/duplicate column name/i.test(e.message)) throw e; }
     for (const r of this.sql.exec("SELECT session_id FROM term_sessions WHERE audit_ref IS NULL").toArray()) {
@@ -347,36 +382,167 @@ export class Hub {
     return this.sql.exec("SELECT * FROM servers WHERE id = ?", id).toArray()[0] || null;
   }
 
-  publicServer(row, onlineAgents, seconds = this.reportingSeconds()) {
+  publicServer(row, onlineAgents, seconds = this.reportingSeconds(), jobs) {
     let hello = null;
     try { hello = row.hello_json ? JSON.parse(row.hello_json) : null; } catch { hello = null; }
     // A newer deployment can change the catalog without a fresh hello.
     // Re-evaluate availability without changing the original report time.
-    if (hello?.plugins_reported_at) hello.plugins = inventory(hello,this.plugins.registry,true).plugins;
+    if (hello?.plugins_reported_at && !Array.isArray(hello.legacy_plugins)) {
+      const att = onlineAgents.get(row.id);
+      const info = inventory(hello,this.plugins.registry,true,
+        att?.plugins_reported_at === hello.plugins_reported_at ? att : undefined);
+      hello.plugins = info.plugins;
+      if (info.legacy_plugins) {
+        hello.legacy_plugins = info.legacy_plugins;
+        if (hello.capabilities?.includes("report_interval_v1")) info.capabilities.push("report_interval_v1");
+        hello.capabilities = info.capabilities;
+      }
+    }
     let net = null;
     try { net = row.net_json ? JSON.parse(row.net_json) : null; } catch { net = null; }
+    const live = this.latest.get(row.id);
+    const connection = onlineAgents.get(row.id);
+    let latest = live?.data ?? this.metrics.latest(row);
+    // Do not grade a new socket using the previous connection's last frame.
+    // Only compare receipt timestamps, never the Agent's clock.
+    if (connection && (live?.receivedAt ?? latest?.ts) < connection.connected_at) latest = null;
+    const extra = connection?.health_sample;
+    if (extra && latest?.ts === extra.ts && !live) Object.assign(latest,extra);
     return {
       id: row.id,
       name: row.name,
       group: row.group_name || "",
+      ...renewalFields(row),
       terminal_enabled: !!row.terminal_enabled,
       ...reportStatus(row, onlineAgents.get(row.id), seconds, hello),
       created_at: row.created_at,
-      last_seen: Math.max(row.last_seen || 0, this.latest.get(row.id)?.receivedAt || 0) || null,
+      last_seen: Math.max(row.last_seen || 0, this.latest.get(row.id)?.receivedAt || 0,
+        onlineAgents.get(row.id)?.metric_point?.[0] || 0) || null,
       online: onlineAgents.has(row.id),
+      uninstall_available: onlineAgents.get(row.id)?.uninstall_v1 === true,
+      uninstall_job: (jobs ? jobs.get(row.id) : this.uninstalls?.view(row.id)) ?? null,
+      can_reissue_install: canReissueInstall(row,onlineAgents.has(row.id),latest),
       // Keep the previous hello for offline history, but never use it to
       // claim that a replacement connection has already reported plugins.
       plugins_pending: onlineAgents.has(row.id) && !onlineAgents.get(row.id).capabilities,
+      health_history: latest && onlineAgents.has(row.id) ? this.health.summary(row, Date.now()) : null,
       hello,
       net,
-      latest: this.latest.get(row.id)?.data ?? this.metrics.latest(row),
+      latest,
     };
   }
 
   listServers(seconds = this.reportingSeconds()) {
     const onlineAgents = this.onlineAgents();
+    const jobs = this.uninstalls.views();
     return this.sql.exec("SELECT * FROM servers ORDER BY created_at ASC").toArray()
-      .map((row) => this.publicServer(row, onlineAgents, seconds));
+      .map((row) => this.publicServer(row, onlineAgents, seconds, jobs));
+  }
+
+  maskPublicIp(ip) {
+    const value = typeof ip === "string" ? ip.trim() : "";
+    if (!value) return "";
+    const v4 = value.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+    if (v4) return `${v4[1]}.${v4[2]}.x.x`;
+    if (value.includes(":") && /^[0-9a-f:.]+$/i.test(value)) {
+      // Preserve only the leading network prefix. Groups after :: can be host
+      // identifiers, including the entire IPv4 address in a mapped address.
+      try {
+        const canonical = new URL(`http://[${value}]/`).hostname.slice(1, -1);
+        const prefix = canonical.split("::", 1)[0].split(":").slice(0, 3).join(":");
+        return prefix ? prefix + "::" : "";
+      } catch { return ""; }
+    }
+    return "";
+  }
+
+  publicWallPayload() {
+    const now = Date.now();
+    if (this.publicWallCache?.payload && now - this.publicWallCache.at < 10_000)
+      return this.publicWallCache.payload;
+
+    const activeRows = this.sql.exec(
+      "SELECT DISTINCT server_id FROM alert_events WHERE status = 'active'",
+    ).toArray();
+    const activeServers = new Set(activeRows.map((row) => row.server_id));
+    const metricRows = new Map(
+      this.sql.exec("SELECT id, metric_tail FROM servers").toArray()
+        .map((row) => [row.id, row]),
+    );
+
+    const servers = this.listServers().map((server) => {
+      const m = server.latest || null;
+      const memPct = m?.mem_total ? (m.mem_used / m.mem_total) * 100 : 0;
+      const diskPct = m?.disk_total ? (m.disk_used / m.disk_total) * 100 : 0;
+      const thresholdAlert = !!server.online && !!m &&
+        ((m.cpu_pct || 0) > 85 || memPct > 85 || diskPct > 85);
+      const alert = !server.online || thresholdAlert || activeServers.has(server.id);
+      let spark = [];
+      if (server.online && m) {
+        try {
+          spark = this.metrics.history(metricRows.get(server.id) || { id: server.id }, 1, now)
+            .points
+            .map((point) => [point.ts, point.cpu_pct || 0]);
+        } catch {
+          spark = [];
+        }
+      }
+      return {
+        name: server.name,
+        group: server.group || "",
+        online: !!server.online,
+        alert,
+        city: server.net?.city || "",
+        country: server.net?.country || "",
+        org: server.net?.as_org || "",
+        ip_masked: this.maskPublicIp(server.net?.ip),
+        health_score: evaluateHealth(server).score,
+        os: server.hello?.os || "",
+        cores: Number(server.hello?.cpu_cores) || 0,
+        mem_total: m?.mem_total || 0,
+        latest: m ? {
+          ts: m.ts || null,
+          cpu_pct: m.cpu_pct ?? null,
+          mem_used: m.mem_used || 0,
+          mem_total: m.mem_total || 0,
+          disk_used: m.disk_used || 0,
+          disk_total: m.disk_total || 0,
+          net_rx_bps: m.net_rx_bps || 0,
+          net_tx_bps: m.net_tx_bps || 0,
+          load1: m.load1 ?? null,
+          uptime_sec: m.uptime_sec ?? null,
+          latency_ms: m.latency_ms ?? null,
+        } : null,
+        spark,
+      };
+    });
+
+    const online = servers.filter((s) => s.online);
+    const alertCount = servers.filter((s) => s.alert).length;
+    const avg = (xs) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null;
+    const payload = {
+      generated_at: now,
+      refresh_seconds: 20,
+      summary: {
+        total: servers.length,
+        online: online.length,
+        alert: alertCount,
+        offline: servers.length - online.length,
+        cpu: avg(online.map((s) => s.latest?.cpu_pct).filter(Number.isFinite)),
+        mem: avg(online.map((s) => s.latest?.mem_total
+          ? (s.latest.mem_used / s.latest.mem_total) * 100 : null).filter(Number.isFinite)),
+      },
+      servers,
+    };
+    this.publicWallCache = { at: now, payload };
+    return payload;
+  }
+
+  publicWall() {
+    return json(this.publicWallPayload(), 200, {
+      "cache-control": "public, max-age=10, stale-while-revalidate=20",
+      "x-robots-tag": "noindex, nofollow, nosnippet",
+    });
   }
 
   // -- HTTP / WS entry ---------------------------------------------------------
@@ -406,9 +572,12 @@ export class Hub {
     }
     if (path === "/api/audit/export.csv" && ["cross-site","same-site"].includes(request.headers.get("sec-fetch-site")))
       return json({ error: "invalid origin" }, 403);
+    const receipt = path.match(/^\/api\/uninstall\/(claim|reject|result)$/);
+    if (receipt) return this.uninstalls.callback(request,receipt[1]);
     if (path === PUBLIC_REPORT) return this.reportShares.read(request);
     const artwork = method === "GET" && !url.search && path.match(PUBLIC_PLUGIN_ICON);
     if (artwork) return this.projectCatalog.icon(artwork[1],this.plugins);
+    if (path === PUBLIC_WALL_API && method === "GET") return this.publicWall();
     if (path === "/api/setup") return this.auth.setup(request, url);
     const session = await this.auth.session(request);
     if (path === "/api/me" && method === "GET") {
@@ -421,6 +590,8 @@ export class Hub {
       return this.auth.telegram(request, url, session);
     }
     if (!session) return json({ error: "unauthorized" }, 401);
+    const uninstall = path.match(/^\/api\/servers\/([^/]+)\/uninstall$/);
+    if (uninstall) return this.uninstalls.route(request,session,uninstall[1]);
     if (path === "/ws/browser" || path === "/api/plugins" || path === "/api/servers" || path.startsWith("/api/servers/"))
       await this.plugins.ready();
     if (path === "/api/devices" || path === "/api/devices/revoke" || path === "/api/devices/notifications")
@@ -456,13 +627,17 @@ export class Hub {
     const manage = path.match(/^\/api\/servers\/([^/]+)\/plugins\/([^/]+)\/manage(?:\/([^/]+))?$/);
     if (manage) return this.plugins.manage(request, manage[1], manage[2], manage[3], session);
     const advanced = path.match(/^\/api\/servers\/([^/]+)\/plugin-advanced(?:\/([^/]+)(\/cancel)?)?$/);
+    if (advanced && !advanced[2] && method === "POST" && request.headers.get("origin") === url.origin &&
+        legacyAgent(this.agentSocket(advanced[1])?.deserializeAttachment(),this.serverRow(advanced[1])))
+      return json({error:"legacy_agent"},409);
     if (advanced) return this.advanced.route(request, advanced[1], advanced[2], !!advanced[3], session);
     const run = path.match(/^\/api\/servers\/([^/]+)\/plugin-runs(?:\/([^/]+)(\/cancel)?)?$/);
     if (run) return this.plugins.route(request, run[1], run[2], !!run[3], session);
 
     if (path === "/api/servers" && method === "GET") {
       const seconds = this.reportingSeconds();
-      return json({ servers: this.listServers(seconds), agent_release: agentRelease, groups: this.listGroups(), reporting: { seconds } });
+      return json({ servers: this.listServers(seconds), agent_release: agentRelease, groups: this.listGroups(),
+        reporting: { seconds }, alert_channels: alertChannels(this) });
     }
     if (path === "/api/settings/usage" && method === "GET") {
       const day = url.searchParams.get("day") ?? "today";
@@ -480,6 +655,12 @@ export class Hub {
     if (path === "/api/settings/alerts/test" && method === "POST") return this.handleTestAlert(request, session);
 
     if (path === "/api/servers" && method === "POST") return this.handleCreateServer(request, url, session);
+
+    const reissue = path.match(/^\/api\/servers\/([^/]+)\/reissue-install$/);
+    if (reissue) {
+      if (method !== "POST") return json({error:"method_not_allowed"},405,{allow:"POST"});
+      return this.handleReissueInstall(reissue[1],request,url,session);
+    }
 
     const m = path.match(/^\/api\/servers\/([^/]+)(\/history)?$/);
     if (m) {
@@ -673,6 +854,15 @@ export class Hub {
       const value = fields.value ?? existing.value;
       const peak = value == null ? existing.peak_value
         : Math.max(existing.peak_value ?? value, value);
+      // Keep first, peak and recovery writes immediate. A steady incident
+      // should not rewrite the same alert every two seconds. Notification
+      // cooldowns are evaluated independently on every received sample.
+      if (["cpu","memory","disk"].includes(type) && peak === existing.peak_value &&
+          fields.threshold === existing.threshold && now - existing.last_seen_at < 60_000) {
+        const live = { ...existing, value, message:fields.message, last_seen_at:now };
+        if (this.ctx.getWebSockets("browser").length) this.broadcastAlertEvent(live);
+        return live;
+      }
       this.sql.exec(
         "UPDATE alert_events SET server_name = ?, group_name = ?, value = ?, peak_value = ?, " +
         "threshold = ?, message = ?, last_seen_at = ? WHERE id = ?",
@@ -777,6 +967,9 @@ export class Hub {
     if (body.threshold != null) c.threshold = Math.min(99, Math.max(50, num(body.threshold, 85)));
     if (body.cooldown_min != null) c.cooldown_min = Math.min(1440, Math.max(1, num(body.cooldown_min, 30)));
     this.setSetting("alerts", c);
+    if (before.threshold !== c.threshold) syncMetricDemand(this);
+    this.ctx.waitUntil(this.renewals.schedule());
+    this.broadcastToBrowsers({ type:"alert_channels", alert_channels:alertChannels(this) });
     // Record changed switches/thresholds and only the fact a credential changed.
     const detail = {};
     for (const key of ["tg_enabled","webhook_enabled","threshold","cooldown_min"]) {
@@ -791,12 +984,13 @@ export class Hub {
     const c = this.alertConfig();
     const results = {};
     const text = event.message;
+    const bounded = event.plugin || event.event === "renewal";
     if ((!channel || channel === "telegram") && c.tg_enabled && c.tg_bot_token && c.tg_chat_id) {
       const base = (this.env.ALERT_TG_API_BASE || "https://api.telegram.org").replace(/\/$/, "");
       try {
         const res = await fetch(`${base}/bot${c.tg_bot_token}/sendMessage`, {
           method: "POST", redirect: "manual", headers: { "content-type": "application/json" },
-          ...(event.plugin && {signal:AbortSignal.timeout(8000)}),
+          ...(bounded && {signal:AbortSignal.timeout(8000)}),
           body: JSON.stringify({ chat_id: c.tg_chat_id, text,
             ...(event.report_url && {link_preview_options:{is_disabled:true}}) }),
         });
@@ -807,7 +1001,7 @@ export class Hub {
       try {
         const res = await fetch(c.webhook_url, {
           method: "POST", headers: { "content-type": "application/json" },
-          ...(event.plugin && {redirect:"manual",signal:AbortSignal.timeout(8000)}),
+          ...(bounded && {redirect:"manual",signal:AbortSignal.timeout(8000)}),
           body: JSON.stringify(event),
         });
         results.webhook = res.ok ? "ok" : `http_${res.status}`;
@@ -864,12 +1058,12 @@ export class Hub {
   }
   checkMetricAlerts(serverId, data) {
     const c = this.alertConfig();
-    const pctOf = (u, t) => (t > 0 ? (u / t) * 100 : 0);
+    const pctOf = (u, t) => (u != null && t > 0 ? (u / t) * 100 : null);
     const checks = [
       ["cpu", "CPU", data.cpu_pct],
       ["memory", "内存", pctOf(data.mem_used, data.mem_total)],
       ["disk", "磁盘", pctOf(data.disk_used, data.disk_total)],
-    ];
+    ].filter(([, , value]) => Number.isFinite(value));
     // Only threshold crossings and nodes with open incidents need SQLite.
     // The Hub is the only writer. Insert/prune, recovery and deletion all
     // invalidate the set. A cold Hub rebuilds it before checking recovery.
@@ -926,6 +1120,8 @@ export class Hub {
   }
   async alarm() {
     await this.auth.sweep();
+    const uninstallWake = this.uninstalls.sweep();
+    if (uninstallWake != null) await this.wakeBy(uninstallWake);
     // A timeout or disconnect uses the identity captured at dispatch.
     // Restore signed adapters only when a schedule could start a new job.
     const scheduledAt = this.plugins.automation.nextWake();
@@ -964,6 +1160,7 @@ export class Hub {
       }
     }
     if (pending) this.scheduleOfflineCheck();
+    await this.renewals.sweep();
     await this.archive.sweep();
     const archiveWake = this.archive.nextWake();
     if (archiveWake != null) await this.wakeBy(archiveWake);
@@ -1011,6 +1208,8 @@ export class Hub {
     if (!body || typeof body !== "object" || Array.isArray(body)) return reject("invalid body");
     const report_interval = body.report_interval ?? null;
     if (!validReportInterval(report_interval)) return reject("invalid_report_interval");
+    const renewal = renewalChange(body);
+    if (renewal?.error) return reject(renewal.error);
     const name = typeof body.name === "string" ? body.name.trim().slice(0, 64) : "";
     if (!name) return reject("name is required");
     const group = typeof body.group === "string" ? body.group.trim().slice(0, 64) : "";
@@ -1029,19 +1228,66 @@ export class Hub {
     this.audit.record(ctx,"operation","server.create","success",{
       server_id:id,server_name:name,detail:{group,seconds:report.report_effective},
     });
+    if (renewal?.date) {
+      this.renewals.apply(id,name,renewal,ctx);
+      this.broadcastToBrowsers({ type:"server_updated", server:this.publicServer(this.serverRow(id),new Map()) });
+    }
     // The plaintext token is returned exactly once, here; only its hash is stored.
     return json({
       id,
       name,
       group,
       token,
+      renewal_date: renewal?.date ?? null,
+      renewal_plan: renewal?.plan ?? null,
       terminal_enabled: false,
+      can_reissue_install: true,
       ...report,
       created_at: now,
       install_command: installCommand(origin,id,token,report.report_effective,allowInstall),
       manual_command:
         `FEATHERPROBE_SERVER=${origin} FEATHERPROBE_SERVER_ID=${id} FEATHERPROBE_TOKEN=${token} FEATHERPROBE_INTERVAL=${report.report_effective} ${allowInstall ? "FEATHERPROBE_PLUGIN_INSTALL=1 " : ""}./featherprobe-agent`,
     }, 201);
+  }
+
+  async handleReissueInstall(id, request, url, session) {
+    if (request.headers.get("origin") !== url.origin) return json({error:"forbidden"},403);
+    const ctx = this.audit.context(request,session);
+    const initial = this.serverRow(id);
+    if (!initial) return json({error:"server_not_found"},404);
+    const record = (status,detail) => this.audit.record(ctx,"operation","server.reissue_install",status,
+      {server_id:id,detail});
+    const reject = (error,status) => {
+      record(status === 409 ? "denied" : "failed",{reason:error});
+      return json({error},status);
+    };
+    // Same bounded JSON parser as plugin requests, including duplicate keys.
+    const body = await readPluginBody(request);
+    if (!body || typeof body !== "object" || Array.isArray(body) ||
+        Object.keys(body).some(key => key !== "allow_plugin_install") ||
+        ("allow_plugin_install" in body && typeof body.allow_plugin_install !== "boolean"))
+      return reject("invalid_request",400);
+    const token = "fp_" + randomToken(32);
+    const hash = await sha256Hex(token);
+    if (!this.auth.active(session.id)) return json({error:"unauthorized"},401);
+
+    // Reading the body and hashing can yield to another reissue, connection
+    // or deletion. Recheck all live state and rotate only the original hash.
+    return this.ctx.storage.transactionSync(() => {
+      const row = this.serverRow(id);
+      if (!row) return json({error:"server_not_found"},404);
+      if (this.uninstalls.locked(id)) return reject("install_conflict",409);
+      if (!canReissueInstall(row,this.agentSocket(id),this.latest.get(id)) || this.metrics.latest(row))
+        return reject("server_already_used",409);
+      const seconds = reportStatus(row,null,this.reportingSeconds()).report_effective;
+      const allow = url.protocol === "https:" && body.allow_plugin_install === true;
+      const command = installCommand(url.origin,id,token,seconds,allow,true);
+      const changed = this.sql.exec("UPDATE servers SET token_hash=? WHERE id=? AND token_hash=? RETURNING id",
+        hash,id,initial.token_hash).toArray();
+      if (!changed.length) return reject("install_conflict",409);
+      record("success",{seconds,allow_plugin_install:allow});
+      return json({command});
+    });
   }
 
   async handlePatchServer(id, request, session) {
@@ -1059,6 +1305,12 @@ export class Hub {
       this.audit.record(ctx,"operation","reporting.node","failed",{...target,detail:{reason:"invalid_report_interval"}});
       return json({ error: "invalid_report_interval" }, 400);
     }
+    const rejectRenewal = result => {
+      this.audit.record(ctx,"operation","server.renewal","failed",{...target,detail:{reason:result.error}});
+      return json({ error:result.error },result.status || 400);
+    };
+    let renewal = renewalChange(body, row);
+    if (renewal?.error) return rejectRenewal(renewal);
     if (body.terminal_enabled === true) {
       const error = await this.auth.authorize(session, id, "enable", body, request);
       if (error) {
@@ -1068,6 +1320,8 @@ export class Hub {
       row = this.serverRow(id);
       if (!row) return json({ error: "server not found" }, 404);
       target.server_name = row.name;
+      renewal = renewalChange(body, row);
+      if (renewal?.error) return rejectRenewal(renewal);
     }
     if (typeof body.name === "string" && body.name.trim()) {
       this.sql.exec("UPDATE servers SET name = ? WHERE id = ?", body.name.trim().slice(0, 64), id);
@@ -1090,18 +1344,25 @@ export class Hub {
       ref = crypto.randomUUID();
       change("reporting.node",row.report_interval,body.report_interval,ref);
     }
+    if (renewal) this.renewals.apply(id, target.server_name, renewal, ctx);
     return json({ server: this.syncReportInterval(this.serverRow(id), this.reportingSeconds(),ref),
       grant_expires_at:body.terminal_enabled === true ? this.auth.grant(session.id,id)?.expires : undefined });
   }
 
   handleDeleteServer(id, request, session) {
+    this.uninstalls.expire(id);
+    if (this.uninstalls.locked(id)) return json({error:"job_pending"},409);
+    return this.removeServer(id,this.audit.context(request,session));
+  }
+
+  removeServer(id,ctx,uninstallJob) {
     const row = this.serverRow(id);
     if (!row) return json({ error: "server not found" }, 404);
-    const ctx = this.audit.context(request,session);
     this.forceCloseTerminals(id, "server_deleted",ctx);
     const agent = this.agentSocket(id);
     if (agent) { try { agent.close(4001, "server deleted"); } catch { /* ignore */ } }
     this.metrics.remove(id);
+    this.health.cache.delete(id);
     this.activeMetricServers = null;
     this.sql.exec("DELETE FROM alert_state WHERE server_id = ?", id);
     this.sql.exec(
@@ -1111,10 +1372,13 @@ export class Hub {
     this.broadcastToBrowsers({ type: "alerts_changed", active_alert_count: this.activeAlertCount() });
     this.plugins.removeServer(id);
     this.reportShares.removeServer(id);
+    this.uninstalls.forget(id);
+    this.renewals.remove(id);
+    if (uninstallJob) this.sql.exec("DELETE FROM alert_events WHERE server_id=?",id);
     this.sql.exec("DELETE FROM servers WHERE id = ?", id);
-    this.audit.record(ctx,"operation","server.delete","success",{ server_id:id,server_name:row.name });
+    if (!uninstallJob) this.audit.record(ctx,"operation","server.delete","success",{ server_id:id,server_name:row.name });
     this.latest.delete(id);
-    this.broadcastToBrowsers({ type: "server_deleted", server_id: id });
+    this.broadcastToBrowsers({ type: "server_deleted", server_id: id, uninstall_job:uninstallJob });
     this.broadcastToBrowsers({ type: "server_offline", server_id: id });
     return json({ ok: true });
   }
@@ -1139,14 +1403,30 @@ export class Hub {
     const serverId = request.headers.get("x-server-id") || "";
     const auth = request.headers.get("authorization") || "";
     const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
-    const row = serverId ? this.serverRow(serverId) : null;
-    if (!row || !token || !safeEqual(await sha256Hex(token), row.token_hash)) {
+    // Never authenticate against a hash read before a concurrent reissue.
+    const digest = serverId && token ? await sha256Hex(token) : null;
+    const row = digest ? this.serverRow(serverId) : null;
+    if (!row || !safeEqual(digest, row.token_hash)) {
       return json({ error: "unauthorized" }, 401);
     }
+    // Never replace an installation during a claimed cleanup.
+    const removal = this.uninstalls.view(serverId);
+    if (removal?.status === "accepted" && removal.expires > Date.now())
+      return json({error:"uninstall_busy"},409);
     // One live agent connection per server: replace any previous socket.
-    const previous = this.agentSocket(serverId);
-    if (previous) this.plugins.disconnect(previous.deserializeAttachment());
-    if (previous) { try { previous.close(4000, "replaced by new connection"); } catch { /* ignore */ } }
+    // A closing socket can still own a pending sample when its successor
+    // arrives before webSocketClose. Drain it before accepting the new one.
+    const replacing = !!this.agentSocket(serverId);
+    for (const previous of this.ctx.getWebSockets("agent:" + serverId)) {
+      const prior = previous.deserializeAttachment();
+      if (!prior || prior.offline_notified) continue;
+      this.metrics.flush(prior);
+      row.last_seen = Math.max(row.last_seen || 0, prior.metric_point?.[0] || 0);
+      this.plugins.disconnect(prior);
+      delete prior.metric_point;
+      previous.serializeAttachment({ ...prior, offline_notified:true });
+      try { previous.close(4000, "replaced by new connection"); } catch { /* already closed */ }
+    }
 
     // Network identity injected by the Worker from request.cf (trusted
     // header; client-sent copies are stripped at the edge entry).
@@ -1167,13 +1447,10 @@ export class Hub {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, ["agent", `agent:${serverId}`]);
-    server.serializeAttachment({ role: "agent", server_id: serverId, connection: crypto.randomUUID(), connected_at: Date.now() });
-    if (net) {
-      this.sql.exec("UPDATE servers SET last_seen = ?, net_json = ? WHERE id = ?",
-        Date.now(), JSON.stringify(net), serverId);
-    } else {
-      this.sql.exec("UPDATE servers SET last_seen = ? WHERE id = ?", Date.now(), serverId);
-    }
+    const now = Date.now();
+    server.serializeAttachment({ role: "agent", server_id: serverId, connection: crypto.randomUUID(), connected_at: now });
+    this.sql.exec("UPDATE servers SET last_seen = ?, net_json = COALESCE(?,net_json), health_history = ? WHERE id = ?",
+      now, net ? JSON.stringify(net) : null, this.health.reconnect(row, now, replacing), serverId);
     this.broadcastToBrowsers({ type: "server_online", server_id: serverId, plugins_pending: true, ...(net ? { net } : {}) });
     this.onServerBackOnline(serverId);
     return new Response(null, { status: 101, webSocket: client });
@@ -1188,12 +1465,15 @@ export class Hub {
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
     this.ctx.acceptWebSocket(server, ["browser"]);
-    server.serializeAttachment({ role: "browser", session: session.id, expires: session.expires, term_sessions: [], pending_replays: {},
+    const visible = new URL(request.url).searchParams.get("hidden") !== "1";
+    server.serializeAttachment({ role: "browser", visible, detail: null, session: session.id, expires: session.expires, term_sessions: [], pending_replays: {},
       audit: this.audit.context(request,session) });
     this.cleanupStaleTermSessions();
+    syncMetricDemand(this);
     const seconds = this.reportingSeconds();
     server.send(JSON.stringify({
       type: "snapshot", servers: this.listServers(seconds), agent_release: agentRelease, reporting: { seconds }, term_sessions: this.listTermSessions(),
+      alert_channels: alertChannels(this),
       alerts: this.listAlertEvents("all", 200), active_alert_count: this.activeAlertCount(),
     }));
     return new Response(null, { status: 101, webSocket: client });
@@ -1214,13 +1494,18 @@ export class Hub {
         // Agent RTT probe (every ~30s): echo its timestamp back as pong.
         try { ws.send(JSON.stringify({ type: "pong", ts: num(msg.ts) })); } catch { /* ignore */ }
       }
+      else if (msg.type === "agent_uninstall_ack") {
+        if (message.length <= 384 && strictTokens(message) && this.agentSocket(att.server_id) === ws)
+          this.uninstalls.ack(att,msg);
+      }
       else if (msg.type === "hello" || msg.type === "plugins_updated" || msg.type === "plugin_managed") {
         await this.plugins.ready();
         if (this.agentSocket(att.server_id) !== ws) return;
         att = ws.deserializeAttachment(); // another frame may have refreshed the inventory while restoring
         if (message.length > 73728 || !strictTokens(message)) return;
         const managed = msg.type === "plugin_managed";
-        const info = managed ? this.plugins.managed(att, msg) : inventory(msg,this.plugins.registry,true);
+        const info = managed ? this.plugins.managed(att, msg) :
+          inventory(msg,this.plugins.registry,true,msg.type === "hello" ? undefined : att);
         if (!info) return;
         const row = this.serverRow(att.server_id);
         if (!row) return;
@@ -1233,6 +1518,7 @@ export class Hub {
           att.arch = ["x86_64","aarch64"].includes(msg.arch) ? msg.arch : null;
           att.agent_version = typeof msg.agent_version === "string" && msg.agent_version.length <= 29 ?
             msg.agent_version : "";
+          att.uninstall_v1 = !!att.arch && msg.uninstall_v1 === true && !info.legacy_plugins;
           att.generic = info.capabilities.includes("plugin_generic_v1");
           att.ssh_summary = info.capabilities.includes(sshSummary.capability);
           att.ssh_install = !!att.arch && info.capabilities.includes(sshSummary.installCapability);
@@ -1241,6 +1527,9 @@ export class Hub {
           att.report_supported = Array.isArray(msg.capabilities) && msg.capabilities.includes("report_interval_v1") &&
             Number.isSafeInteger(seconds) && seconds > 0;
           att.report_local = att.report_actual = att.report_supported ? seconds : null;
+          att.adaptive = att.report_supported && msg.capabilities.includes("adaptive_metrics_v1");
+          delete att.demand;
+          delete att.threshold;
           delete att.report_target;
           delete att.report_ref;
           if (att.report_supported) info.report_interval_secs = seconds;
@@ -1264,13 +1553,21 @@ export class Hub {
         // Plugin inventory only knows plugin flags. Preserve the interval
         // capability from this connection's hello across inventory refreshes.
         if (att.report_supported) info.capabilities.push("report_interval_v1");
+        if (att.adaptive) info.capabilities.push("adaptive_metrics_v1");
         // Keep the full inventory in SQLite, independent of attachment limits.
         delete att.plugins;
+        // Keep the protocol choice on this connection even when a follow-up
+        // inventory has no version and the last plugin has been removed.
+        if (msg.type === "hello") delete att.legacy_agent;
+        if (info.plugins_reported_at || info.legacy_plugins) att.legacy_agent = Array.isArray(info.legacy_plugins);
         ws.serializeAttachment({ ...att, capabilities:info.capabilities, plugins_reported_at:info.plugins_reported_at });
-        if (msg.type === "hello") this.onAgentHello(att.server_id, msg, info, att.connected_at || 0);
-        else {
+        if (msg.type === "hello") {
+          this.onAgentHello(att.server_id, msg, info, att.connected_at || 0);
+          if (att.adaptive) syncMetricDemand(this, { agent: ws });
+        } else {
           if (!row.hello_json) return;
           const hello = { ...JSON.parse(row.hello_json), ...info };
+          if (!info.legacy_plugins) delete hello.legacy_plugins;
           this.sql.exec("UPDATE servers SET hello_json = ? WHERE id = ?", JSON.stringify(hello), att.server_id);
           if (!managed && att.ssh_install) this.advanced.inventory(att,info);
           this.broadcastToBrowsers({ type: "plugins_updated", server_id: att.server_id, hello,
@@ -1282,7 +1579,9 @@ export class Hub {
         await this.plugins.ready();
         if (this.agentSocket(att.server_id) === ws) this.plugins.message(ws.deserializeAttachment(), msg, message);
       }
-      else if (msg.type === "metrics") this.onAgentMetrics(att.server_id, msg);
+      else if (msg.type === "metrics") {
+        if (this.agentSocket(att.server_id) === ws) this.onAgentMetrics(att.server_id, msg, ws);
+      }
       else if (msg.type === "term_closed" && validSessionId(msg.session_id)) {
         if (this.agentSocket(att.server_id) !== ws) return;
         const reason = msg.reason === "idle_timeout" ? "idle_timeout" : "exit";
@@ -1333,7 +1632,8 @@ export class Hub {
       let msg;
       try { msg = JSON.parse(message); } catch { return; }
       if (!msg) return;
-      if (msg.type === "term_open") this.onBrowserTermOpen(ws, msg);
+      if (msg.type === "metric_view") updateMetricView(this, ws, att, msg);
+      else if (msg.type === "term_open") this.onBrowserTermOpen(ws, msg);
       else if (msg.type === "term_attach") this.onBrowserTermAttach(ws, msg);
       else if (msg.type === "term_resize") {
         const row = subscribed(msg.session_id) ? this.termSessionRow(msg.session_id) : null;
@@ -1516,6 +1816,7 @@ export class Hub {
     if (!row.terminal_enabled) {
       return this.termError(ws, "terminal is not enabled for this server", sessionId, serverId);
     }
+    if (this.uninstalls.locked(serverId)) return this.termError(ws,"卸载任务进行中",sessionId,serverId);
     const grant = this.auth.grant(ws.deserializeAttachment().session, serverId);
     if (!grant) {
       return this.termError(ws, "terminal_auth_required", sessionId, serverId);
@@ -1622,7 +1923,8 @@ export class Hub {
     };
     this.sql.exec("UPDATE servers SET hello_json = ?, last_seen = ? WHERE id = ?",
       JSON.stringify(hello), Date.now(), serverId);
-    this.broadcastToBrowsers({ type: "server_online", server_id: serverId, hello });
+    this.broadcastToBrowsers({ type: "server_online", server_id: serverId, hello,
+      uninstall_available:this.agentSocket(serverId)?.deserializeAttachment()?.uninstall_v1 === true });
     const row = this.serverRow(serverId);
     if (row) this.syncReportInterval(row);
     this.reconcileTermSessions(serverId, msg.term_sessions, connectedAt);
@@ -1669,16 +1971,19 @@ export class Hub {
     this.broadcastToBrowsers({ type: "term_sessions", term_sessions: this.listTermSessions() });
   }
 
-  onAgentMetrics(serverId, msg) {
+  onAgentMetrics(serverId, msg, ws = null) {
     const receivedAt = Date.now();
     const data = {
       ts: num(msg.ts, receivedAt),
-      cpu_pct: num(msg.cpu_pct), mem_used: num(msg.mem_used), mem_total: num(msg.mem_total),
-      swap_used: num(msg.swap_used), swap_total: num(msg.swap_total),
-      disk_used: num(msg.disk_used), disk_total: num(msg.disk_total),
+      cpu_pct: metricValue(msg.cpu_pct,100),
+      mem_used: metricValue(msg.mem_used), mem_total: metricValue(msg.mem_total),
+      swap_used: metricValue(msg.swap_used), swap_total: metricValue(msg.swap_total),
+      disk_used: metricValue(msg.disk_used), disk_total: metricValue(msg.disk_total),
+      iowait_pct: metricValue(msg.iowait_pct,100), steal_pct: metricValue(msg.steal_pct,100),
+      cpu_psi: metricValue(msg.cpu_psi,100), mem_psi: metricValue(msg.mem_psi,100), io_psi: metricValue(msg.io_psi,100),
       net_rx_bps: num(msg.net_rx_bps), net_tx_bps: num(msg.net_tx_bps),
       net_rx_total: num(msg.net_rx_total), net_tx_total: num(msg.net_tx_total),
-      load1: num(msg.load1), load5: num(msg.load5), load15: num(msg.load15),
+      load1: metricValue(msg.load1), load5: num(msg.load5), load15: num(msg.load15),
       uptime_sec: num(msg.uptime_sec), tcp_conn: num(msg.tcp_conn),
       process_count: num(msg.process_count),
       // Agent-measured WS RTT (ping/pong every ~30s); null for old agents.
@@ -1687,14 +1992,15 @@ export class Hub {
         ? Math.round(Number(msg.latency_ms) * 10) / 10 : null,
     };
     this.latest.set(serverId, { data, receivedAt });
-    this.broadcastToBrowsers({ type: "metrics", server_id: serverId, data });
-    this.checkMetricAlerts(serverId, data);
-
     // Only receipt time participates in storage throttling. Never trust Agent clocks.
-    this.metrics.store(serverId, receivedAt, data);
+    const sampled = this.metrics.store(serverId, receivedAt, data, ws);
+    const health_history = sampled ? this.health.sampled(serverId, receivedAt, data.latency_ms) : undefined;
+    this.broadcastToBrowsers({ type: "metrics", server_id: serverId, data, health_history });
+    this.checkMetricAlerts(serverId, data);
   }
 
-  agentOffline(serverId) {
+  agentOffline(serverId, attachment) {
+    this.metrics.flush(attachment);
     for (const row of this.sql.exec("SELECT server_id,audit_ref FROM term_sessions WHERE server_id=?",serverId).toArray()) {
       this.termAudit(null,"disconnect","pending",row,{reason:"offline"});
     }
@@ -1709,14 +2015,17 @@ export class Hub {
 
   webSocketClose(ws, code, reason) {
     const att = ws.deserializeAttachment() || {};
-    if (att.role === "browser") this.auth.touch(att.session, att.expires);
+    if (att.role === "browser") {
+      this.auth.touch(att.session, att.expires);
+      syncMetricDemand(this, { exclude: ws });
+    }
     if (att.role === "agent" && att.server_id) {
       this.plugins.disconnect(att);
       // Only report offline if no replacement socket for this server remains.
       // Terminal sessions are NOT closed here: shells live in the agent and
       // survive its WS reconnect; hello reconciliation / idle expiry cleans
       // up the ones that really died.
-      if (!att.offline_notified && !this.onlineAgents(ws).has(att.server_id)) this.agentOffline(att.server_id);
+      if (!att.offline_notified && !this.onlineAgents(ws).has(att.server_id)) this.agentOffline(att.server_id, att);
     }
     // Browser disconnect deliberately does nothing to terminal sessions:
     // they keep running and can be reattached on reconnect.
@@ -1725,14 +2034,17 @@ export class Hub {
 
   webSocketError(ws) {
     const att = ws.deserializeAttachment() || {};
-    if (att.role === "browser") this.auth.touch(att.session, att.expires);
+    if (att.role === "browser") {
+      this.auth.touch(att.session, att.expires);
+      syncMetricDemand(this, { exclude: ws });
+    }
     if (att.role === "agent") this.plugins.disconnect(att);
     // Same rule as webSocketClose: an agent socket error never deletes
     // terminal registry rows; shells live in the agent and hello
     // reconciliation after reconnect decides what really died.
     if (att.role === "agent" && att.server_id && !att.offline_notified && !this.onlineAgents(ws).has(att.server_id)) {
       ws.serializeAttachment({...att, offline_notified:true});
-      this.agentOffline(att.server_id);
+      this.agentOffline(att.server_id, att);
     }
     // Reap the errored socket so agentSocket() cannot hand it out again.
     try { ws.close(1011, "websocket error"); } catch { /* already closed */ }

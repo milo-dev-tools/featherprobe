@@ -13,6 +13,12 @@
 .service-logo.googlegemini{color:#4885ee}
 .service-logo.disney{background:linear-gradient(150deg,#0f8287,#0d274d);color:#fff;font:italic 11px Georgia,serif;border-radius:5px;letter-spacing:-.08em}
 #d-plugin-panel .np-avatars{gap:10px;padding:14px 4px 2px}
+#d-plugin-panel .np-legacy h3{margin:0;font-size:16px}
+.np-legacy .brief-item{overflow-wrap:anywhere;grid-template-columns:auto minmax(0,1fr) auto;gap:9px}
+.np-legacy .brief-item .np-logo{display:inline-grid}
+#d-migration-info p{line-height:1.7;margin:6px 0}
+#d-migration-info strong{color:var(--pill-warning-fg)}
+#d-report-command{max-height:10rem;overflow:auto;line-height:1.5}
 .np-avatars{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
 .np-avatar,.np-add{display:inline-grid;place-items:center;position:relative;line-height:1;background:transparent;border:0;border-radius:50%;padding:3px}
 .np-add{color:var(--sub);background:var(--light);border:1px dashed var(--line);width:29px;height:29px;font-size:11px}

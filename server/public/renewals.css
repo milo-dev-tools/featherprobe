@@ -1,0 +1,131 @@
+/* Renewal dates belong to the signed-in workspace. */
+#renewal-notice {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;
+  gap:0 20px;
+  margin:14px 0;
+  padding:0 16px;
+  border-radius:14px;
+}
+.renewal-heading, .renewal-entry, .renewal-edit, #renewal-toggle {
+  display:flex;
+  align-items:center;
+  gap:8px;
+}
+.renewal-heading {color:var(--pill-warning-fg)}
+.renewal-heading .ui-icon {width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.renewal-heading h2 {font-size:14px;font-weight:650}
+.renewal-entry, #renewal-toggle, #d-renewal-extend button, .renewal-chip {
+  border:0;
+  font:inherit;
+  cursor:pointer;
+}
+.renewal-entry, #renewal-toggle {
+  padding:0;
+  background:none;
+  min-height:50px;
+  color:var(--ink);
+  font-size:13px;
+}
+.renewal-entry {gap:12px;width:100%;text-align:left}
+.renewal-entry b {font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.renewal-entry time {font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+.renewal-edit, #renewal-toggle {white-space:nowrap;color:var(--link);font-weight:550;gap:3px}
+.renewal-edit {margin-left:auto}
+.renewal-entry:hover b, #renewal-toggle:hover {color:var(--link);text-decoration:underline}
+#renewal-toggle {color:var(--sub);font-size:12px}
+#renewal-list {grid-column:1 / -1;max-height:280px;overflow-y:auto;overscroll-behavior:contain}
+#renewal-notice.expanded #renewal-nearest {grid-column:1 / -1}
+#renewal-notice.expanded #renewal-toggle {grid-column:-2;grid-row:1}
+#renewal-notice.expanded .renewal-entry {border-top:1px solid var(--line)}
+.renewal-entry [data-pill], .renewal-chip, #d-renewal-status {
+  flex:none;
+  display:inline-flex;
+  align-items:center;
+  border-radius:999px;
+  padding:3px 8px;
+  font-size:12px;
+  line-height:1.35;
+  white-space:nowrap;
+  font-weight:550;
+}
+.renewal-chip {font-size:11px;padding:3px 8px;max-width:70%;gap:7px}
+.card-meta:has(.renewal-chip) .status {flex:none;white-space:nowrap}
+.card-meta:has(.renewal-plan-row) {display:grid;grid-template-columns:auto minmax(0,1fr)}
+.renewal-plan-row {
+  grid-column:1/-1;grid-row:2;
+  width:100%;max-width:none;justify-content:space-between;
+  border-radius:6px;background:transparent;color:var(--sub);
+  font-size:12px;padding:0;font-variant-numeric:tabular-nums;
+}
+.renewal-plan-row span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis}
+.renewal-plan-row [data-pill] {display:flex;align-items:center;gap:5px;padding:1px 0 1px 6px;border-radius:6px}
+.renewal-plan-row svg {width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.dark .renewal-plan-row [data-pill] {padding-right:6px}
+.renewal-chip:hover {box-shadow:inset 0 0 0 1px currentColor}
+.renewal-chip:focus-visible {outline-offset:-2px}
+#d-renewal h3 {display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.renewal-caption {margin:15px 0 9px;font-size:14px;color:var(--ink);font-weight:600}
+.renewal-caption span {font-weight:400;color:var(--sub);font-size:12px;margin-left:4px}
+.renewal-fields {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  align-items:end;
+  gap:10px 14px;
+}
+.renewal-fields label, #d-renewal .renewal-fields label {
+  font-size:12px;line-height:1.5;color:var(--sub);margin:0;
+}
+.renewal-fields :is(input:not([type=checkbox]),select) {
+  width:100%;
+  min-width:0;
+  height:38px;
+  margin-top:5px;
+  display:block;
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:6px 9px;
+  font-size:14px;
+  font-family:inherit;
+  color:var(--ink);
+  background:var(--surface);
+  font-variant-numeric:tabular-nums;
+}
+.renewal-fields :is(input,select):focus {outline:2px solid var(--link);outline-offset:1px}
+.renewal-custom, .renewal-price>div {display:flex;gap:6px;align-items:center}
+.renewal-fields .renewal-price select {flex:0 0 80px}
+.renewal-custom {grid-column:1/-1}
+.renewal-fields .renewal-custom :is(input,select) {margin:0;max-width:110px}
+.renewal-auto {grid-column:1/-1}
+.renewal-auto label, #d-renewal .renewal-auto label {display:flex;gap:7px;align-items:center;color:var(--ink);font-size:13px}
+.renewal-auto input {margin:0;accent-color:var(--primary)}
+.renewal-auto p {margin:4px 0 0;line-height:1.6}
+.renewal-controls, #d-renewal-extend {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.renewal-controls {justify-content:flex-end;margin-top:10px}
+.renewal-controls #d-renewal-clear {margin-right:auto}
+.renewal-controls .btn {padding:7px 12px}
+#d-renewal-extend {font-size:12px;margin-top:9px;color:var(--sub)}
+#d-renewal-extend button {border-radius:8px;padding:5px 10px;color:var(--link);background:var(--purple-bg)}
+#d-renewal-extend button:hover {text-decoration:underline}
+#d-renewal-hint, #add-renewal-hint {margin:6px 0 0;line-height:1.65}
+#d-renewal-error:empty, #add-renewal-hint:empty {display:none}
+@media(max-width:760px) {
+  #renewal-notice {grid-template-columns:minmax(0,1fr) auto;gap:0 8px;padding:8px 14px}
+  .renewal-heading, #renewal-toggle {min-height:32px}
+  #renewal-toggle {grid-column:2;grid-row:1}
+  #renewal-nearest {grid-column:1 / -1}
+  .renewal-entry {display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:3px 8px;padding:7px 0}
+  .renewal-entry time {grid-column:1;grid-row:2}
+  .renewal-entry [data-pill], .renewal-edit {grid-row:1 / 3}
+  .renewal-entry [data-pill] {grid-column:2}
+  .renewal-edit {grid-column:3;font-size:12px}
+  .renewal-controls .btn {padding:7px 9px}
+  .renewal-fields {gap:9px}
+  .renewal-fields :is(input:not([type=checkbox]),select) {font-size:16px;height:40px;padding:6px}
+  .renewal-fields .renewal-price select {flex-basis:72px}
+}
+@media(max-width:520px) {
+  .renewal-fields {grid-template-columns:minmax(0,1fr)}
+  .renewal-fields .renewal-price select {flex-basis:92px}
+}

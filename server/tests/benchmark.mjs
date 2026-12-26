@@ -200,14 +200,17 @@ for (const next of [null,advanced,deep]) test("local Worker install, dispatch, a
   const prepare = {plugin,confirmation:"prepare"};
   const run = ({params,confirmation_id}) => ({plugin,params,confirmation_id,confirm:true,
     ...(params.cpu_threads > 1 && {multithread_confirmed:true})});
-  await connect(a,next ? "0.12.0" : "0.11.0",caps,[]);
+  // Exercise the benchmark capability floor with an explicit FeatherProbe
+  // inventory. Empty pre-0.14 inventories are legacy NodePulse connections.
+  const mediaOnly = [{id:"featherprobe-media",version:"0.2.1",schema_version:1,enabled:true}];
+  await connect(a,next ? "0.12.0" : "0.11.0",caps,mediaOnly);
   assert.equal((await api(manage,{action:"install"},409)).error,"unsupported_version");
   const legacy = await connect(a,agent,caps.slice(0,-1),[installed]);
   legacy.send({type:"plugins_updated",capabilities:caps});
   assert.equal((await api(path,prepare,409)).error,"benchmark_unsupported");
   assert.equal((await api(manage,{action:"install"},409)).error,"benchmark_unsupported");
   assert.equal(frames.length,0);
-  let live = await connect(a,agent,caps,[]);
+  let live = await connect(a,agent,caps,mediaOnly);
   await api(manage,{action:"install"},202);
   await until(()=>frames.length);
   const job = frames.shift();

@@ -259,7 +259,8 @@ const projectUI = (() => {
       if (!pluginAgentAtLeast(v, agent.version)) outdated.push([node.id, node.name, v]);
     }
     const behind = outdated.length;
-    const key = JSON.stringify([state.view, outdated, known, entries.length]);
+    const key = JSON.stringify([state.view, outdated, known, data.panel, data.status, data.registration,
+      entries.map(e => e.revision)]);
     if (key === renderKey) {
       news.classList.toggle("hidden", ads.hidden && !messages.childElementCount);
       return;
@@ -332,14 +333,14 @@ const projectUI = (() => {
     }
   };
 
-  async function load(refresh = false) {
+  async function load(manual = false, refresh = manual || !data) {
     if (pending || !state.loggedIn) return;
     clearTimeout(timer);
     const controller = pending = new AbortController();
     check.disabled = true;
     check.textContent = "检查中…";
     try {
-      const result = await api("/api/project" + (refresh ? "?refresh=1" : ""), {signal:controller.signal});
+      const result = await api("/api/project" + (refresh ? "?refresh=1" : ""), {signal:controller.signal, cache:"no-store"});
       if (controller.signal.aborted || controller !== pending || !state.loggedIn) return;
       data = result;
     } catch {
@@ -354,16 +355,23 @@ const projectUI = (() => {
     }
     receivedAt = {tick:performance.now(),wall:Date.now()};
     data.now ??= Date.now();
-    adKey = renderKey = null;
+    // Keep unchanged slides mounted across checks so a notice update cannot
+    // reset carousel controls, image downloads or the rotation timer.
     clearTimeout(expiry);
     render();
     expireLocally();
-    if (refresh) toast($("project-status").textContent);
-    if (data.status === "ok" || data.status === "failed") {
-      const ends = deadlines();
-      timer = setTimeout(() => load(), Math.max(1000, Math.min(300000, ...ends)));
+    if (manual) toast($("project-status").textContent);
+    if (!document.hidden && canPoll()) {
+      const limit = data.status === "failed" ? 30_000 : 60_000;
+      const delay = Math.min(limit, data.refreshAfterMs ?? limit, ...deadlines());
+      timer = setTimeout(() => load(), Math.max(1000, delay));
     }
   }
+  const canPoll = () => data?.status === "ok" || data?.status === "failed";
+  document.addEventListener("visibilitychange", () => {
+    clearTimeout(timer);
+    if (!document.hidden && canPoll()) load(false, true);
+  });
   function deadlines() {
     const now = clock();
     return data.entries.flatMap(slidesOf).map(item => item.end).filter(t => t > now).map(t => t - now);

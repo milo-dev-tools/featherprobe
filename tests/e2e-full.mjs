@@ -105,7 +105,7 @@ class Browser {
 const agents = [];
 const serverIds = [];
 function startAgent(serverId, token) {
-  const proc = spawn(path.join(root, "agent", "featherprobe-agent"), [], {
+  const proc = spawn(process.env.FEATHERPROBE_TEST_AGENT || path.join(root, "agent", "featherprobe-agent"), [], {
     env: {
       ...process.env,
       FEATHERPROBE_SERVER: BASE,

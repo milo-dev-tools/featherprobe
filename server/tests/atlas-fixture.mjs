@@ -13,7 +13,10 @@ export function sampleDashboard(nodes) {
     Object.assign(node.net,{country:code.toUpperCase(),city,longitude,latitude});
     node.group="";
     node.name=city.replaceAll(" ","")+"-"+String(i+1).padStart(2,"0");
-    if (node.id==="sg") node.latest.cpu_pct=89;
+    if (node.id==="sg") {
+      Object.assign(node.latest,{cpu_pct:89,latency_ms:65,steal_pct:4,iowait_pct:2.1,cpu_psi:12,mem_psi:0,io_psi:1});
+      node.health_history={observed_ms:86400000,offline_ms:540000,outages:2,jitter_ms:9};
+    }
     if (i>=6 && !node.online) {
       node.online=true;
       node.latest={...nodes[0].latest,cpu_pct:14,net_rx_bps:1450000};

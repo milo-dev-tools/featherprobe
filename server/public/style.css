@@ -156,7 +156,32 @@ main{padding:16px}
   backdrop-filter:blur(14px);
 }
 #term-container{height:100%}
-.danger-zone{display:flex;justify-content:space-between;margin-top:24px;padding-top:16px;border-top:1px solid rgba(120,140,200,.25)}
+#d-removal{margin-top:22px;border-top:1px solid var(--edge)}
+.danger-zone{display:flex;justify-content:space-between;padding:10px 0}
+#d-removal .danger-zone+.danger-zone{border-top:1px solid var(--edge)}
+#d-removal .danger-zone p{line-height:1.55}
+#d-removal .danger-zone button{flex:none;min-width:110px;min-height:38px}
+#d-uninstall-progress{margin-top:5px;padding:12px 14px;background:var(--light);border:1px solid var(--edge);border-radius:12px;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+#d-uninstall-progress p{margin:0}
+#d-uninstall-manual p{margin-top:6px;color:var(--sub)}
+#d-uninstall-command{max-height:9rem;overflow:auto;line-height:1.5;min-width:0}
+#d-uninstall-progress .cmd-row{margin:10px 0 0}
+#d-uninstall-cancel{margin-top:10px}
+#d-uninstall-error:empty,#uninstall-error:empty{display:none}
+#uninstall-auth{width:min(430px,calc(100vw - 28px));max-height:90dvh;overflow:auto;margin:auto;padding:22px;color:var(--ink);background:var(--surface);border:1px solid var(--edge);border-radius:18px;box-shadow:var(--pop-shadow)}
+#uninstall-auth::backdrop{background:#111a354f;backdrop-filter:blur(3px)}
+#uninstall-auth .modal-head{margin-bottom:12px}
+#uninstall-auth p{font-size:13px;line-height:1.65;margin:12px 0;color:var(--sub)}
+#uninstall-auth .error{margin-bottom:0;color:var(--red)}
+#uninstall-auth .uninstall-check{display:flex;align-items:flex-start;gap:8px;line-height:1.55;color:var(--ink);cursor:pointer}
+#uninstall-confirm{width:16px;height:16px;flex:none;margin:2px 0;accent-color:var(--red)}
+#uninstall-code{min-height:42px;font-size:16px}
+#uninstall-auth .btn.block{white-space:normal}
+@media(max-width:480px){
+  #d-removal .danger-zone{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+  #d-removal .danger-zone button{min-height:40px}
+  #uninstall-auth{padding:18px}
+}
 
 /* modals */
 .modal{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(40,55,100,.22);backdrop-filter:blur(3px)}
@@ -168,6 +193,14 @@ main{padding:16px}
   flex:1;background:rgba(13,16,27,.92);color:#d7e3ff;border-radius:10px;padding:10px 12px;
   font-size:12px;word-break:break-all;white-space:pre-wrap;
 }
+#d-reissue{margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px}
+#d-reissue h3{margin:0 0 6px}
+#d-reissue p{line-height:1.6;margin:6px 0 0}
+#d-reissue .allow-manage{display:flex;align-items:center;color:var(--ink)}
+#d-reissue .allow-manage input{flex:none}
+#d-reissue .cmd-row{margin:10px 0 4px}
+#d-reissue-command{max-height:9rem;overflow:auto;line-height:1.5;min-width:0}
+#d-reissue-error:empty{display:none}
 .share-controls{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:12px}
 .share-controls label{margin:0}
 .share-controls .check{display:flex;gap:6px;align-items:center}

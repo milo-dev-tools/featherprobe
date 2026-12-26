@@ -2,10 +2,13 @@
 //! The main thread polls the WebSocket and bounded PTY queues together.
 //! Metrics, plugin jobs and heartbeats share the same deadline loop.
 
+mod health;
 mod plugins;
+mod reporting;
 mod tcp;
 mod terminal;
 mod transport;
+mod uninstall;
 
 use transport::Ws;
 use serde::Serialize;
@@ -93,6 +96,7 @@ fn print_help() {
          \x20   --token <token>   Bearer token (env: FEATHERPROBE_TOKEN)\n\
          \x20   --interval <secs> Metrics interval in seconds, default 5 (env: FEATHERPROBE_INTERVAL)\n\
          \x20   FEATHERPROBE_PLUGIN_INSTALL=1    Allow signed plugins and the optional SSH summary collector (root, WSS)\n\
+         \x20   FEATHERPROBE_ALLOW_UNINSTALL=1  Allow verified panel removal (standard root systemd unit, WSS, off by default)\n\
          \x20   --help            Show this help\n\
          \n\
          Proxy: HTTPS_PROXY/https_proxy (wss) or HTTP_PROXY/http_proxy (ws),\n\
@@ -180,11 +184,23 @@ struct Hello {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(Default))]
 struct Metrics {
     #[serde(rename = "type")]
     kind: &'static str,
     ts: u64,
-    cpu_pct: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    iowait_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    steal_pct: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cpu_psi: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mem_psi: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    io_psi: Option<f64>,
     mem_used: u64,
     mem_total: u64,
     swap_used: u64,
@@ -211,24 +227,6 @@ fn read_file(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
-/// (total_jiffies, idle_jiffies) from the aggregate "cpu" line of /proc/stat
-fn cpu_times() -> (u64, u64) {
-    let s = read_file("/proc/stat");
-    if let Some(line) = s.lines().next() {
-        let f: Vec<u64> = line
-            .split_whitespace()
-            .skip(1)
-            .filter_map(|v| v.parse().ok())
-            .collect();
-        if f.len() >= 5 {
-            let total: u64 = f.iter().sum();
-            let idle = f[3] + f[4]; // idle + iowait
-            return (total, idle);
-        }
-    }
-    (0, 0)
-}
-
 fn net_totals() -> (u64, u64) {
     let (mut rx, mut tx) = (0u64, 0u64);
     for line in read_file("/proc/net/dev").lines().skip(2) {
@@ -250,7 +248,8 @@ fn net_totals() -> (u64, u64) {
 }
 
 struct Sampler {
-    prev_cpu: (u64, u64),
+    cpu: health::Cpu,
+    pressure: health::Pressure,
     prev_net: (u64, u64),
     prev_at: Instant,
 }
@@ -258,7 +257,8 @@ struct Sampler {
 impl Sampler {
     fn new() -> Self {
         Sampler {
-            prev_cpu: cpu_times(),
+            cpu: health::Cpu::new(),
+            pressure: health::Pressure::default(),
             prev_net: net_totals(),
             prev_at: Instant::now(),
         }
@@ -268,15 +268,8 @@ impl Sampler {
         let now = Instant::now();
         let elapsed = now.duration_since(self.prev_at).as_secs_f64().max(0.001);
 
-        let cpu = cpu_times();
-        let d_total = cpu.0.saturating_sub(self.prev_cpu.0) as f64;
-        let d_idle = cpu.1.saturating_sub(self.prev_cpu.1) as f64;
-        let cpu_pct = if d_total > 0.0 {
-            ((1.0 - d_idle / d_total) * 100.0).clamp(0.0, 100.0)
-        } else {
-            0.0
-        };
-        self.prev_cpu = cpu;
+        let [cpu_pct, iowait_pct, steal_pct] = self.cpu.sample();
+        let [cpu_psi, mem_psi, io_psi] = self.pressure.sample(now);
 
         let net = net_totals();
         let net_rx_bps = (net.0.saturating_sub(self.prev_net.0) as f64 / elapsed) as u64;
@@ -341,7 +334,12 @@ impl Sampler {
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_millis() as u64)
                 .unwrap_or(0),
-            cpu_pct: (cpu_pct * 10.0).round() / 10.0,
+            cpu_pct,
+            iowait_pct,
+            steal_pct,
+            cpu_psi,
+            mem_psi,
+            io_psi,
             mem_used: mem_total.saturating_sub(mem_avail),
             mem_total,
             swap_used: swap_total.saturating_sub(swap_free),
@@ -1209,7 +1207,10 @@ fn requested_report_interval(message: &serde_json::Value, local: u64) -> Option<
     }
 }
 
-fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin_guard: &mut plugins::Guard) -> Result<(), String> {
+fn run_session(
+    cfg: &Config, sampler: &mut Sampler, term: &mut TermState,
+    plugin_guard: &mut plugins::Guard, removal: &mut uninstall::Guard,
+) -> Result<(), String> {
     let url = agent_ws_url(&cfg.server);
     let host = url
         .split("://")
@@ -1253,12 +1254,17 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
     let mut runner = plugins::Runner::new(&url);
     let mut greeting = serde_json::to_value(hello(term.session_ids(), cfg.interval)).unwrap();
     runner.advertise(&mut greeting);
+    let allow_uninstall = uninstall::authorized(cfg).is_some();
+    if allow_uninstall {
+        greeting["uninstall_v1"] = true.into();
+    }
     let hello_json = greeting.to_string();
     ws.send(Message::Text(hello_json.into()))
         .map_err(|e| format!("send hello failed: {e}"))?;
 
     // The panel override lives for this connection only. Changing it keeps the
     // last sample as the reference, so a repeated command never delays a sample.
+    let mut demand = reporting::Reporting::default();
     let mut report_interval = cfg.interval;
     let mut last_metrics: Option<Instant> = None;
     // RTT probe: ping every 30s (first one shortly after connect so the
@@ -1275,9 +1281,8 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
     //  2. Application text ping {"type":"ping"} every 30s (below), which
     //     the server answers via setWebSocketAutoResponse (exact-string
     //     match, also without waking the DO) and which doubles as the
-    //     latency probe. Metrics every 5s already wake the DO, so this
-    //     adds no meaningful billing; it exists so latency still works
-    //     and so a middlebox that eats protocol pings cannot fake death.
+    //     latency probe. This keeps latency measurement independent of
+    //     demand even if a middlebox drops protocol pings.
     // Any inbound frame (Pong, text, terminal input) refreshes
     // last_inbound; dead_after_secs (default 60s = 3 missed protocol
     // pongs) with nothing inbound means a half-open connection: drop it
@@ -1296,7 +1301,8 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
                 cfg.dead_after_secs
             ));
         }
-        if Instant::now() >= next_ws_ping {
+        let ping_due = Instant::now() >= next_ws_ping;
+        if ping_due {
             if ws.send(Message::Ping(Vec::new().into())).is_err() {
                 break Err("send websocket ping failed".into());
             }
@@ -1330,13 +1336,23 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
         }
 
         // metrics
-        if last_metrics.is_none_or(|sent| sent.elapsed() >= Duration::from_secs(report_interval)) {
+        let busy = !term.sessions.is_empty() || runner.busy();
+        let sampled_at = Instant::now();
+        if last_metrics.is_none_or(|last| demand.wait(sampled_at, last, report_interval, busy).is_zero()) {
             let m = sampler.collect(latency_ms);
-            let json = serde_json::to_string(&m).unwrap();
-            if ws.send(Message::Text(json.into())).is_err() {
-                break Err("send metrics failed".into());
+            if demand.publish(sampled_at, busy, &m) {
+                let json = serde_json::to_string(&m).unwrap();
+                if ws.send(Message::Text(json.into())).is_err() {
+                    break Err("send metrics failed".into());
+                }
+            } else if !ping_due {
+                // Retain the former write cadence on a silent/half-open link.
+                // Protocol Ping is answered by the edge without waking the Hub.
+                if ws.send(Message::Ping(Vec::new().into())).is_err() {
+                    break Err("send idle ping failed".into());
+                }
             }
-            last_metrics = Some(Instant::now());
+            last_metrics = Some(sampled_at);
         }
 
         // Read first: both TLS and the WebSocket parser may have already
@@ -1357,6 +1373,7 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
                 let has_size = v.get("cols").and_then(|c| c.as_u64()).map(|c| c > 0).unwrap_or(false)
                     && v.get("rows").and_then(|r| r.as_u64()).map(|r| r > 0).unwrap_or(false);
                 match v.get("type").and_then(|t| t.as_str()) {
+                    Some("metric_demand") => demand.configure(&v),
                     Some("set_report_interval") => {
                         if let Some(seconds) = requested_report_interval(&v, cfg.interval) {
                             report_interval = seconds;
@@ -1377,7 +1394,15 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
                             latency_ms = Some((ms * 10.0).round() / 10.0);
                         }
                     }
+                    Some("agent_uninstall") => {
+                        let occupied = !term.sessions.is_empty() || runner.busy();
+                        if let Some(reply) = removal.handle(text.as_bytes(), cfg, occupied, allow_uninstall) {
+                            ws.send(Message::Text(reply.to_string().into()))
+                                .map_err(|_| "send uninstall acknowledgement failed")?;
+                        }
+                    }
                     Some("plugin_run" | "plugin_cancel" | "plugin_manage") => {
+                        plugin_guard.uninstalling = removal.busy();
                         if let Some(reply) = runner.handle_wire(text.as_bytes(), plugin_guard) {
                             ws.send(Message::Text(reply.to_string().into()))
                                 .map_err(|_| "send plugin reply failed")?;
@@ -1386,6 +1411,8 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
                     Some("term_open") => {
                         if !valid_session_id(&sid) {
                             send_term_error(&mut ws, &sid, "invalid session_id")?;
+                        } else if removal.busy() {
+                            send_term_error(&mut ws, &sid, "uninstall pending")?;
                         } else if term.sessions.contains_key(&sid) {
                             // duplicate open: keep the live shell, just resize
                             if let Some(sess) = term.sessions.get(&sid) {
@@ -1482,8 +1509,7 @@ fn run_session(cfg: &Config, sampler: &mut Sampler, term: &mut TermState, plugin
             Err(tungstenite::Error::Io(ref e)) if e.kind() == io::ErrorKind::Interrupted => continue,
             Err(tungstenite::Error::Io(ref e)) if e.kind() == io::ErrorKind::WouldBlock => {
                 let now = Instant::now();
-                let next_metrics = Duration::from_secs(report_interval)
-                    .saturating_sub(last_metrics.unwrap().elapsed());
+                let next_metrics = demand.wait(now, last_metrics.unwrap(), report_interval, busy);
                 let watchdog = Duration::from_secs(cfg.dead_after_secs)
                     .saturating_sub(last_inbound.elapsed());
                 let wait = next_metrics.min(watchdog)
@@ -1537,10 +1563,11 @@ fn main() {
     let mut term = TermState::new();
     plugins::recover_benchmark();
     let mut plugin_guard = plugins::Guard::default();
+    let mut removal = uninstall::Guard::default();
     let mut backoff = Duration::from_secs(1);
     loop {
         let started = Instant::now();
-        match run_session(&cfg, &mut sampler, &mut term, &mut plugin_guard) {
+        match run_session(&cfg, &mut sampler, &mut term, &mut plugin_guard, &mut removal) {
             Ok(()) => log("session ended"),
             Err(e) => log(&format!("session error: {e}")),
         }
@@ -1570,6 +1597,18 @@ fn _unused(_: &dyn Read) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unavailable_cpu_and_psi_are_omitted_instead_of_zero() {
+        let frame = serde_json::to_value(Metrics {
+            mem_psi: Some(0.0),
+            ..Default::default()
+        }).unwrap();
+        for name in ["cpu_pct", "iowait_pct", "steal_pct", "cpu_psi", "io_psi"] {
+            assert!(frame.get(name).is_none());
+        }
+        assert_eq!(frame["mem_psi"], 0.0);
+    }
 
     #[test]
     fn cpu_model_prefers_name_and_falls_back_to_arm_ids() {

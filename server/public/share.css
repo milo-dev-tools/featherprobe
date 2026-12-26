@@ -353,3 +353,64 @@ figcaption .icon {color:var(--key)}
 .pd-values dl div{display:flex;gap:7px;flex-wrap:wrap;justify-content:space-between;border-top:1px solid var(--line);padding:6px 0}
 .pd-values dd{margin:0;text-align:right;overflow-wrap:anywhere}
 @media print{.pd-values>div,.pd-advice{break-inside:avoid}}
+
+/* ---------- 公开报告页 iOS 玻璃材质（仅屏幕，不影响打印） ---------- */
+@media screen{
+  body{
+    max-width:1120px;
+    background:
+      radial-gradient(1100px 700px at 10% -12%, rgba(255,255,255,.95), transparent 64%),
+      radial-gradient(960px 760px at 100% 6%, rgba(210,215,225,.30), transparent 68%),
+      radial-gradient(1000px 720px at 76% 112%, rgba(255,255,255,.72), transparent 66%),
+      linear-gradient(145deg,#f7f7f8 0%,#f1f2f5 48%,#e9ebef 100%);
+    background-attachment:fixed;
+  }
+  .cover,.block,.empty{
+    border-color:rgba(255,255,255,.76);
+    background:linear-gradient(180deg,rgba(255,255,255,.74),rgba(255,255,255,.54));
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.92),
+      0 26px 70px -42px rgba(31,52,99,.40),
+      0 8px 22px -18px rgba(31,52,99,.22);
+    backdrop-filter:blur(30px) saturate(180%);
+    -webkit-backdrop-filter:blur(30px) saturate(180%);
+  }
+  .hero{
+    border:1px solid rgba(255,255,255,.24);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.22),
+      0 30px 80px -42px rgba(35,32,113,.62);
+  }
+  .labels,th{
+    background:rgba(255,255,255,.42);
+  }
+  details[open] summary{background:rgba(255,255,255,.34)}
+  .path,.evidence,.pd-advice{background:rgba(244,248,255,.42)}
+  button{
+    border-color:rgba(255,255,255,.76);
+    background:linear-gradient(180deg,rgba(255,255,255,.78),rgba(244,248,255,.58));
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 10px 24px -18px rgba(31,52,99,.38);
+    backdrop-filter:blur(18px) saturate(160%);
+    -webkit-backdrop-filter:blur(18px) saturate(160%);
+  }
+  button:hover{background:rgba(255,255,255,.88)}
+  #copy,#retry{
+    background:linear-gradient(180deg,#675ff0,#5149d8);
+    border-color:rgba(255,255,255,.24);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.24),0 12px 28px -14px rgba(81,73,216,.68);
+  }
+  .filters{
+    border:1px solid rgba(255,255,255,.66);
+    background:rgba(231,238,250,.58);
+    box-shadow:inset 0 1px 2px rgba(31,52,99,.09);
+  }
+  .filters button[aria-pressed=true]{
+    background:linear-gradient(180deg,rgba(255,255,255,.98),rgba(244,248,255,.86));
+    color:var(--key);
+    box-shadow:inset 0 1px 0 #fff,0 7px 18px -12px rgba(31,52,99,.42);
+  }
+  .stat i{
+    border:1px solid rgba(255,255,255,.62);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.72);
+  }
+}

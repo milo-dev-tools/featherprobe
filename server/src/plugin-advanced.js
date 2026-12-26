@@ -100,7 +100,7 @@ export class AdvancedPlugins {
   }
 
   blocked(server, action = policy.action) {
-    if (this.hub.plugins.pending(server) || this.busy(server)) return "busy";
+    if (this.hub.uninstalls?.locked(server) || this.hub.plugins.pending(server) || this.busy(server)) return "busy";
     const row = this.row(server);
     return action === policy.action && (row?.read_until ?? row?.expires) > Date.now() ? "rate_limited" : null;
   }

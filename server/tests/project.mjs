@@ -80,3 +80,35 @@ test("panel ignores malformed feeds and retries a failed registration", async t 
   assert.equal(invalid.status,"failed");
   assert.deepEqual(invalid.entries,[]);
 });
+
+test("empty, single and mixed feeds revalidate independently of registration and share one expiry", async t => {
+  let now = Date.now(), entries = [];
+  t.mock.method(Date, "now", () => now);
+  const client = new PanelProject({}, {PROJECT_URL:"https://console.example.org"});
+  const registration = t.mock.method(client, "register", async () => "registered");
+  const requests = t.mock.method(globalThis, "fetch", async () => Response.json({entries}));
+  const banner = {...ad, revision:randomUUID()};
+  const message = {...notice, revision:randomUUID()};
+  const read = async (refresh = false) => (await client.read(refresh)).entries.map(e => e.kind).sort();
+
+  assert.deepEqual(await read(), []);
+  now += 59_000;
+  entries = [message];
+  assert.equal((await client.read()).refreshAfterMs, 1000);
+  assert.equal(requests.mock.callCount(), 1);
+  now += 1000;
+  assert.deepEqual(await read(), ["notice"]);
+  entries = [banner];
+  assert.deepEqual(await Promise.all([read(true), read(true)]), [["ad"],["ad"]]);
+  assert.equal(requests.mock.callCount(), 3);
+  entries = [banner, {...message, end:now+2000}];
+  assert.deepEqual(await read(true), ["ad","notice"]);
+  assert.equal((await client.read()).refreshAfterMs, 2000);
+  now += 2000;
+  assert.deepEqual(await read(), ["ad"]);
+  entries = [];
+  assert.deepEqual(await read(true), []);
+  assert.equal(registration.mock.callCount(), 1);
+  requests.mock.mockImplementation(async () => { throw Error("offline"); });
+  assert.equal((await client.read(true)).refreshAfterMs, 30_000);
+});

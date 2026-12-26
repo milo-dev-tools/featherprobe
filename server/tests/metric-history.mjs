@@ -37,7 +37,12 @@ function fixture(t) {
       }
     },
   };
-  const ctx = { storage, getWebSockets: () => [], waitUntil: () => {} };
+  const peers = new Map();
+  const ctx = { storage, getWebSockets(tag) {
+    if (tag === "agent") return [...peers.values()];
+    const peer = peers.get(tag?.split(":")[1]);
+    return peer ? [peer] : [];
+  }, waitUntil: () => {} };
   const boot = () => new Hub(ctx, { SESSION_SECRET: randomUUID() });
   let hub = boot();
   db.exec("INSERT INTO servers(id,name,created_at,token_hash) VALUES ('a','A',1,'x'), ('b','B',2,'y')");
@@ -55,12 +60,23 @@ function fixture(t) {
       load1: 0.9,
       latency_ms: 17.1,
       ...data,
-    });
+    }, peers.get(id));
   }
   return {
     db,
     log,
     send,
+    connect(id = "a") {
+      let att = { role:"agent", server_id:id, adaptive:true, demand:"idle" };
+      const peer = {
+        readyState:1,
+        deserializeAttachment: () => structuredClone(att),
+        serializeAttachment: a => { att = structuredClone(a); },
+        close() { peer.readyState = 3; peers.delete(id); },
+      };
+      peers.set(id,peer);
+      return peer;
+    },
     get hub() {
       return hub;
     },
@@ -108,6 +124,58 @@ test("30s samples are durable before the block closes, including migration and e
     load1: 0.9,
     latency_ms: 17.1,
   });
+});
+
+test("the first pending sample after a legacy row survives rotation and restart exactly once", (t) => {
+  const f = fixture(t);
+  f.db.prepare("INSERT INTO metrics(server_id, ts, cpu_pct) VALUES ('a',?,1)").run(start + 540_000);
+  f.connect();
+  f.send("a", 570_000, { cpu_pct: 2 });
+  f.reboot();
+  const samples = () => f.points().map(p => [p.ts - start, p.cpu_pct]);
+  assert.deepEqual(samples(), [[540_000, 1], [570_000, 2]]);
+  f.send("a", 600_000, { cpu_pct: 3 });
+  const expected = [[540_000, 1], [570_000, 2], [600_000, 3]];
+  assert.deepEqual(samples(), expected);
+  f.reboot();
+  assert.deepEqual(samples(), expected);
+});
+
+test("seven days of mixed single rows and blocks include all 20,160 points in order", (t) => {
+  const f = fixture(t);
+  const interval = 30_000;
+  const legacy = 4 * day / interval; // 11,520 rows, beyond the previous SQL limit.
+  const total = 7 * day / interval;
+  f.db.prepare(`WITH RECURSIVE seq(n) AS (
+    VALUES(0) UNION ALL SELECT n + 1 FROM seq WHERE n + 1 < ?
+  ) INSERT INTO metrics(server_id, ts, cpu_pct) SELECT 'a', ? + n * ?, n % 70 FROM seq`)
+    .run(legacy, start, interval);
+  f.connect();
+  for (let i = legacy; i < total; i++) f.send("a", i * interval, { cpu_pct: i % 70 });
+  f.reboot();
+  const points = f.points("a", 168);
+  assert.equal(points.length, total);
+  assert.equal(points[0].ts, start);
+  assert.equal(points.at(-1).ts, start + 7 * day - interval);
+  for (let i = 0; i < total; i++) {
+    assert.equal(points[i].ts, start + i * interval);
+    assert.equal(points[i].cpu_pct, i % 70);
+  }
+});
+
+test("public wall spark covers the entire last hour including both boundaries and the pending point", (t) => {
+  const f = fixture(t);
+  f.connect();
+  f.send("a", 0, { cpu_pct: 81 }); // Just before the requested hour.
+  for (let i = 0; i <= 120; i++) f.send("a", (i + 1) * 30_000, { cpu_pct: i / 2 });
+  const now = Date.now();
+  f.db.prepare("INSERT INTO metrics(server_id, ts, cpu_pct) VALUES ('a',?,82)").run(now + 1);
+  f.reboot();
+  const { spark } = f.hub.publicWallPayload().servers.find(s => s.name === "A");
+  assert.equal(spark.length, 121);
+  assert.deepEqual(spark[0], [now - 3_600_000, 0]);
+  assert.deepEqual(spark.at(-1), [now, 60]);
+  assert.deepEqual(spark, Array.from({ length: 121 }, (_, i) => [start + (i + 1) * 30_000, i / 2]));
 });
 
 test("24h history and rolling overview respect partial minutes, server weights and gaps", (t) => {
@@ -197,6 +265,81 @@ test("alert changes, peaks and immediate recovery survive warm caches and evicti
   f.send("a", 8000, { cpu_pct: 76 });
   assert.equal(f.hub.activeAlertCount(), 0);
   f.send("a", 10000, { cpu_pct: 99 });
+  f.send("a", 11000, { cpu_pct: undefined });
+  assert.equal(f.hub.activeAlertCount(), 1, "a missing CPU time delta is not a recovery");
   f.send("a", 12000);
   assert.equal(f.hub.activeAlertCount(), 0);
+});
+
+test("socket history survives hibernation, jitter, block rotation and an offline callback", (t) => {
+  const f = fixture(t);
+  const peer = f.connect();
+  for (let i = 0; i < 22; i++) {
+    f.send("a", i * 30000 + (i % 2 ? 0 : 350), {cpu_pct:i});
+    f.reboot();
+    const current = f.hub.listServers()[0];
+    assert.equal(current.latest.cpu_pct,i);
+    assert.equal(current.last_seen, Date.now());
+    assert.equal(f.points().length,i+1);
+  }
+  assert.equal(f.log.filter(q => q.startsWith("UPDATE servers SET last_seen")).length,11);
+  const last = peer.deserializeAttachment();
+  assert.ok(last.metric_point);
+  assert.equal(f.overview(631000).at(-1).cpu,20.5);
+  let scheduled = 0;
+  f.hub.scheduleOfflineCheck = () => { scheduled++; };
+  peer.close();
+  f.hub.webSocketClose(peer,1000,"bye");
+  assert.equal(scheduled,1);
+  f.hub.metrics.flush(last); // duplicate callback
+  f.reboot();
+  assert.deepEqual(f.points().map(p => p.cpu_pct),Array.from({length:22},(_,i)=>i));
+  assert.equal(f.hub.serverRow("a").last_seen,start+630000);
+  assert.equal(f.hub.listServers()[0].online,false);
+});
+
+test("pending history does not delay short alerts, peak values, recovery or notification checks", (t) => {
+  const f = fixture(t);
+  f.connect();
+  f.send("a",0);
+  f.send("a",30000);
+  const notifications = [];
+  f.hub.maybeAlert = (_, type) => notifications.push([type, Date.now()-start]);
+  f.send("a",35000,{cpu_pct:95});
+  assert.equal(f.hub.activeAlertEvent("a","cpu").started_at,start+35000);
+  f.send("a",40000,{cpu_pct:94});
+  f.send("a",45000,{cpu_pct:98});
+  assert.equal(f.hub.activeAlertEvent("a","cpu").peak_value,98);
+  assert.deepEqual(notifications,[["cpu",35000],["cpu",40000],["cpu",45000]]);
+  f.reboot();
+  f.send("a",50000);
+  assert.equal(f.hub.activeAlertCount(),0);
+  assert.equal(f.db.prepare("SELECT recovered_at FROM alert_events WHERE type='cpu'").get().recovered_at,start+50000);
+  f.send("a",60000);
+  assert.deepEqual(f.points().map(p=>p.ts-start),[0,30000,60000]);
+});
+
+test("socket error drains once, including a pending point after a failed rotation", (t) => {
+  const f = fixture(t);
+  const ws = f.connect();
+  f.send("a",540000);
+  f.send("a",570000);
+  f.db.exec("CREATE TRIGGER fail BEFORE UPDATE OF metric_tail ON servers BEGIN SELECT RAISE(ABORT,'retry'); END");
+  assert.throws(() => f.send("a",600000), /retry/);
+  f.db.exec("DROP TRIGGER fail");
+  f.reboot();
+  let scheduled = 0;
+  f.hub.scheduleOfflineCheck = () => { scheduled++; };
+  f.hub.webSocketError(ws);
+  f.hub.webSocketClose(ws,1011,"error");
+  assert.equal(scheduled,1);
+  assert.deepEqual(f.points().map(p=>p.ts-start),[540000,570000]);
+});
+
+test("a slow idle frame never suppresses the following on-time sample", (t) => {
+  const f = fixture(t);
+  f.connect();
+  const times = [0,34000,60000,90000,181000,211000];
+  for (const ts of times) f.send("a",ts);
+  assert.deepEqual(f.points().map(p=>p.ts-start), times);
 });

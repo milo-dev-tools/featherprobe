@@ -225,6 +225,7 @@ def dead_phase():
         conn, _ = srv.accept()
         ws = WSConn(conn)
         ws.handshake()
+        ws.send_text({"type": "metric_demand", "mode": "idle", "threshold": 99})
         ws.respond_ping = False  # go silent: swallow pings, never reply
         started = time.time()
         conn.settimeout(2)
@@ -391,7 +392,7 @@ def main():
         print(f"hello: {json.dumps(hello)}")
         check("hello advertises local interval", hello.get("report_interval_secs") == 1)
         check("hello advertises interval and plugin support",
-              {"report_interval_v1", "plugins_v1", "plugin_generic_v1"}.issubset(hello.get("capabilities", [])))
+              {"report_interval_v1", "plugins_v1", "plugin_generic_v1", "adaptive_metrics_v1"}.issubset(hello.get("capabilities", [])))
         for field in ["hostname", "os", "kernel", "cpu_model", "cpu_cores", "arch", "agent_version"]:
             check(f"hello.{field} present", field in hello and hello[field] not in ("", None),
                   repr(hello.get(field)))
@@ -414,7 +415,18 @@ def main():
                       "process_count"]:
             check(f"metrics.{field} present", field in m, repr(m.get(field)))
         check("mem_total > 0", m["mem_total"] > 0, str(m["mem_total"]))
-        check("0 <= cpu_pct <= 100", 0 <= m["cpu_pct"] <= 100, str(m["cpu_pct"]))
+        for field in ["cpu_pct", "iowait_pct", "steal_pct"]:
+            check(f"metrics.{field} is a percentage",
+                  type(m.get(field)) in (int, float) and 0 <= m[field] <= 100, repr(m.get(field)))
+        for path, field in [("cpu", "cpu_psi"), ("io", "io_psi"), ("memory", "mem_psi")]:
+            try:
+                with open("/proc/pressure/" + path) as f:
+                    available = f.readline().startswith("some avg10=")
+            except OSError:
+                available = False
+            check(f"metrics.{field} follows kernel availability",
+                  (type(m.get(field)) in (int, float) and 0 <= m[field] <= 100)
+                  if available else field not in m, repr(m.get(field)))
         check("disk_total > 0", m["disk_total"] > 0, str(m["disk_total"]))
         check("process_count > 0", m["process_count"] > 0, str(m["process_count"]))
         check("agent sent RTT ping", any(x[2] and x[2].get("type") == "ping" for x in metrics))
@@ -459,6 +471,34 @@ def main():
                 check("keepalive independent of metrics interval", ws.ping_count - pings >= 3)
             last_sample = now
 
+        # Observe actual frame timing after negotiating adaptive reporting.
+        # Leave the socket idle for the PTY test so it also exercises the
+        # active session override with no visible browser.
+        def demand(mode):
+            ws.send_text({"type": "metric_demand", "mode": mode, "threshold": 99})
+
+        def next_metric(timeout):
+            wait_for(ws, lambda o, p, j: j and j.get("type") == "metrics", timeout=timeout)
+            return time.monotonic()
+
+        ws.send_text({"type": "set_report_interval", "seconds": 5})
+        wait_for(ws, lambda o, p, j: j and j.get("type") == "report_interval", timeout=2)
+        demand("overview")
+        now = next_metric(7)
+        check("overview reports at 5s", 4.8 <= now - last_sample < 6)
+        demand("detail")
+        last_sample = next_metric(4)
+        check("detail reports at 2s", 1.8 <= last_sample - now < 3)
+        demand("idle")
+        next_metric(6)  # acknowledge demand with the next sample
+        first = next_metric(33)  # history stays anchored to the initial frame
+        pings = ws.ping_count
+        elapsed = next_metric(33) - first
+        check("idle reports every 30s and keeps transport alive",
+              ws.ping_count - pings >= 20 and 29 <= elapsed < 31, f"{elapsed:.2f}s")
+        ws.send_text({"type": "set_report_interval", "seconds": None})
+        wait_for(ws, lambda o, p, j: j and j.get("type") == "report_interval", timeout=2)
+
         # ---- multi-session terminals: two shells, routed by session_id ----
         s1, s2 = "term-test-0001", "term-test-0002"
         ws.send_text({"type": "term_open", "session_id": s1, "cols": 120, "rows": 32})
@@ -471,6 +511,8 @@ def main():
                  and b"marker-two-42" in term_out(out, s2),
                  timeout=10, collect=out)
         check("two terminals execute independently (routed by session_id)", True)
+        next_metric(3)
+        check("active PTY keeps metrics live with no viewers", True)
         check("session outputs are isolated",
               b"marker-two" not in term_out(out, s1) and b"marker-one" not in term_out(out, s2))
 

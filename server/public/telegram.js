@@ -26,7 +26,10 @@ window.telegramUI = (() => {
     alert_channel_unavailable: "请先保存并启用该通知渠道。",
     invalid_bot_token: "Bot Token 无效，请向 BotFather 核对。",
     webhook_conflict: "此 Bot 已接入其他服务，请使用独立的 Bot。",
-    https_required: "绑定 Telegram 需要通过 HTTPS 打开面板。",
+    https_required: "请通过 HTTPS 打开面板。",
+    uninstall_busy: "请先结束终端和检测任务，再申请卸载。",
+    job_pending: "该节点已有卸载任务，请返回设置查看进度。",
+    unavailable: "当前节点不支持远程卸载，请返回设置刷新节点状态。",
     telegram_send_failed: "Bot 未能发送请求，请检查私聊是否可用。",
     failed: "Bot 发送确认消息失败，请检查私聊是否可用后重试。",
     setup_expired: "绑定请求已失效，请重新登录后再试。",
@@ -100,17 +103,27 @@ window.telegramUI = (() => {
     const part = name => view.querySelector(".tg-" + name);
     if (data.link) {
       if (!/^https:\/\/t\.me\/\w+\?start=[\w-]{1,64}$/.test(data.link)) throw new Error("invalid_link");
-      const qr = qrcode(0, "M");
+      // ECC H (~30% recovery) keeps the code scannable with a center badge.
+      const qr = qrcode(0, "H");
       qr.addData(data.link);
       qr.make();
-      part("qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+      const qrBox = part("qr");
+      qrBox.innerHTML = qr.createSvgTag({ cellSize: 4, margin: 16, scalable: true });
+      const badge = document.createElement("span");
+      badge.className = "tg-qr-match";
+      badge.textContent = String(data.match).replace(/^(\d{3})(\d{3})$/, "$1 $2");
+      qrBox.appendChild(badge);
       part("open").href = data.link;
       part("stop").onclick = () => controller.abort();
     } else {
       part("qr").remove();
       part("actions").remove();
     }
-    part("check").textContent = "核对码 " + data.match;
+    // The login QR already carries the match code in its center badge; showing
+    // it again as text is redundant. Approval/bind dialogs keep the text number.
+    const checkEl = part("check");
+    if (container === loginRequest) checkEl.remove();
+    else checkEl.textContent = "核对码 " + data.match;
     part("status").textContent = prompt;
     container.replaceChildren(view);
     const update = () => {
@@ -142,9 +155,14 @@ window.telegramUI = (() => {
   const loginRequest = el("tg-login-request");
   const refresh = el("tg-login-refresh");
   let signIn;
+  // Keep the active login QR alive across login-method tab switches so returning
+  // to Telegram reuses the same code instead of requesting a new one.
+  let loginLive = false, loginExpires = 0;
   function stop() {
     signIn?.abort();
     signIn = null;
+    loginLive = false;
+    loginExpires = 0;
     loginRequest.replaceChildren();
     show("tg-login-refresh", false);
     message("tg-login-error");
@@ -158,7 +176,6 @@ window.telegramUI = (() => {
   el("login-reveal").onclick = () => revealPassword(el("login-password").type === "password");
 
   function selectLogin(scan) {
-    stop();
     revealPassword(false);
     el("login-form").reset();
     show("login-totp-wrap", false);
@@ -169,7 +186,8 @@ window.telegramUI = (() => {
       tab.tabIndex = active ? 0 : -1;
       show(tab.getAttribute("aria-controls"), active);
     }
-    if (scan) startScan();
+    // Reuse a still-valid login QR when returning to the Telegram tab.
+    if (scan && !(loginLive && Date.now() < loginExpires && loginRequest.childElementCount)) startScan();
   }
 
   async function login(enabled) {
@@ -191,6 +209,7 @@ window.telegramUI = (() => {
     signIn?.abort();
     const controller = signIn = new AbortController();
     const { signal } = controller;
+    loginLive = false;
     refresh.disabled = true;
     show("tg-login-refresh", true);
     try {
@@ -202,10 +221,14 @@ window.telegramUI = (() => {
       }
       message("tg-login-error");
       show("tg-login-refresh", false);
-      await challenge(loginRequest, data, controller, "扫码后点「开始」，核对号码并确认。");
+      loginLive = true;
+      loginExpires = data.expires_at;
+      await challenge(loginRequest, data, controller, "扫码后在 Telegram 中确认登录。");
+      loginLive = false;
       if (!signal.aborted && !state.loggedIn) showApp();
     } catch (e) {
       if (signIn !== controller) return;
+      loginLive = false;
       if (e.message === "telegram_disabled") { login(false); return; }
       const status = signal.aborted ? "已取消扫码登录" : e.message === "expired" ? "二维码已过期" : reason(e);
       message("tg-login-error", status);
@@ -237,7 +260,7 @@ window.telegramUI = (() => {
     audit: "查看完整来源 IP", revoke: "下线登录设备", archive: "R2 审计归档",
   };
   let approval;
-  async function approve(purpose, target, {device, grant_hours,action,plugin,pluginLabel,signal:owner} = {}) {
+  async function approve(purpose, target, {device, grant_hours,action,plugin,pluginLabel,mode,signal:owner} = {}) {
     if (dialog.open || owner?.aborted) return null;
     const controller = approval = new AbortController();
     const { signal } = controller;
@@ -246,7 +269,9 @@ window.telegramUI = (() => {
     const cancel = el("tg-approve-cancel");
     const container = el("tg-approve-request");
     const operation = purpose === "plugin" && sshActions[action];
-    el("tg-approve-title").textContent = operation?.title || purposes[purpose] || "Telegram 授权";
+    el("tg-approve-title").textContent = purpose === "uninstall"
+      ? (mode === "remote" ? "确认远程卸载 Agent" : "确认生成卸载命令")
+      : operation?.title || purposes[purpose] || "Telegram 授权";
     const field = ({audit:"audit_id",revoke:"device_id",archive:"target"})[purpose] || "server_id";
     const name = field === "server_id" && state.servers.get(target)?.name;
     el("tg-approve-info").textContent = purpose === "audit" ? "审计记录 #" + target
@@ -254,6 +279,7 @@ window.telegramUI = (() => {
         : [device?.device || "未知设备",device?.ip].filter(Boolean).join(" · "))
       : purpose === "archive" ? ({enable:"启用自动归档",disable:"停用自动归档",run:"立即归档"})[target]
       : purpose === "plugin" ? [name,target,pluginLabel,operation?.detail].filter(Boolean).join(" · ")
+      : purpose === "uninstall" ? [name,target,"卸载成功后永久移除节点和历史指标"].filter(Boolean).join(" · ")
       : grant_hours ? [name,target,grant_hours + " 小时"].filter(Boolean).join(" · ") : target || "";
     message("tg-approve-error");
     container.textContent = "正在向 Telegram 发送请求…";
@@ -263,7 +289,8 @@ window.telegramUI = (() => {
     dialog.showModal();
     try {
       const data = await request("/api/telegram/start", purpose === "plugin"
-        ? {purpose,server_id:target,action,plugin} : {purpose,[field]:target,grant_hours}, signal);
+        ? {purpose,server_id:target,action,plugin} : purpose === "uninstall"
+        ? {purpose,server_id:target,mode} : {purpose,[field]:target,grant_hours}, signal);
       signal.throwIfAborted();
       const result = await challenge(container, data, controller, "请打开 Telegram，核对操作和下方号码后确认。");
       if (!result.proof) throw new Error("invalid_proof");

@@ -27,6 +27,7 @@ const APPROVAL_ACTIONS = {
   enable: ["terminal", "terminal.authorize"],
   terminal: ["terminal", "terminal.authorize"],
   plugin: ["operation", "plugin.authorize"],
+  uninstall: ["operation", "server.uninstall"],
   audit: ["operation", "audit.reveal"],
   revoke: ["operation", "session.revoke"],
 };
@@ -747,6 +748,7 @@ export class Auth {
     if (category === "terminal" && grantHours(Number(row.action_target))) detail.grant_hours = Number(row.action_target);
     if (reason) detail.reason = reason;
     if (row.audit_id) detail.audit_id = row.audit_id;
+    if (row.purpose === "uninstall") detail.scope = row.action_target.split(":")[0];
     if (row.purpose === "revoke") detail.scope = row.action_target === "others" ? "others" : "one";
     if (row.purpose === "plugin") {
       const release = bindingRelease(row.action_target);
@@ -894,7 +896,7 @@ export class Auth {
         }
         return this.start(c,purpose,null,context);
       }
-      if (!["enable","terminal","totp","disable","audit","revoke","archive","plugin"].includes(purpose)) return error("invalid_purpose", 400);
+      if (!["enable","terminal","totp","disable","audit","revoke","archive","plugin","uninstall"].includes(purpose)) return error("invalid_purpose", 400);
       if (!this.active(session.id)) return error("unauthorized",401);
       let actionTarget = "", device = null;
       if (purpose === "revoke") {
@@ -923,9 +925,19 @@ export class Auth {
         // Pre-upgrade requests have no target and cannot grant longer access.
         actionTarget = String(hours);
       }
-      const needsServer = terminal || purpose === "plugin";
+      const needsServer = terminal || purpose === "plugin" || purpose === "uninstall";
       const server = needsServer && typeof server_id === "string" ? this.hub.serverRow(server_id) : null;
       if (needsServer && !server) return error("server not found", 404);
+      if (purpose === "uninstall") {
+        if (url.protocol !== "https:" || request.headers.get("origin") !== url.origin)
+          return error("forbidden",403);
+        if (!["remote","manual"].includes(body.mode) ||
+            Object.keys(body).some(k => !["purpose","server_id","mode"].includes(k)))
+          return error("invalid_target",400);
+        const blocked = this.hub.uninstalls.blocked(server_id,body.mode);
+        if (blocked) return error(blocked,409);
+        actionTarget = this.hub.uninstalls.target(server_id,body.mode);
+      }
       if (purpose === "plugin") {
         const release = summaryRelease("plugin" in body ? body.plugin : sshSummary.id);
         if (!release || !isSummaryAction(body.action) ||
@@ -946,7 +958,7 @@ export class Auth {
           audit_context:JSON.stringify(context), audit_id:auditId, action_target:actionTarget }, "limited", "rate_limited");
         return limited();
       }
-      if (purpose === "plugin") this.challengeEvent({
+      if (purpose === "plugin" || purpose === "uninstall") this.challengeEvent({
         purpose, server:server.id, server_name:server.name, audit_context:JSON.stringify(context), action_target:actionTarget,
       }, "pending");
       return this.start(c,purpose,session,context,server,auditId,actionTarget,device);

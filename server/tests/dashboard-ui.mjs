@@ -3,6 +3,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import {once} from "node:events";
+import {setTimeout as sleep} from "node:timers/promises";
 import {createRequire} from "node:module";
 import WebSocket from "ws";
 import {startLocalWorker} from "./auth-fixture.mjs";
@@ -24,7 +25,13 @@ async function connect(base, node, sample, agents, plugins = []) {
   agents.push(ws);
   await once(ws,"open",{signal:AbortSignal.timeout(5000)});
   const send = msg=>ws.send(JSON.stringify(msg));
-  send({type:"hello",hostname:node.name,os:"Linux",agent_version:"0.7.0",capabilities:["plugins_v1"],plugins});
+  ws.demand = [];
+  ws.on("message", data => {
+    const frame = JSON.parse(data);
+    if (frame.type === "metric_demand") ws.demand.push(frame.mode);
+  });
+  send({type:"hello",hostname:node.name,os:"Linux",agent_version:"0.7.0",report_interval_secs:5,
+    capabilities:["plugins_v1","report_interval_v1","adaptive_metrics_v1"],plugins});
   send({type:"metrics",ts:Date.now(),mem_total:1000,disk_used:100,disk_total:1000,...sample});
   // A timestamped ping goes through the same Hub as the metrics frame.
   send({type:"ping",ts:789});
@@ -85,6 +92,12 @@ test("dashboard uses live Agent locations and history, handles globe controls an
     const planet = page.locator("#planet");
     const cards = page.locator("#grid .card");
     await marker.waitFor();
+    async function expectModes(...modes) {
+      const read = () => agents.map(ws => ws.demand.at(-1));
+      for (let n=0; n<100 && read().some((mode,i) => mode!==modes[i]); n++) await sleep(25);
+      assert.deepEqual(read(),modes);
+    }
+    await expectModes("overview","overview");
     assert.match(await page.title(),/FeatherProbe 羽毛探针/);
     await page.locator(".side-brand img").evaluate(el=>el.decode());
     assert.equal(await page.getAttribute('link[rel=icon][type="image/svg+xml"]',"href"),"/mark.svg");
@@ -146,9 +159,12 @@ test("dashboard uses live Agent locations and history, handles globe controls an
     await page.click('[data-map="filter"]');
     assert.equal(await cards.count(),2);
     assert.doesNotMatch(await page.innerText("#grid"),/Pending/);
-    assert.equal(await marker.getAttribute("aria-pressed"),"true");
+    assert.equal(await page.innerText("#atlas-clear"),"Tokyo ×");
+    assert.equal(await page.locator("#nodes-panel").isVisible(),true);
+    assert.equal(await page.locator("#grid [data-health-id]:visible").count(),2);
     await page.click("#atlas-clear");
     assert.equal(await cards.count(),3);
+    await page.click('[data-nav="overview"]');
     await page.click("#map-places");
     assert.equal(await page.locator("#atlas-rows [data-place]").count(),2);
     await page.click('#atlas-rows [data-place="unknown"]');
@@ -156,14 +172,30 @@ test("dashboard uses live Agent locations and history, handles globe controls an
     await page.click('[data-map="close"]');
 
     // Server shortcuts always land on the overview, even with exactly one plugin.
-    await page.waitForSelector('#grid [data-node-plugin="featherprobe-media"]');
+    await page.waitForSelector('#grid [data-node-plugin="featherprobe-media"]', {state:"attached"});
     await page.click(`[data-quick="${nodes[0].id}"] b`);
     await page.waitForSelector('#drawer [data-detail-panel="overview"] #d-metrics');
     assert.equal(await page.innerText("#d-name"),"Tokyo A");
     assert.equal(await page.innerText("#d-plugin-count"),"1");
+    await expectModes("detail","overview");
+    // Simulate a background tab even in headless Chrome, which keeps all
+    // pages visible. Dispatch the real Page Visibility event in the panel.
+    for (const hidden of [true, false]) {
+      await page.evaluate(value => {
+        if (value) Object.defineProperty(document,"hidden",{configurable:true,value});
+        else delete document.hidden;
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+      await expectModes(...(hidden ? ["idle","idle"] : ["detail","overview"]));
+    }
     await page.click('[data-detail-tab="plugins"]');
     await page.waitForSelector('#d-plugin-panel [data-node-plugin="featherprobe-media"]');
     await page.click("#drawer-close");
+    await expectModes("overview","overview");
+    await page.click("#pause-btn");
+    await expectModes("idle","idle");
+    await page.click("#pause-btn");
+    await expectModes("overview","overview");
     assert.ok(await planet.isVisible());
 
     await page.click('[data-nav="servers"]');
@@ -179,8 +211,10 @@ test("dashboard uses live Agent locations and history, handles globe controls an
     await page.click('[data-nav="overview"]');
     await marker.waitFor();
     await moving();
-    await page.click("#np-theme");
     assert.ok(await page.locator("html.dark #planet").isVisible());
+    await page.click("#np-theme");
+    assert.ok(await page.locator("html:not(.dark) #planet").isVisible());
+    await page.click("#np-theme");
     for (const width of [1440,1024,768,390,320]) {
       await page.setViewportSize({width,height:850});
       await marker.waitFor();

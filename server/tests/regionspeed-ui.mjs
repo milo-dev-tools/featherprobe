@@ -158,6 +158,7 @@ test("local panel requires a matching one-use confirmation and allows cancellati
     const elements=document.querySelectorAll(".pr-region-speed,.rs-site,.rs-direction,.rs-options,.pr-config,#pr-benchmark,.rs-summary");
     return [document.documentElement,...elements].filter(e=>e.clientWidth<e.scrollWidth).map(e=>e.className||e.id);
   }),[]);
+  await page.addInitScript(() => localStorage.setItem("np-theme","light"));
   await page.goto(origin);
   await page.waitForSelector(".pr-region-speed");
   await page.waitForSelector("#pr-run:enabled");

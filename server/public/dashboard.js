@@ -140,7 +140,10 @@ const dashboard = (() => {
         el("search").value="";state.filter="all";
         const label=el("atlas-clear");
         label.textContent=groups.get(selected).city+" ×";
-        label.classList.remove("hidden");render();
+        label.classList.remove("hidden");
+        setNavActive("servers");
+        showView("servers");
+        render();
         el("nodes-panel").scrollIntoView({block:"start"});
         label.focus({preventScroll:true});
       }

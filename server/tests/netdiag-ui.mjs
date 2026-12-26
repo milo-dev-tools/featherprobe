@@ -155,6 +155,7 @@ test("loopback panel requires manual external selections, explains disclosure an
     const elements=document.querySelectorAll(".pr-netdiag,.nd-family,.nd-local,.nd-neighbor,.pr-config,.nd-checks");
     return [document.documentElement,...elements].filter(e=>e.clientWidth<e.scrollWidth).map(e=>e.className||e.id);
   }),[]);
+  await page.addInitScript(() => localStorage.setItem("np-theme","light"));
   await page.goto(origin);
   await page.waitForSelector(".pr-netdiag");
   await page.waitForSelector("#pr-run:enabled");

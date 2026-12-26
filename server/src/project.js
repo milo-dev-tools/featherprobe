@@ -3,7 +3,9 @@ import {downloadImage, imagePath, parseFeed, visibleFeed} from "./project-ads.js
 
 // Kept in sync with server/package.json by tests/project.mjs.
 export const PANEL_VERSION = "0.1.0";
-const TTL = 300_000;
+const REGISTRATION_TTL = 300_000;
+const FEED_TTL = 60_000;
+const RETRY_TTL = 30_000;
 
 function projectOrigin(value) {
   try {
@@ -61,7 +63,7 @@ export class PanelProject {
         .then(entries => {
           const now = Date.now();
           const changes = (entries || []).flatMap(e => [e.start, e.end]).filter(t => t > now);
-          this.cache = {entries, expires:Math.min(now + (entries ? TTL : 30000), ...changes)};
+          this.cache = {entries, expires:Math.min(now + (entries ? FEED_TTL : RETRY_TTL), ...changes)};
         }).finally(() => { this.loading = null; });
     }
     if (this.loading) await this.loading;
@@ -72,14 +74,18 @@ export class PanelProject {
     const base = {panel:PANEL_VERSION, entries:[], registration:"off"};
     if (!this.origin) return {...base, status:this.env.PROJECT_URL ? "invalid" : "off"};
     // Only the signed-in project check may opt in to domain registration.
-    if (!this.pending && (refresh || !this.registration || Date.now() >= this.registration.expires)) {
+    if (!this.pending && (!this.registration || Date.now() >= this.registration.expires ||
+        (refresh && this.registration.value === "failed"))) {
       this.pending = this.register().catch(() => "failed").then(value => {
-        this.registration = {value, expires:Date.now() + TTL};
+        this.registration = {value, expires:Date.now() + REGISTRATION_TTL};
       }).finally(() => { this.pending = null; });
     }
     const [entries] = await Promise.all([this.entries(refresh), this.pending]);
     const now = Date.now();
+    // A tab reading a shared snapshot should check again when that snapshot
+    // expires, not start another full polling interval from the time of read.
     return {...base, status:entries ? "ok" : "failed", registration:this.registration.value, now,
+      refreshAfterMs:Math.max(0, this.cache.expires - now),
       entries:visibleFeed(entries || [], now)};
   }
 

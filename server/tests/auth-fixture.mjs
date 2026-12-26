@@ -16,7 +16,7 @@ function local(origin) {
   return origin;
 }
 
-export async function startLocalWorker({ password, vars = {}, allowedOrigins = [], mockJson = {}, mockFiles = {}, archive = false,
+export async function startLocalWorker({ password, vars = {}, allowedOrigins = [], mockJson = {}, mockFiles = {}, archive = false, httpsPanel = false,
   testPluginPublicKey, omitBundledPlugin, testMedia }) {
   allowedOrigins.forEach(local);
   if (testPluginPublicKey !== undefined && !/^[a-f0-9]{64}$/.test(testPluginPublicKey))
@@ -45,6 +45,8 @@ bucket_name = "audit-local-fixture"
     // Snapshot the source and plugin catalog. Local edits must not reset
     // test WebSockets through Wrangler hot reload during TOTP waits.
     cpSync(join(root, "src"), "server/src", { recursive: true });
+    cpSync("public/renewal-calendar.js", "server/public/renewal-calendar.js");
+    cpSync("public/health.js", "server/public/health.js");
     for (const previous of ["benchmark/0.1.0","benchmark/0.2.0","load/0.2.0","ipquality/0.1.0"]) {
       const path = join("public/plugins", previous, "plugin.json");
       cpSync(join(root, path), join("server", path));
@@ -73,7 +75,15 @@ bucket_name = "audit-local-fixture"
     const config = { ...vars, ADMIN_PASSWORD: password, SESSION_SECRET: randomUUID() };
     writeFileSync(".dev.vars", Object.entries(config).map(([k,v]) => k + "='" + v + "'").join("\n"));
     writeFileSync("src/index.js", `
-      export { default, Hub } from "../server/src/index.js";
+      ${httpsPanel ? `
+      // Simulate TLS termination only at this disposable loopback boundary.
+      import edge from "../server/src/index.js";
+      export { Hub } from "../server/src/index.js";
+      export default {fetch(req,env) {
+        const url=new URL(req.url);
+        url.protocol="https:";url.hostname="127.0.0.1";url.port="9443";
+        return edge.fetch(new Request(url,req),env);
+      }};` : 'export { default, Hub } from "../server/src/index.js";'}
       // Isolated test issuer, only in this temporary local Worker entry.
       ${testPluginPublicKey ? 'import {KEYS} from "../server/src/plugin-release.js"; KEYS.generic = '+JSON.stringify(testPluginPublicKey)+';' : ''}
       ${testMedia ? 'import {KEYS as mediaKeys} from "../server/src/plugin-release.js"; mediaKeys.media = '+JSON.stringify(testMedia.key)+';' : ''}

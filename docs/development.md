@@ -28,7 +28,7 @@ cp -n .dev.vars.example .dev.vars
 
 ```bash
 cd agent
-cargo build --release
+cargo build --locked --release
 FEATHERPROBE_SERVER=http://127.0.0.1:8787 FEATHERPROBE_SERVER_ID='<节点 ID>' \
 FEATHERPROBE_TOKEN='<节点令牌>' ./target/release/featherprobe-agent
 ```
@@ -60,11 +60,12 @@ npm --prefix server run test:usage
 npm --prefix server run test:audit
 ```
 
-在隔离的 Linux 测试机上运行真实 Agent，验证 WebSocket 握手、指标、终端、重连和内存占用。
+在隔离的 Linux 测试机上，用当前源码构建 Agent，验证 WebSocket 握手、自适应上报、指标、终端、重连和内存占用。构建依赖仓库中的 `server/public/uninstall-agent.sh`。已发布的 0.14.0 尚未包含全部新协议。
 
 ```bash
-python3 agent/tests/test_agent.py
-node tests/e2e-full.mjs
+cargo build --locked --release --manifest-path agent/Cargo.toml
+python3 agent/tests/test_agent.py agent/target/release/featherprobe-agent
+FEATHERPROBE_TEST_AGENT="$PWD/agent/target/release/featherprobe-agent" node tests/e2e-full.mjs
 ```
 
 ## 架构与协议
@@ -81,13 +82,14 @@ Linux Agent ── 出站 WSS ──► Worker + Hub ◄── WSS ── 浏览
 ### 连接和指标
 
 - Agent 连接 `/ws/agent`，以 `Authorization: Bearer <token>` 和 `X-Server-Id` 鉴权。首条 `hello` 包含主机名、操作系统、内核、CPU 和存活终端。Worker 根据 `request.cf` 和 `CF-Connecting-IP` 记录网络位置、运营商和出口 IP。
-- Agent 按[实际间隔](../server/README.md#指标上报间隔心跳)发送 `metrics`，包括 CPU、内存、磁盘、网络速率和累计量、负载、运行时间、TCP 连接数、进程数及 `latency_ms`。旧版未上报延迟时，面板显示「—」。
+- Agent 按[实际间隔](../server/README.md#指标上报间隔心跳)发送 `metrics`，包括 CPU、内存、磁盘、网络速率和累计量、负载、运行时间、TCP 连接数、进程数及 `latency_ms`。`iowait_pct` 和 `steal_pct` 来自 CPU 计数差，`cpu_psi`、`mem_psi`、`io_psi` 是 Linux PSI 的 `some avg10`。这五项都是 0 至 100 的百分比，无法采集时省略。
+- [健康分](operations.md#健康分怎么算)共用 `server/public/health.js`。登录后的节点快照包含 `health_history`。每次 30 秒历史采样后，`metrics` 消息可在顶层附带更新的 `health_history`，包含 `observed_ms`、`offline_ms`、`outages` 和 `jitter_ms`。其余帧复用上次摘要。公开状态墙只增加 `health_score`。在 `server/` 下运行 `npm run test:health`，安装 Chrome 和 `playwright-core` 后可同时运行浏览器测试。
 - 浏览器带会话 Cookie 连接 `/ws/browser`。初始 `snapshot` 包含终端注册表，随后接收实时指标、上下线及告警事件。
-- Hub 每次收到指标都会推送给在线面板并检查阈值。历史按服务端接收时间采样，每台每 30 秒最多一个点。当前样本和 `last_seen` 同步落盘，每 10 分钟归档一组。断线时补写最近接收时间，历史保留 7 天，每小时最多清理一次。[存储格式和用量回放](cloudflare-usage.md#免费版用量回放)
+- Hub 每次收到指标都会推送给在线面板并检查阈值。历史按服务端接收时间约每 30 秒采样一次。相邻两点合并更新 `last_seen` 和历史，待写点随 WebSocket 连接附件保留，每 10 分钟归档一组。断线时补写待写点和最近接收时间，历史保留 7 天，每小时最多清理一次。[存储格式和用量回放](cloudflare-usage.md#免费版用量回放)
 
 ### 保活与终端
 
-Agent 每 20 秒发送 WebSocket Ping。连接约 0.3 秒后发送首个文本 `{"type":"ping"}`，之后每 30 秒发送一次。Hub 使用 `setWebSocketAutoResponse` 自动回复 `{"type":"pong"}`，Agent 计算往返时间并随指标上报。Agent 连续 60 秒没有入站消息时主动重连。浏览器每 25 秒发送文本心跳，连续 65 秒未收到消息时重连。
+Agent 每 20 秒发送 WebSocket Ping。自适应上报期间，空闲采样若省略指标消息也会发送协议 Ping。连接约 0.3 秒后发送首个文本 `{"type":"ping"}`，之后每 30 秒发送一次。Hub 使用 `setWebSocketAutoResponse` 自动回复 `{"type":"pong"}`，Agent 计算往返时间并随指标上报。Agent 连续 60 秒没有入站消息时主动重连。浏览器每 25 秒发送文本心跳，连续 65 秒未收到消息时重连。
 
 [授权](telegram-auth.md#登录与终端)后，终端使用 JSON 控制消息 `term_open`、`term_attach`、`term_resize` 和 `term_close`。输入输出使用二进制帧。
 

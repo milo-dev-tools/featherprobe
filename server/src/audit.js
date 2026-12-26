@@ -13,8 +13,8 @@ const DETAILS = new Set([
   "reason", "verification", "grant_hours", "grant_expires_at", "new_device", "new_region", "from", "to", "seconds", "source",
   "notifications", "schedule", "interval_min", "plugin", "version", "from_version", "items", "disk_mib", "network_mib", "ip", "duration_ms", "group", "threshold", "cooldown_min",
   "share_hours", "include_text", "reviewed",
-  "tg_enabled", "webhook_enabled", "telegram_changed", "webhook_changed", "channel",
-  "audit_id", "stage", "source_changed", "category", "rows", "files", "scope", "revoked",
+  "tg_enabled", "webhook_enabled", "telegram_changed", "webhook_changed", "channel", "renewal_date", "cycle", "auto_renew",
+  "audit_id", "stage", "source_changed", "category", "rows", "files", "scope", "revoked", "allow_plugin_install",
 ]);
 const clean = (s, max = 80) => typeof s === "string" ? s.replace(/[\x00-\x1f\x7f]/g, " ").trim().slice(0, max) : "";
 const uuid = value => typeof value === "string" && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(value) ? value : "";

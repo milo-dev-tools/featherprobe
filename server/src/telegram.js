@@ -84,6 +84,7 @@ export async function unregisterBot(env, origin, token) {
 const actions = {
   bind: ["绑定 Telegram", "确认绑定", "绑定后可使用此账号登录面板并批准终端访问。"],
   login: ["登录管理面板", "确认登录", "确认后发起请求的浏览器将获得管理员权限。"],
+  uninstall: ["彻底卸载探针", "确认卸载", "停止并移除探针、配置、受管插件和采集器。清理成功后永久删除面板节点、历史指标、告警和插件报告，撤销分享链接。保留审计日志和自管文件。"],
   enable: ["开启终端权限", "确认开启", "此服务器将开启终端权限。当前登录可连接终端并执行命令。"],
   terminal: ["连接终端", "授权连接", "允许当前登录连接该服务器的终端并执行命令。"],
   disable: ["关闭 Telegram 验证", "确认关闭", "关闭后此账号将无法扫码登录或批准终端访问。"],
@@ -132,6 +133,8 @@ function messageId(value) {
 function approvalTarget({ purpose, server, server_name, audit_id, action_target, plugin }, device) {
   if (server) {
     const lines = [`服务器  ${line(server_name)}`, `节点 ID  ${line(server)}`];
+    if (purpose === "uninstall")
+      lines.push(action_target?.startsWith("remote") ? "执行方式  在线远程卸载" : "执行方式  在独立 SSH 中手动执行");
     if (["enable","terminal"].includes(purpose) && ["12","24"].includes(action_target))
       lines.push(`连接授权  最长 ${action_target} 小时，随当前登录失效`);
     if (purpose === "plugin") {
@@ -205,6 +208,13 @@ const pluginFailures = {
 };
 
 function approvalResult(row, status, details, plugin) {
+  if (row.purpose === "uninstall") {
+    if (status === "running") return row.action_target === "manual"
+      ? "已签发一次性卸载命令，等待你在 VPS 执行。" : "已发起卸载，等待节点确认清理结果。";
+    if (status === "success") return "节点已确认卸载成功，面板记录已移除。";
+    if (status === "expired") return "请求已过期，未确认清理成功，面板记录已保留。";
+    if (status === "failed") return "未能确认卸载成功，面板记录已保留。请检查 VPS 和面板任务状态。";
+  }
   switch (status) {
     case "approved": return "已确认，等待面板执行。";
     case "denied": return "已拒绝。";

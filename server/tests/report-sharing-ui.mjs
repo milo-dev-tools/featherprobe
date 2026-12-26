@@ -23,7 +23,15 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
   assert.match(String(ready),/本地演示/);
   const browser = await chromium.launch({channel:"chrome"});
   t.after(() => browser.close());
-  const context = await browser.newContext({permissions:["clipboard-read","clipboard-write"],reducedMotion:"reduce"});
+  const context = await browser.newContext({reducedMotion:"reduce"});
+  // Check the copied link without reading or replacing the user's clipboard.
+  await context.addInitScript(() => {
+    let copied = "";
+    Object.defineProperty(navigator,"clipboard",{configurable:true,value:{
+      async writeText(text) { copied = String(text); },
+      async readText() { return copied; },
+    }});
+  });
   const errors = [];
   context.on("page",page => page.on("pageerror",err=>errors.push(err.message)));
   const page = await context.newPage();
@@ -44,6 +52,18 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
     assert.ok(await dialog.evaluate(el => el.clientWidth >= el.scrollWidth));
     assert.equal(await page.evaluate(()=>document.activeElement.id),"rs-close");
   };
+  const checkQuality = async report => {
+    const card = report.locator(".iq-report");
+    await card.waitFor();
+    const table = card.locator('[role="table"][aria-label="IPv4 IP 质量四源对照"]');
+    assert.deepEqual(await table.locator('[role="columnheader"]').allTextContents(),
+      ["指标","ScoreIP","IP99","FFraud","ipto"]);
+    const scores = table.locator('[role="row"]').filter({hasText:"风险分"});
+    assert.deepEqual(await scores.locator('[role="cell"]').allTextContents(),["35","72","12","—"]);
+    assert.match(await card.innerText(),/分类有分歧/);
+    assert.match(await card.locator(".iq-off").innerText(),/IPv6\s*未取得出口地址/);
+    assert.doesNotMatch(await card.innerText(),/summary|notice| · 0|scoreip_v4/);
+  };
   const urls = new Map();
   for (const [node,plugin,width,hours] of [
     ["jp","media",375,24],["de","trace",1440,1],["hk","load",768,168],["de","backtrace",320,24],["hk","ipquality",375,1],
@@ -59,12 +79,11 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
     if (plugin==="ipquality") {
       assert.equal(await page.locator(".pr-name p").count(),0);
       assert.match(await dialog.innerText(),/公网 IP 默认隐藏/);
-      const card=await page.innerText("#pr-output .pr-quality");
-      assert.match(card,/IP 质量综合评估/);
-      assert.match(card,/需要关注/);
-      assert.match(card,/IPv6 出口的分类不一致/);
-      assert.match(card,/35 分/);
-      assert.doesNotMatch(card,/summary|notice| · 0/);
+      const output = page.locator("#pr-output");
+      await checkQuality(output);
+      assert.match(await output.innerText(),/203\.0\.113\.7/);
+      assert.match(await output.innerText(),/AS64500 · Example Cloud/);
+      assert.ok(await dialog.locator("[type=submit]").isDisabled());
       await page.check("#rs-review");
     }
     if (plugin==="load") {
@@ -127,11 +146,10 @@ test("report sharing from the runner and server share-card manager", {skip:!chro
     if (plugin==="media") assert.match(await publicPage.textContent("#report"),/Netflix/);
     if (plugin==="ipquality") {
       assert.equal(created.include_text,false);
-      const report=await publicPage.innerText("#report");
-      assert.match(report,/IP 质量综合评估/);
-      assert.match(report,/需要关注/);
-      assert.match(report,/分类不一致/);
-      assert.doesNotMatch(report,/203\.0\.113|2001:db8|EXAMPLE-NET|排名|summary|notice|scoreip_v4/);
+      const report=publicPage.locator("#report");
+      await checkQuality(report);
+      assert.match(await report.innerText(),/出口地址已隐藏/);
+      assert.doesNotMatch(await report.textContent(),/203\.0\.113|2001:db8|AS64500|Example Cloud|EXAMPLE-NET|排名|summary|notice|scoreip_v4/);
     }
     if (plugin==="trace") assert.doesNotMatch(await publicPage.textContent("#report"),/192\.0\.2\./);
     await publicPage.close();

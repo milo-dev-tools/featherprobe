@@ -8,7 +8,7 @@ keep_vars = true
 [assets]
 directory = "./server/public"
 binding = "ASSETS"
-run_worker_first = ["/api/*", "/ws/*", "/share", "/share/", "/share.html", "/agent/*", "/plugins/*"]
+run_worker_first = ["/api/*", "/ws/*", "/share", "/share/", "/share.html", "/wall", "/wall/", "/wall.html", "/agent/*", "/plugins/*"]
 
 [[durable_objects.bindings]]
 name = "HUB"

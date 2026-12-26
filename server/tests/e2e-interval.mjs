@@ -92,10 +92,10 @@ const create = (name, report_interval) => api("servers", "POST", { name, report_
 const patch = (id, report_interval) => api("servers/" + id, "PATCH", { report_interval }).then(r => r.server);
 const read = async id => (await api("servers")).servers.find(s => s.id === id);
 
-async function connect(server) {
+async function connect(server, hidden = false) {
   const kind = server ? "agent" : "browser";
   const headers = server ? { "x-server-id": server.id, authorization: "Bearer " + server.token } : { cookie, origin: base };
-  const ws = new WebSocket(base.replace("http:", "ws:") + "/ws/" + kind, { headers });
+  const ws = new WebSocket(base.replace("http:", "ws:") + "/ws/" + kind + (hidden ? "?hidden=1" : ""), { headers });
   sockets.push(ws);
   const messages = [];
   ws.on("message", data => messages.push(JSON.parse(data)));
@@ -118,7 +118,10 @@ async function connect(server) {
   async function command(seconds) {
     assert.deepEqual(await take("set_report_interval"), { type: "set_report_interval", seconds });
   }
-  return { ws, send, take, flush, command };
+  async function demand(mode, threshold = 85) {
+    assert.deepEqual(await take("metric_demand"), { type:"metric_demand", mode, threshold });
+  }
+  return { ws, send, take, flush, command, demand, messages };
 }
 const hello = { type: "hello", report_interval_secs: 17, capabilities: ["plugins_v1", "report_interval_v1"], plugins: [] };
 function status(s, override, target, actual, pending = false) {
@@ -214,6 +217,46 @@ try {
   assert.ok(applied.some(e => e.ref === saved.ref && e.detail.seconds === 2 && e.actor === "system"));
   assert.ok(!applied.some(e => e.detail.seconds === 5), "stale acknowledgement is never counted as applied");
   console.log("ok - local reset, stale ACK, socket replacement and offline configuration");
+
+  const adaptive = { ...hello, report_interval_secs:5, capabilities:[...hello.capabilities,"adaptive_metrics_v1"] };
+  const a = await connect(pinned);
+  const second = await create("other");
+  const b = await connect(second);
+  a.send(adaptive);
+  b.send(adaptive);
+  await Promise.all([a.demand("overview"), b.demand("overview")]);
+  const view = (tab, visible, detail = null) => tab.send({type:"metric_view", visible, detail});
+  view(browser, true, pinned.id);
+  await a.demand("detail");
+  view(browser, true, pinned.id); // idempotent
+  view(browser, true, {}); // invalid input must not clear selection
+  const tab = await connect();
+  await tab.take("snapshot");
+  view(tab, true, second.id);
+  await b.demand("detail");
+  view(browser, false, pinned.id);
+  await a.demand("overview");
+  tab.ws.close();
+  await Promise.all([a.demand("idle"), b.demand("idle")]);
+  const background = await connect(null, true);
+  await background.take("snapshot");
+  await api("settings/alerts", "PUT", {threshold:62.5});
+  await Promise.all([a.demand("idle",62.5), b.demand("idle",62.5)]);
+  a.send({type:"plugins_updated", capabilities:["plugins_v1"], plugins:[]});
+  await a.flush();
+  assert.equal((await read(pinned.id)).report_adaptive, true);
+  view(browser, true, pinned.id);
+  await Promise.all([a.demand("detail",62.5), b.demand("overview",62.5)]);
+  const replacement = await connect(pinned);
+  replacement.send(adaptive);
+  await replacement.demand("detail",62.5);
+  replacement.ws.close();
+  await browser.take("server_offline", m => m.server_id === pinned.id);
+  await legacy.flush();
+  for (const peer of [legacy, reconnected, a, b])
+    assert.ok(!peer.messages.some(m => m.type === "metric_demand"), "unexpected demand frame");
+  assert.equal((await read(pinned.id)).report_interval,5);
+  console.log("ok - idle, per-node focus, multiple tabs, hidden reconnects, live threshold and legacy peers");
 } finally {
   for (const ws of sockets) ws.terminate();
   await close();

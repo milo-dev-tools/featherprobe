@@ -157,6 +157,7 @@ test("loopback panel requires manual selections, explains disclosure and never o
     const elements=document.querySelectorAll(".pr-mailcheck,.nd-family,.mc-smtp,.mc-smtp>div,.pr-config,.nd-checks");
     return [document.documentElement,...elements].filter(e=>e.clientWidth<e.scrollWidth).map(e=>e.className||e.id);
   }),[]);
+  await page.addInitScript(() => localStorage.setItem("np-theme","light"));
   await page.goto(origin);
   await page.waitForSelector(".pr-mailcheck");
   await page.waitForSelector("#pr-run:enabled");

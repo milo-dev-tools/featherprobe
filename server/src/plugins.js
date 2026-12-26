@@ -62,7 +62,7 @@ function auditStatus(code) {
   if (code === "timeout" || code === "confirmation_expired") return "expired";
   if (code === "cancelled" || code === "server_deleted") return "cancelled";
   if (code === "rate_limited") return "limited";
-  if (["confirmation_required","confirmation_invalid","benchmark_unsupported","management_disabled","install_disabled","policy_denied","tcp_route_disabled","schedule_denied"].includes(code)) return "denied";
+  if (["confirmation_required","confirmation_invalid","benchmark_unsupported","management_disabled","install_disabled","legacy_agent","policy_denied","tcp_route_disabled","schedule_denied"].includes(code)) return "denied";
   return "failed";
 }
 
@@ -155,9 +155,46 @@ export function catalog(entries = registry, listing, previous) {
   });
 }
 
-export function inventory(msg, entries = registry, keepUnknown = false) {
+// Agent 0.14 changed both the namespace and the signed release format.
+// A backport can identify itself with an explicit FeatherProbe inventory.
+// An empty list from an earlier version is not evidence of that support.
+const legacyID = id => typeof id === "string" && id.length <= 48 && /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id);
+const currentID = id => typeof id === "string" && id.length <= 48 && /^featherprobe-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id);
+function legacyReport(plugins, version) {
+  if (!Array.isArray(plugins) || agentAtLeast(version,"0.14.0")) return false;
+  return plugins.some(p => legacyID(p?.id)) ||
+    (canUpdate(version,"0.14.0") && !plugins.some(p => currentID(p?.id)));
+}
+
+// Attachments created before this deployment may still be live. Check the
+// persisted hello without disconnecting the Agent or its open terminals.
+export function legacyAgent(att, row) {
+  if (typeof att?.legacy_agent === "boolean") return att.legacy_agent;
+  if (!att?.connection || !att.plugins_reported_at || agentAtLeast(att.agent_version,"0.14.0")) return false;
+  const hello = JSON.parse(row?.hello_json || "null");
+  return hello?.plugins_reported_at === att.plugins_reported_at &&
+    (Array.isArray(hello.legacy_plugins) || legacyReport(hello.plugins,hello.agent_version));
+}
+
+export function inventory(msg, entries = registry, keepUnknown = false, connection) {
   const supported = Array.isArray(msg.capabilities) && msg.capabilities.includes("plugins_v1");
   const capabilities = supported ? ["plugins_v1"] : [];
+  if (connection?.legacy_agent ?? legacyReport(msg.plugins,connection ? connection.agent_version : msg.agent_version)) {
+    // Display only. Never enroll legacy IDs, carry their digests forward,
+    // or negotiate management, automation and collector capabilities.
+    const info = {capabilities,plugins_reported_at:null,plugins:[],legacy_plugins:[]};
+    if (!supported || !Array.isArray(msg.plugins)) return info;
+    const seen = new Set();
+    for (const item of msg.plugins) {
+      if (!legacyID(item?.id) || !releaseVersion(item.version) ||
+          item.schema_version !== 1 || typeof item.enabled !== "boolean" || seen.has(item.id)) continue;
+      const {id,version,schema_version,enabled} = item;
+      seen.add(id);
+      info.legacy_plugins.push({id,version,schema_version,enabled});
+    }
+    info.plugins_reported_at = Date.now();
+    return info;
+  }
   if (supported && msg.capabilities.includes("plugin_manage_v1")) {
     capabilities.push("plugin_manage_v1");
     if (msg.capabilities.includes("plugin_install_v1")) capabilities.push("plugin_install_v1");
@@ -181,8 +218,7 @@ export function inventory(msg, entries = registry, keepUnknown = false) {
       // A first hello can precede the first catalog refresh, e.g. when
       // moving a node. Retain only bounded inventory values, never a
       // manifest, URL or executable authorization from an Agent.
-      if (keepUnknown && capabilities.includes("plugin_generic_v1") && typeof item?.id === "string" &&
-          item.id.length <= 48 && /^featherprobe-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(item.id) &&
+      if (keepUnknown && capabilities.includes("plugin_generic_v1") && currentID(item?.id) &&
           releaseVersion(item.version) && item.schema_version === 1 &&
           isDigest(item.descriptor_sha256) && typeof item.enabled === "boolean") {
         const {id,version,descriptor_sha256,enabled} = item;
@@ -213,7 +249,7 @@ export function inventory(msg, entries = registry, keepUnknown = false) {
 // already lives in servers.hello_json. Never reuse a previous connection's
 // inventory while the replacement is waiting to send its own hello.
 export function currentPlugins(att, row) {
-  if (!att?.plugins_reported_at) return null;
+  if (!att?.plugins_reported_at || legacyAgent(att,row)) return null;
   if (Array.isArray(att.plugins)) return att.plugins; // pre-v1.1 attachment
   const hello = JSON.parse(row?.hello_json || "null");
   return hello?.plugins_reported_at === att.plugins_reported_at ? hello.plugins : null;
@@ -738,6 +774,10 @@ export class PluginStore {
     if (listing && !this.hub.auth.active(session.id)) return fail("unauthorized", 401);
     const node = this.hub.serverRow(server);
     const manifest = installs ? this.registry.get(id) : this.installed(id,node);
+    const ws = this.hub.agentSocket(server);
+    const att = ws?.deserializeAttachment();
+    if (node && legacyAgent(att,node))
+      return this.operation(request,session,node,action,manifest).reject("legacy_agent",409);
     if (!manifest) return fail("plugin_not_found", 404);
     if (!adapters.has(manifest)) return fail("unsupported_version", 409);
     const { version, schema_version, descriptor_sha256 } = manifest;
@@ -753,9 +793,7 @@ export class PluginStore {
       return reject("plugin_not_found", 404);
     if (listing?.items && !listed) return reject("plugin_not_found", 404);
     if (listed && !sameRelease(manifest,listed.manifest)) return reject("unsupported_version", 409);
-    const ws = this.hub.agentSocket(server);
     if (!ws) return reject("offline", 409);
-    const att = ws.deserializeAttachment();
     // Only this version downloads from the old repository directly. Earlier
     // clients still use the panel's pinned bridge. Keep local controls usable.
     if (listed && (!releaseVersion(att.agent_version) ||
@@ -769,7 +807,7 @@ export class PluginStore {
     if (!att?.connection || !att.capabilities?.includes("plugin_manage_v1")) return reject("management_disabled", 409);
     const plugins = currentPlugins(att, node);
     if (!plugins) return reject("inventory_pending", 409);
-    if (this.pending(server) || this.hub.advanced?.busy(server)) return reject("busy", 409);
+    if (this.hub.uninstalls?.locked(server) || this.pending(server) || this.hub.advanced?.busy(server)) return reject("busy", 409);
     const item = plugins.find(plugin => plugin.id === id);
     if (descriptor_sha256 && item?.version === version && item.descriptor_sha256 !== descriptor_sha256)
       return reject("verification_failed", 409);
@@ -850,7 +888,9 @@ export class PluginStore {
       return this.finish(job, "failed", "unsupported_version");
     if (job.descriptor_sha256 !== (descriptor_sha256 ?? null))
       return this.finish(job, "failed", "verification_failed");
-    const info = inventory(msg, this.registry, true);
+    // A reply to a matched FeatherProbe job may legitimately contain no
+    // entries after an uninstall. It cannot renegotiate the protocol.
+    const info = inventory(msg, this.registry, true, {legacy_agent:!!att.legacy_agent});
     if ((descriptor_sha256 && (msg.version !== version || !info.capabilities.includes("plugin_generic_v1"))) ||
         typeof msg.ok !== "boolean" || !info.plugins_reported_at ||
         !msg.plugins.every(p => object(p) && typeof p.id === "string" && typeof p.enabled === "boolean"))
@@ -917,6 +957,8 @@ export class PluginStore {
     }
     const id = request.method === "GET" ? filter ?? media.id : body?.plugin;
     const manifest = this.installed(id,node);
+    if (request.method === "POST" && legacyAgent(att,node))
+      return this.operation(request,session,node,"run",manifest).reject("legacy_agent",409);
     if (!manifest || (filter !== null && id !== filter)) return fail("invalid_params");
     const current = this.run("server_id=? AND plugin=?", server, id);
     if (request.method === "GET") {
@@ -950,7 +992,7 @@ export class PluginStore {
     const p = normalize(body.params, manifest);
     if (!p) return reject("invalid_params");
     if (!ws) return reject("offline", 409);
-    if (this.hub.advanced?.busy(server)) return reject("busy",409);
+    if (this.hub.uninstalls?.locked(server) || this.hub.advanced?.busy(server)) return reject("busy",409);
     if (pending && (measured || pending.trigger === "manage" || pending.plugin !== id)) return reject("busy", 409);
     const problem=this.readyToRun(node,manifest,att);
     if (problem) return reject(problem,409);
@@ -989,6 +1031,7 @@ export class PluginStore {
 
   readyToRun(node,manifest,att) {
     if (!att?.connection) return "offline";
+    if (legacyAgent(att,node)) return "legacy_agent";
     if (!adapters.has(manifest)) return "unsupported_version";
     const { id, version, schema_version, descriptor_sha256 }=manifest;
     if (!att?.capabilities?.includes("plugins_v1")) return "unsupported_version";
@@ -1016,7 +1059,7 @@ export class PluginStore {
     const att=ws?.deserializeAttachment();
     const problem=this.readyToRun(node,manifest,att);
     if (problem) return problem;
-    if (this.hub.advanced?.busy(node.id) || this.pending(node.id)) return "busy";
+    if (this.hub.uninstalls?.locked(node.id) || this.hub.advanced?.busy(node.id) || this.pending(node.id)) return "busy";
     const last=this.run("server_id=? AND plugin=?",node.id,id);
     if (last && now-last.created_at<limits.min_interval_sec*1000) return "rate_limited";
     const timeout=adapters.get(manifest).timeout(p);

@@ -102,6 +102,25 @@ scenario("existing deployment keeps the normal login even with a bootstrap token
   await page.waitForSelector("#app-view");
 },true);
 
+scenario("panel preferences only open official sponsorship on request without a referrer or opener",
+  async ({page,password,context}) => {
+    await page.fill("#login-password",password);
+    await page.click("#login-form [type=submit]");
+    await page.click('[data-nav="settings"]');
+    await page.click("#settings-tab-panel");
+    const link = page.locator("#settings-panel .pref-info").getByRole("link",{name:/赞助 FeatherProbe 官方/});
+    const target = "https://console.featherprobe.com/sponsor";
+    assert.equal(await link.getAttribute("href"),target);
+    await page.setViewportSize({width:320,height:812});
+    await link.scrollIntoViewIfNeeded();
+    assert.ok(await link.evaluate(a => a.getBoundingClientRect().right <= innerWidth));
+    // The scenario rejects all outside requests. Mock only the deliberate navigation.
+    await context.route(target,route => route.fulfill({contentType:"text/html",body:"<title>Sponsor</title>"}));
+    const [popup] = await Promise.all([context.waitForEvent("page"),link.click()]);
+    await popup.waitForURL(target);
+    assert.ok(await popup.evaluate(() => !window.opener && !document.referrer));
+  },true);
+
 scenario("one-time setup, validation, concurrent tab, skip, terminal lock and re-login",
   async ({page,base,context,password,token,request,fill,submit,finish}) => {
     const stale = await context.newPage();
@@ -177,6 +196,7 @@ scenario("Telegram enrollment, cancelling login and refreshing the QR in place",
     await page.fill("#tg-password",password);
     await page.click("#tg-submit");
     await page.waitForSelector("#tg-settings-request .tg-qr svg");
+    assert.match(await page.innerText("#tg-settings-request .tg-check"),/^核对码 \d{6}$/);
     const url = new URL(await page.getAttribute("#tg-settings-request .tg-open","href"));
     assert.equal(url.origin + url.pathname,"https://t.me/SetupTestBot");
     const webhook = async data => {
@@ -195,19 +215,24 @@ scenario("Telegram enrollment, cancelling login and refreshing the QR in place",
 
     await page.click("#logout-btn");
     const refresh = page.locator("#tg-login-refresh");
+    const badge = page.locator("#tg-login .tg-qr-match");
+    const filter = locator => locator.evaluate(el => getComputedStyle(el).filter);
     const scan = async selector => {
       const started = page.waitForResponse(base+"/api/telegram/start");
       await page.click(selector);
       const data = await (await started).json();
       await page.waitForSelector("#tg-login .tg-open");
       assert.equal(await page.getAttribute("#tg-login .tg-open","href"),data.link);
-      assert.equal(await page.innerText("#tg-login .tg-check"),"核对码 " + data.match);
+      assert.match(data.match,/^\d{6}$/);
+      assert.equal(await badge.innerText(),data.match.slice(0,3) + " " + data.match.slice(3));
+      assert.equal(await filter(badge),"none");
+      assert.equal(await page.locator("#tg-login .tg-check").count(),0);
       assert.equal(await refresh.isVisible(),false);
       return data;
     };
-    const cancel = async (selector,ticket) => {
+    const cancel = async ticket => {
       const stopped = page.waitForResponse(base+"/api/telegram/cancel");
-      await page.click(selector);
+      await page.click("#tg-login .tg-stop");
       assert.equal((await stopped).request().postDataJSON().ticket,ticket);
       const status = await request.post(base+"/api/telegram/status",{data:{ticket}});
       assert.equal((await status.json()).status,"expired");
@@ -216,18 +241,27 @@ scenario("Telegram enrollment, cancelling login and refreshing the QR in place",
       await page.setViewportSize({width,height:812});
       const first = await scan("#login-method-telegram");
       const qr = await page.locator("#tg-login .tg-qr").boundingBox();
-      await cancel("#tg-login .tg-stop",first.ticket);
+      await cancel(first.ticket);
       await refresh.waitFor();
       assert.equal(await refresh.getAttribute("aria-label"),"刷新二维码");
       const button = await refresh.boundingBox();
       assert.ok(Math.abs(button.x + button.width/2 - qr.x - qr.width/2) < 2);
       assert.ok(Math.abs(button.y + button.height/2 - qr.y - qr.height/2) < 2);
       assert.equal(await page.locator("#tg-login a[href]").count(),0);
-      assert.ok(!(await page.textContent("#tg-login")).includes(first.match));
+      assert.match(await filter(page.locator("#tg-login .tg-qr svg")),/^blur\(/);
+      assert.match(await filter(badge),/^blur\(/);
       const next = await scan("#tg-login-refresh");
       assert.notEqual(first.link,next.link);
-      await cancel("#login-method-password",next.ticket);
+      // Switching tabs preserves a valid ticket. Only explicit cancellation revokes it.
+      await page.click("#login-method-password");
       assert.ok(await page.isVisible("#login-form"));
+      assert.equal(await badge.isVisible(),false);
+      await page.click("#login-method-telegram");
+      assert.equal(await page.getAttribute("#tg-login .tg-open","href"),next.link);
       assert.equal(await refresh.isVisible(),false);
+      const status = await request.post(base+"/api/telegram/status",{data:{ticket:next.ticket}});
+      assert.equal((await status.json()).status,"pending");
+      await cancel(next.ticket);
+      await page.click("#login-method-password");
     }
   });

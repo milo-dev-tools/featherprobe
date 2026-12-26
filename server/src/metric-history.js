@@ -1,5 +1,6 @@
-// The newest partial block lives in the same SQLite row as last_seen. Every
-// accepted 30s sample is durable immediately, including across DO eviction.
+// Keep one 30s point on the live socket between SQLite writes. This state
+// survives hibernation. Read it alongside the durable tail and drain it on
+// close, error, replacement, or rotation. Never buffer in DO memory alone.
 // Completed blocks keep their final sample in the original indexed columns.
 // Old, single-sample rows therefore need no backfill or index rebuild.
 const INTERVAL = 30_000;
@@ -53,7 +54,13 @@ export class MetricHistory {
     }
   }
 
+  pending(id) {
+    return this.hub.agentSocket(id)?.deserializeAttachment()?.metric_point;
+  }
+
   latest(row) {
+    const point = this.pending(row.id);
+    if (point) return unpack(point);
     if (row.metric_tail) return unpack(JSON.parse(row.metric_tail).at(-1));
     return (
       this.hub.sql
@@ -68,9 +75,26 @@ export class MetricHistory {
     this.overviewCache = null;
   }
 
-  store(id, now, data) {
+  // A close callback can run after the replacement hello, or after error.
+  // Never append the same sample twice or resurrect a deleted node.
+  flush(att) {
+    const point = att?.metric_point;
+    if (!point) return;
+    const id = att.server_id;
+    this.hub.sql.exec(
+      "UPDATE servers SET last_seen = MAX(COALESCE(last_seen,0), ?), " +
+      "metric_tail = json_insert(COALESCE(metric_tail,'[]'), '$[#]', json(?)) " +
+      "WHERE id = ? AND COALESCE(json_extract(metric_tail,'$[#-1][0]'),0) < ?",
+      point[0], JSON.stringify(point), id, point[0],
+    );
+    this.last.delete(id);
+  }
+
+  store(id, now, data, ws = null) {
     const { sql, ctx } = this.hub;
-    let last = this.last.get(id);
+    const att = ws?.deserializeAttachment();
+    const pending = att?.metric_point;
+    let last = pending?.[0] ?? this.last.get(id);
     if (last === undefined) {
       const row = sql.exec("SELECT metric_tail FROM servers WHERE id = ?", id).toArray()[0];
       if (!row) return;
@@ -80,17 +104,40 @@ export class MetricHistory {
             ?.ts ?? 0);
       this.last.set(id, last);
     }
-    if (last && now - last < INTERVAL) return;
+    // A slightly faster network must not discard every other idle sample.
+    // Anchor the deadline to the previous slot to avoid cumulative drift.
+    const deadline = att?.metric_due ?? last + INTERVAL;
+    const grace = att?.adaptive ? 1500 : 0;
+    if (last && now < deadline - grace) return;
 
     const point = pack(now, data);
+    const rotateBlock = Math.floor(last / BLOCK) !== Math.floor(now / BLOCK);
+    if (att) {
+      // Keep the latest live score reproducible after hibernation without
+      // widening the seven-day history or adding a storage write.
+      const {swap_used,swap_total,iowait_pct,steal_pct,cpu_psi,mem_psi,io_psi} = data;
+      att.health_sample = {ts:now,swap_used,swap_total,iowait_pct,steal_pct,cpu_psi,mem_psi,io_psi};
+      // A late frame must not move the next deadline past an on-time
+      // sample. Only start a new schedule after a substantial gap.
+      const anchored = att.adaptive && now - deadline < INTERVAL / 2;
+      att.metric_due = (anchored ? deadline : now) + INTERVAL;
+      if (!pending && !rotateBlock) {
+        att.metric_point = point;
+        ws.serializeAttachment(att);
+        return true;
+      }
+    }
     // Rotate at UTC boundaries, even after a gap. The previous block is
     // indexed by its newest ts so a range query never misses a partial block.
-    if (Math.floor(last / BLOCK) !== Math.floor(now / BLOCK)) {
+    if (rotateBlock) {
       const rotate = () => {
         if (last >= now - RETENTION) {
           const old = sql.exec("SELECT metric_tail FROM servers WHERE id = ?", id).toArray()[0]?.metric_tail;
-          if (old) {
-            const prior = JSON.parse(old);
+          // During migration the previous sample may be a standalone row.
+          // The socket's first pending point then has no durable tail yet.
+          if (old || pending) {
+            const prior = old ? JSON.parse(old) : [];
+            if (pending) prior.push(pending);
             const end = prior.pop();
             sql.exec(
               "INSERT INTO metrics (server_id, " +
@@ -111,6 +158,12 @@ export class MetricHistory {
         );
       };
       ctx.storage.transactionSync(rotate);
+    } else if (pending) {
+      sql.exec(
+        "UPDATE servers SET last_seen = ?, metric_tail = json_insert(COALESCE(metric_tail,'[]'), " +
+          "'$[#]', json(?), '$[#]', json(?)) WHERE id = ?",
+        now, JSON.stringify(pending), JSON.stringify(point), id,
+      );
     } else {
       sql.exec(
         "UPDATE servers SET last_seen = ?, metric_tail = json_insert(COALESCE(metric_tail,'[]'), '$[#]', json(?)) WHERE id = ?",
@@ -118,6 +171,10 @@ export class MetricHistory {
         JSON.stringify(point),
         id,
       );
+    }
+    if (att) {
+      delete att.metric_point;
+      ws.serializeAttachment(att);
     }
     this.last.set(id, now);
     if (this.overviewCache && !this.overviewCache.points.length) this.overviewCache = null;
@@ -133,6 +190,7 @@ export class MetricHistory {
       this.nextPurge = now + 3_600_000;
       this.hub.setSetting("next_metrics_purge", this.nextPurge);
     }
+    return true;
   }
 
   // Read only indexed blocks in range. Filter the first block's individual
@@ -145,7 +203,7 @@ export class MetricHistory {
         "SELECT " +
           COLUMNS +
           ", prior_samples FROM metrics " +
-          "WHERE server_id = ? AND ts >= ? AND ts <= ? ORDER BY ts LIMIT 10000",
+          "WHERE server_id = ? AND ts >= ? AND ts <= ? ORDER BY ts",
         row.id,
         since,
         endOfBlock,
@@ -163,14 +221,15 @@ export class MetricHistory {
         if (point[0] >= since && point[0] <= until) yield unpack(point);
       }
     }
+    const pending = this.pending(row.id);
+    if (pending && pending[0] >= since && pending[0] <= until) yield unpack(pending);
   }
 
-  history(row, hours, now) {
-    const points = [];
-    for (const point of this.samples(row, now - hours * 3_600_000, now)) {
-      points.push(point);
-      if (points.length === 10000) break;
-    }
+  history(row, hours, now = Date.now()) {
+    // Bound the query by time, not row count. Seven days at 30s can
+    // contain 20,161 points including both endpoints, even before packing.
+    const since = now - Math.min(RETENTION, hours * 3_600_000);
+    const points = Array.from(this.samples(row, since, now));
     return { server_id: row.id, hours, points };
   }
 
@@ -192,12 +251,15 @@ export class MetricHistory {
           const ts = minute(p.ts);
           let b = buckets.get(ts);
           if (!b) {
-            b = { n: 0, cpu: 0, mem: 0, m: 0, rx: 0, tx: 0 };
+            b = { n: 0, cpu: 0, c: 0, mem: 0, m: 0, rx: 0, tx: 0 };
             buckets.set(ts, b);
           }
           b.n++;
-          b.cpu += p.cpu_pct;
-          if (p.mem_total) {
+          if (Number.isFinite(p.cpu_pct)) {
+            b.cpu += p.cpu_pct;
+            b.c++;
+          }
+          if (p.mem_total && Number.isFinite(p.mem_used)) {
             b.mem += (p.mem_used * 100) / p.mem_total;
             b.m++;
           }
@@ -210,11 +272,14 @@ export class MetricHistory {
       for (const [ts, b] of buckets) {
         let t = totals.get(ts);
         if (!t) {
-          t = { ts, reporting: 0, cpu: 0, mem: 0, m: 0, rx: 0, tx: 0, bytes: 0 };
+          t = { ts, reporting: 0, cpu: 0, c: 0, mem: 0, m: 0, rx: 0, tx: 0, bytes: 0 };
           totals.set(ts, t);
         }
         t.reporting++;
-        t.cpu += b.cpu / b.n;
+        if (b.c) {
+          t.cpu += b.cpu / b.c;
+          t.c++;
+        }
         if (b.m) {
           t.mem += b.mem / b.m;
           t.m++;
@@ -228,7 +293,7 @@ export class MetricHistory {
       points.push({
         ts: t.ts,
         reporting: t.reporting,
-        cpu: Math.round((t.cpu / t.reporting) * 10) / 10,
+        cpu: t.c ? Math.round((t.cpu / t.c) * 10) / 10 : null,
         mem: t.m ? Math.round((t.mem / t.m) * 10) / 10 : null,
         rx: Math.round(t.rx),
         tx: Math.round(t.tx),

@@ -277,15 +277,64 @@ function nodePlugin(server,id) {
 
 function installedPlugins(server) {
   const h = server?.hello;
-  if (!h?.plugins_reported_at || (server.online && server.plugins_pending) ||
+  if (legacyAgent(server) || !h?.plugins_reported_at || (server.online && server.plugins_pending) ||
       !h.capabilities?.includes("plugins_v1") || !Array.isArray(h.plugins)) return [];
   return h.plugins.map(e => nodePlugin(server,e.id)).filter(Boolean);
 }
 
+// The Hub marks an old Agent even when it reports an empty inventory.
+// Its rows are display data only. Never look up a corresponding signed release.
+function legacyAgent(server) {
+  return Array.isArray(server?.hello?.legacy_plugins);
+}
+
+function displayPlugins(server) {
+  if (!legacyAgent(server)) return installedPlugins(server);
+  if (server.online && server.plugins_pending) return [];
+  return server.hello.legacy_plugins.filter(p => typeof p?.id === "string" && p.id.length <= 48 &&
+    /^nodepulse-[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(p.id) && typeof p.enabled === "boolean");
+}
+
+const legacyMigrationHint = "旧版插件仅供查看。请在服务器「设置」中迁移 Agent，上线后从商店重新安装所需插件。";
+const legacyLabels = {
+  media:["流媒体与 AI 服务检测","media"], load:["系统性能诊断","activity"],
+  benchmark:["硬件测评","gauge"], docker:["Docker 容器监控","server"],
+  security:["安全巡检","server"], ipquality:["IP 质量","globe"],
+  trace:["路由跟踪工具","network"], backtrace:["回程线路检测","network"],
+  mailcheck:["邮件可用性","network"], netdiag:["网络环境诊断","network"],
+  regionspeed:["分地区测速","gauge"], tcproute:["TCP 回程线路检测","network"],
+  trinet:["全国三网质量","network"],
+};
+function legacyPresentation(p, size) {
+  const slug = p.id.slice("nodepulse-".length);
+  const [name,icon] = Object.hasOwn(legacyLabels,slug) ? legacyLabels[slug] : [slug,"puzzle"];
+  return {name,logo:pluginArtwork.render({},size,icon),
+    version:pluginAgentAtLeast(p.version,"0.0.0") ? "v"+p.version : "版本未知",
+    status:p.enabled ? "已启用" : "已停用"};
+}
+
+function legacyPluginPanel(server) {
+  const list = displayPlugins(server);
+  const note = server.online && server.plugins_pending ? "等待节点重新上报插件清单。" :
+    !server.online ? "节点离线，以下为上次上报的清单。" : list.length ? "" : "该节点未上报已安装的旧版插件。";
+  const rows = list.map(p => {
+    const {name,logo,version,status} = legacyPresentation(p,32);
+    return `<div class="brief-item">${logo}<div><b>${esc(name)}</b><p>${esc(p.id)} · ${esc(version)}</p></div>
+      <span class="np-access" data-pill="${p.enabled ? "success" : "neutral"}">${status}</span></div>`;
+  }).join("");
+  return `<section class="brief-checks np-legacy"><header><h3>旧版插件 · 只读</h3>
+    <button type="button" id="d-migrate-agent">查看迁移说明${pluginIcon("chevron-right",15)}</button></header>
+    <p>${legacyMigrationHint}</p>${note ? `<p>${note}</p>` : ""}
+    ${rows ? `<div class="brief-list">${rows}</div>` : ""}</section>`;
+}
 
 // Render the Agent inventory, never infer installation from a copied command.
 function pluginInfo(node, manifest) {
   const hello = node?.hello;
+  if (legacyAgent(node)) {
+    return {pluginId:manifest.id,legacy:true,label:"旧版只读",display:"旧版只读",needsUpgrade:true,
+      ready:false,current:false,reported:false,managed:false,authorized:false,action:null};
+  }
   const waiting = !!(node?.online && (!hello || node.plugins_pending));
   const supported = !!hello?.capabilities?.includes("plugins_v1");
   const reported = !!(!waiting && supported && hello.plugins_reported_at);
@@ -375,6 +424,7 @@ async function copyPluginCommand(text) {
 }
 
 const mediaErrors = {
+  legacy_agent:legacyMigrationHint,
   tcp_route_disabled:"此节点尚未开启 TCP 回程代测。须由管理员在本机设置 FEATHERPROBE_TCP_ROUTE_BROKER=1 并重启 Agent，仅支持已审核的插件版本。",
   invalid_params:"请检查服务选择和检测参数", disabled:"此节点已停用插件",
   unsupported_version:"请检查 Agent 版本和插件文件摘要", not_installed:"请在此节点安装插件",
@@ -609,6 +659,7 @@ function sshActionTask({nodeId,plugin,action,allowed,progress,finish}) {
 // nor the upstream HTTP response supplies user-visible text or links.
 function pluginInstallFailure(code, detail, agentVersion) {
   const failure = (stage,title,hint,diagnostic) => ({stage,title,hint,diagnostic});
+  if (code === "legacy_agent") return failure("安装条件","需迁移旧版 Agent",legacyMigrationHint);
   if (code === "download_failed") {
     const origin = typeof detail === "string" &&
       /^(github|cdn)_(dns|tls|timeout|connect|forbidden|missing|limited|http)$/.exec(detail);
@@ -753,9 +804,17 @@ async function changePlugin(id, pluginId, action) {
 
 
 function pluginAvatars(server, compact = false) {
-  const list = installedPlugins(server);
+  const list = displayPlugins(server);
+  const legacy = legacyAgent(server);
   const shown = compact ? list.slice(0, 3) : list;
   const avatars = shown.map(p => {
+    if (legacy) {
+      const {name,logo,version,status} = legacyPresentation(p,28);
+      const title = esc(`${name} · ${version} · ${status} · 旧版只读`);
+      const mode = !server.online ? "offline" : p.enabled ? "enabled" : "disabled";
+      return `<button type="button" class="np-avatar" data-mode="${mode}" data-node-plugin="more"
+        aria-label="${esc(server.name)} · ${title}" title="${title}">${logo}<i></i></button>`;
+    }
     const info = pluginInfo(server,p);
     const latest = pluginDirectory.get(p.id);
     const update = latest && pluginListed(latest) && pluginInfo(server,latest).entry?.update_available;
@@ -769,10 +828,11 @@ function pluginAvatars(server, compact = false) {
   // avatar and add button. The full set is available in the detail drawer.
   const more = compact && shown.length >= 3 ? `<button type="button" class="np-add np-more"
       data-node-plugin="more" aria-label="查看全部插件">+${list.length-2}</button>` : "";
+  const label = extra ? "查看全部插件" : legacy ? "查看旧版插件与迁移说明" : "从商店添加插件";
   return `<div class="np-avatars" data-plugin-server="${esc(server.id)}">${avatars}${more}
-    <button class="np-add" type="button" data-node-plugin="${extra ? "more" : "add"}"
-      title="${extra ? "查看全部插件" : "从商店添加插件"}" aria-label="${esc(server.name)} · ${extra ? "查看全部插件" : "添加插件"}">
-      ${extra ? "+" + extra : pluginIcon("plus",16)}</button></div>`;
+    <button class="np-add" type="button" data-node-plugin="${extra || legacy ? "more" : "add"}"
+      title="${label}" aria-label="${esc(server.name)} · ${label}">
+      ${extra ? "+" + extra : pluginIcon(legacy ? "info" : "plus",16)}</button></div>`;
 }
 
 function renderDrawerPlugins(server) {
@@ -780,13 +840,14 @@ function renderDrawerPlugins(server) {
   const wait = server.online && (server.plugins_pending || !server.hello);
   const tip = wait ? "等待 Agent 上报插件清单" : !server.online ? "服务器离线，显示上次上报的插件" :
     installedPlugins(server).length ? "点击图标，查看报告或管理插件" : "点击加号，从商店安装插件";
-  const html = `<button type="button" id="d-checkup" class="cu-entry">
+  const html = legacyAgent(server) ? legacyPluginPanel(server) : `<button type="button" id="d-checkup" class="cu-entry">
     ${pluginIcon("badge-check",22)}<span><b>一键验机</b><small>组合检测，生成脱敏报告</small></span>
     ${pluginIcon("chevron-right")}</button>` + nodeBriefs.checklist(server) + '<h3>插件管理</h3>' + pluginAvatars(server) + `<p class="small muted">${tip}</p>`;
   if (box.dataset.key !== html) {
     box.innerHTML = html;
     box.dataset.key = html;
-    box.querySelector("#d-checkup").onclick = () => openCheckup(server.id);
+    if (legacyAgent(server)) box.querySelector("#d-migrate-agent").onclick = () => openAgentMigration(state.detailId);
+    else box.querySelector("#d-checkup").onclick = () => openCheckup(server.id);
   }
 }
 
@@ -936,6 +997,7 @@ function showPluginMenu(button, id, pid) {
   dismissPluginMenu();
   const node = state.servers.get(id), plugin = nodePlugin(node,pid);
   if (toggle || !node || !plugin) return;
+  if (legacyAgent(node)) return openAgentMigration(id);
   const info = pluginInfo(node, plugin);
   const current = info.current;
   const managed = current && info.managed;
