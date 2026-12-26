@@ -83,6 +83,8 @@ Linux Agent ── 出站 WSS ──► Worker + Hub ◄── WSS ── 浏览
 
 - Agent 连接 `/ws/agent`，以 `Authorization: Bearer <token>` 和 `X-Server-Id` 鉴权。首条 `hello` 包含主机名、操作系统、内核、CPU 和存活终端。Worker 根据 `request.cf` 和 `CF-Connecting-IP` 记录网络位置、运营商和出口 IP。
 - Agent 按[实际间隔](../server/README.md#指标上报间隔心跳)发送 `metrics`，包括 CPU、内存、磁盘、网络速率和累计量、负载、运行时间、TCP 连接数、进程数及 `latency_ms`。`iowait_pct` 和 `steal_pct` 来自 CPU 计数差，`cpu_psi`、`mem_psi`、`io_psi` 是 Linux PSI 的 `some avg10`。这五项都是 0 至 100 的百分比，无法采集时省略。
+- 登录后的节点快照和每次历史采样的 `metrics` 消息带有顶层 `traffic`。其中 `rx_bytes`、`tx_bytes`、`total_bytes` 为本期字节数，`observed_since`、`updated_at` 为毫秒时间戳，`start_date`、`next_date` 为北京时间日期，`partial` 标记不完整数据。字段缺省时沿用当前摘要，`null` 表示没有本期有效读数。公开状态墙不提供该字段。[流量周期](operations.md#本期流量)
+- `POST /api/agent-release/check` 需登录，与 `GET /api/servers` 和浏览器快照共用 `agent_release`。检查完成时推送同名 WebSocket 消息。手动检查在 30 秒内复用结果。运行 `npm run test:releases` 验证发布流程，运行 `npm run test:usage` 验证流量统计。
 - [健康分](operations.md#健康分怎么算)共用 `server/public/health.js`。登录后的节点快照包含 `health_history`。每次 30 秒历史采样后，`metrics` 消息可在顶层附带更新的 `health_history`，包含 `observed_ms`、`offline_ms`、`outages` 和 `jitter_ms`。其余帧复用上次摘要。公开状态墙只增加 `health_score`。在 `server/` 下运行 `npm run test:health`，安装 Chrome 和 `playwright-core` 后可同时运行浏览器测试。
 - 浏览器带会话 Cookie 连接 `/ws/browser`。初始 `snapshot` 包含终端注册表，随后接收实时指标、上下线及告警事件。
 - Hub 每次收到指标都会推送给在线面板并检查阈值。历史按服务端接收时间约每 30 秒采样一次。相邻两点合并更新 `last_seen` 和历史，待写点随 WebSocket 连接附件保留，每 10 分钟归档一组。断线时补写待写点和最近接收时间，历史保留 7 天，每小时最多清理一次。[存储格式和用量回放](cloudflare-usage.md#免费版用量回放)

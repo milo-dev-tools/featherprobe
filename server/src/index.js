@@ -36,7 +36,8 @@ import { Renewals, renewalChange, renewalFields } from "./renewals.js";
 import { evaluateHealth } from "../public/health.js";
 import { alertChannels } from "./alert-channels.js";
 import { AdvancedPlugins } from "./plugin-advanced.js";
-import { agentRelease, installCommand } from "./releases.js";
+import { installCommand } from "./releases.js";
+import { AgentUpdates } from "./agent-updates.js";
 import { ReportShares } from "./report-shares.js";
 import { strictTokens, readPluginBody, sshSummary, benchmark } from "./plugin-contract.js";
 import { PanelProject } from "./project.js";
@@ -335,6 +336,7 @@ export class Hub {
     catch { /* column already exists */ }
     this.metrics = new MetricHistory(this);
     this.health = new HealthHistory(this);
+    this.agentUpdates = new AgentUpdates(this);
     try { this.sql.exec("ALTER TABLE term_sessions ADD COLUMN audit_ref TEXT"); }
     catch (e) { if (!/duplicate column name/i.test(e.message)) throw e; }
     for (const r of this.sql.exec("SELECT session_id FROM term_sessions WHERE audit_ref IS NULL").toArray()) {
@@ -413,6 +415,7 @@ export class Hub {
       name: row.name,
       group: row.group_name || "",
       ...renewalFields(row),
+      traffic: this.metrics.traffic(row),
       terminal_enabled: !!row.terminal_enabled,
       ...reportStatus(row, onlineAgents.get(row.id), seconds, hello),
       created_at: row.created_at,
@@ -590,6 +593,13 @@ export class Hub {
       return this.auth.telegram(request, url, session);
     }
     if (!session) return json({ error: "unauthorized" }, 401);
+    if (path === "/api/agent-release/check" && method === "POST") {
+      return json({agent_release: await this.agentUpdates.manual(url.protocol === "https:")});
+    }
+    if (path === "/ws/browser" || path === "/api/servers" || path.endsWith("/reissue-install")) {
+      await this.agentUpdates.ready();
+      if (url.protocol === "https:") this.ctx.waitUntil(this.agentUpdates.schedule(true));
+    }
     const uninstall = path.match(/^\/api\/servers\/([^/]+)\/uninstall$/);
     if (uninstall) return this.uninstalls.route(request,session,uninstall[1]);
     if (path === "/ws/browser" || path === "/api/plugins" || path === "/api/servers" || path.startsWith("/api/servers/"))
@@ -636,7 +646,7 @@ export class Hub {
 
     if (path === "/api/servers" && method === "GET") {
       const seconds = this.reportingSeconds();
-      return json({ servers: this.listServers(seconds), agent_release: agentRelease, groups: this.listGroups(),
+      return json({ servers: this.listServers(seconds), agent_release: this.agentUpdates.view(), groups: this.listGroups(),
         reporting: { seconds }, alert_channels: alertChannels(this) });
     }
     if (path === "/api/settings/usage" && method === "GET") {
@@ -1164,6 +1174,7 @@ export class Hub {
     await this.archive.sweep();
     const archiveWake = this.archive.nextWake();
     if (archiveWake != null) await this.wakeBy(archiveWake);
+    await this.agentUpdates.schedule();
   }
   onServerBackOnline(serverId) {
     const state = this.sql.exec(
@@ -1244,7 +1255,7 @@ export class Hub {
       can_reissue_install: true,
       ...report,
       created_at: now,
-      install_command: installCommand(origin,id,token,report.report_effective,allowInstall),
+      install_command: installCommand(origin,id,token,report.report_effective,allowInstall,false,this.agentUpdates.pin),
       manual_command:
         `FEATHERPROBE_SERVER=${origin} FEATHERPROBE_SERVER_ID=${id} FEATHERPROBE_TOKEN=${token} FEATHERPROBE_INTERVAL=${report.report_effective} ${allowInstall ? "FEATHERPROBE_PLUGIN_INSTALL=1 " : ""}./featherprobe-agent`,
     }, 201);
@@ -1281,7 +1292,7 @@ export class Hub {
         return reject("server_already_used",409);
       const seconds = reportStatus(row,null,this.reportingSeconds()).report_effective;
       const allow = url.protocol === "https:" && body.allow_plugin_install === true;
-      const command = installCommand(url.origin,id,token,seconds,allow,true);
+      const command = installCommand(url.origin,id,token,seconds,allow,true,this.agentUpdates.pin);
       const changed = this.sql.exec("UPDATE servers SET token_hash=? WHERE id=? AND token_hash=? RETURNING id",
         hash,id,initial.token_hash).toArray();
       if (!changed.length) return reject("install_conflict",409);
@@ -1472,7 +1483,7 @@ export class Hub {
     syncMetricDemand(this);
     const seconds = this.reportingSeconds();
     server.send(JSON.stringify({
-      type: "snapshot", servers: this.listServers(seconds), agent_release: agentRelease, reporting: { seconds }, term_sessions: this.listTermSessions(),
+      type: "snapshot", servers: this.listServers(seconds), agent_release: this.agentUpdates.view(), reporting: { seconds }, term_sessions: this.listTermSessions(),
       alert_channels: alertChannels(this),
       alerts: this.listAlertEvents("all", 200), active_alert_count: this.activeAlertCount(),
     }));
@@ -1993,9 +2004,10 @@ export class Hub {
     };
     this.latest.set(serverId, { data, receivedAt });
     // Only receipt time participates in storage throttling. Never trust Agent clocks.
-    const sampled = this.metrics.store(serverId, receivedAt, data, ws);
+    const sampled = this.metrics.store(serverId, receivedAt, data, ws, msg);
     const health_history = sampled ? this.health.sampled(serverId, receivedAt, data.latency_ms) : undefined;
-    this.broadcastToBrowsers({ type: "metrics", server_id: serverId, data, health_history });
+    const traffic = sampled ? this.metrics.trafficFor(serverId, receivedAt) : undefined;
+    this.broadcastToBrowsers({ type: "metrics", server_id: serverId, data, health_history, traffic });
     this.checkMetricAlerts(serverId, data);
   }
 

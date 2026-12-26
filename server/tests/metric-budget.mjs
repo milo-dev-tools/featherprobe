@@ -59,7 +59,11 @@ async function replay(req) {
         const active = mode === "overview" || mode === "baseline" || mode === "detail" || alarm;
         const rate = focused ? 2 : active ? 5 : 30;
         if (s % rate) continue;
-        this.onAgentMetrics(id, alarm ? hot : normal, mode === "baseline" ? null : ws);
+        const frame = alarm ? hot : normal;
+        frame.net_rx_total = 900000 + s * frame.net_rx_bps;
+        frame.net_tx_total = 500000 + s * frame.net_tx_bps;
+        frame.uptime_sec = s + 100;
+        this.onAgentMetrics(id, frame, mode === "baseline" ? null : ws);
         stats.frames++;
       }
     }

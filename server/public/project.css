@@ -16,6 +16,26 @@
 #project-versions .project-picker {display:flex;align-items:center;gap:8px;margin-top:10px}
 #project-versions .project-picker select {flex:1;min-width:0;width:0}
 #project-versions .project-picker .btn {flex:none}
+#project-versions [data-agent-release] {overflow-wrap:anywhere}
+#project-versions [data-agent-release] p {margin:6px 0;line-height:1.6}
+#project-versions .project-heading,#d-report-upgrade .project-heading {flex-wrap:wrap;gap:6px}
+#agent-update-count,#d-agent-state {font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px}
+#d-report-upgrade {margin-top:16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;scroll-margin-block:10px}
+#d-report-upgrade h3 {margin:0}
+#d-report-upgrade p {line-height:1.6;margin:6px 0 0}
+#d-report-upgrade .agent-versions {display:flex;flex-wrap:wrap;gap:6px 24px;margin:12px 0;font-size:13px}
+#d-report-upgrade .agent-versions div {display:flex;align-items:baseline;gap:8px;overflow-wrap:anywhere}
+#d-report-upgrade dt {color:var(--sub)}
+#d-report-upgrade dd {margin:0;font-weight:600;font-variant-numeric:tabular-nums}
+#d-report-copy {align-items:center;margin-bottom:0}
+#d-report-command {min-width:0;min-height:38px;overflow:auto;white-space:pre}
+#d-report-copy .btn {flex:none}
+@media(max-width:480px){
+  #d-report-copy {flex-direction:column;align-items:stretch}
+  #d-report-command {flex:none}
+  #project-versions .project-picker {flex-direction:column;align-items:stretch}
+  #project-versions .project-picker select {flex:none;width:100%}
+}
 @media(max-width:640px) {
   #project-news article {display:grid;grid-template-columns:auto 1fr auto;gap:4px 8px;padding:8px 10px}
   #project-news article>span {align-self:start;margin-top:4px}

@@ -1,3 +1,5 @@
+import { purchaseDate, recordTraffic, trafficPoint, trafficSummary } from "./traffic.js";
+
 // Keep one 30s point on the live socket between SQLite writes. This state
 // survives hibernation. Read it alongside the durable tail and drain it on
 // close, error, replacement, or rotation. Never buffer in DO memory alone.
@@ -9,6 +11,7 @@ const DAY = 86_400_000;
 const RETENTION = 7 * DAY;
 const COLUMNS =
   "ts, cpu_pct, mem_used, mem_total, disk_used, disk_total, net_rx_bps, net_tx_bps, load1, latency_ms";
+const trafficState = row => row?.traffic_state ? JSON.parse(row.traffic_state) : null;
 
 // Compact tuples keep a full 20-point block small. Preserve this on-disk
 // ordering when adding fields; the public API still returns named objects.
@@ -45,7 +48,8 @@ export class MetricHistory {
   constructor(hub) {
     this.hub = hub;
     this.last = new Map();
-    for (const column of ["servers ADD COLUMN metric_tail TEXT", "metrics ADD COLUMN prior_samples TEXT"]) {
+    for (const column of ["servers ADD COLUMN metric_tail TEXT", "servers ADD COLUMN traffic_state TEXT",
+      "metrics ADD COLUMN prior_samples TEXT"]) {
       try {
         hub.sql.exec("ALTER TABLE " + column);
       } catch (e) {
@@ -56,6 +60,25 @@ export class MetricHistory {
 
   pending(id) {
     return this.hub.agentSocket(id)?.deserializeAttachment()?.metric_point;
+  }
+
+  // publicServer receives the fresh row on every renewal edit. Refresh the
+  // cached calendar then, without looking it up on incoming metrics frames.
+  traffic(row, now = Date.now()) {
+    const cached = this.last.get(row.id);
+    const purchase = purchaseDate(row);
+    if (cached) {
+      cached.purchase = purchase;
+      return trafficSummary(cached.traffic, purchase, now);
+    }
+    const att = this.hub.agentSocket(row.id)?.deserializeAttachment();
+    const state = recordTraffic(trafficState(row), att?.traffic_point);
+    return trafficSummary(state, purchase, now);
+  }
+
+  trafficFor(id, now = Date.now()) {
+    const cached = this.last.get(id);
+    return trafficSummary(cached?.traffic, cached?.purchase, now);
   }
 
   latest(row) {
@@ -81,36 +104,47 @@ export class MetricHistory {
     const point = att?.metric_point;
     if (!point) return;
     const id = att.server_id;
+    const cached = this.last.get(id);
+    const baseline = cached ? cached.traffic : att.traffic_point &&
+      trafficState(this.hub.sql.exec("SELECT traffic_state FROM servers WHERE id = ?", id).toArray()[0]);
+    const traffic = recordTraffic(baseline, att.traffic_point);
     this.hub.sql.exec(
       "UPDATE servers SET last_seen = MAX(COALESCE(last_seen,0), ?), " +
+      "traffic_state = COALESCE(?, traffic_state), " +
       "metric_tail = json_insert(COALESCE(metric_tail,'[]'), '$[#]', json(?)) " +
       "WHERE id = ? AND COALESCE(json_extract(metric_tail,'$[#-1][0]'),0) < ?",
-      point[0], JSON.stringify(point), id, point[0],
+      point[0], traffic ? JSON.stringify(traffic) : null, JSON.stringify(point), id, point[0],
     );
     this.last.delete(id);
   }
 
-  store(id, now, data, ws = null) {
+  store(id, now, data, ws = null, raw = data) {
     const { sql, ctx } = this.hub;
     const att = ws?.deserializeAttachment();
     const pending = att?.metric_point;
-    let last = pending?.[0] ?? this.last.get(id);
-    if (last === undefined) {
-      const row = sql.exec("SELECT metric_tail FROM servers WHERE id = ?", id).toArray()[0];
+    const grace = att?.adaptive ? 1500 : 0;
+    if (att?.metric_due && now < att.metric_due - grace) return;
+    let cached = this.last.get(id);
+    if (!cached) {
+      const row = sql.exec("SELECT metric_tail, traffic_state, renewal_plan FROM servers WHERE id = ?", id).toArray()[0];
       if (!row) return;
-      last = row.metric_tail
+      const ts = pending?.[0] ?? (row.metric_tail
         ? JSON.parse(row.metric_tail).at(-1)[0]
         : (sql.exec("SELECT MAX(ts) AS ts FROM metrics WHERE server_id = ? AND ts <= ?", id, now).toArray()[0]
-            ?.ts ?? 0);
-      this.last.set(id, last);
+            ?.ts ?? 0));
+      cached = { ts, traffic: recordTraffic(trafficState(row), att?.traffic_point), purchase: purchaseDate(row) };
+      this.last.set(id, cached);
     }
     // A slightly faster network must not discard every other idle sample.
     // Anchor the deadline to the previous slot to avoid cumulative drift.
+    const last = pending?.[0] ?? cached.ts;
     const deadline = att?.metric_due ?? last + INTERVAL;
-    const grace = att?.adaptive ? 1500 : 0;
     if (last && now < deadline - grace) return;
 
     const point = pack(now, data);
+    const counters = trafficPoint(now, raw);
+    const traffic = recordTraffic(cached.traffic, counters);
+    const next = { ts: now, traffic, purchase: cached.purchase };
     const rotateBlock = Math.floor(last / BLOCK) !== Math.floor(now / BLOCK);
     if (att) {
       // Keep the latest live score reproducible after hibernation without
@@ -123,12 +157,15 @@ export class MetricHistory {
       att.metric_due = (anchored ? deadline : now) + INTERVAL;
       if (!pending && !rotateBlock) {
         att.metric_point = point;
+        if (counters) att.traffic_point = counters;
         ws.serializeAttachment(att);
+        this.last.set(id, next);
         return true;
       }
     }
     // Rotate at UTC boundaries, even after a gap. The previous block is
     // indexed by its newest ts so a range query never misses a partial block.
+    const encoded = traffic ? JSON.stringify(traffic) : null;
     if (rotateBlock) {
       const rotate = () => {
         if (last >= now - RETENTION) {
@@ -151,8 +188,9 @@ export class MetricHistory {
           }
         }
         sql.exec(
-          "UPDATE servers SET last_seen = ?, metric_tail = ? WHERE id = ?",
+          "UPDATE servers SET last_seen = ?, traffic_state = ?, metric_tail = ? WHERE id = ?",
           now,
+          encoded,
           JSON.stringify([point]),
           id,
         );
@@ -160,23 +198,24 @@ export class MetricHistory {
       ctx.storage.transactionSync(rotate);
     } else if (pending) {
       sql.exec(
-        "UPDATE servers SET last_seen = ?, metric_tail = json_insert(COALESCE(metric_tail,'[]'), " +
+        "UPDATE servers SET last_seen = ?, traffic_state = ?, metric_tail = json_insert(COALESCE(metric_tail,'[]'), " +
           "'$[#]', json(?), '$[#]', json(?)) WHERE id = ?",
-        now, JSON.stringify(pending), JSON.stringify(point), id,
+        now, encoded, JSON.stringify(pending), JSON.stringify(point), id,
       );
     } else {
       sql.exec(
-        "UPDATE servers SET last_seen = ?, metric_tail = json_insert(COALESCE(metric_tail,'[]'), '$[#]', json(?)) WHERE id = ?",
-        now,
+        "UPDATE servers SET last_seen = ?, traffic_state = ?, metric_tail = json_insert(COALESCE(metric_tail,'[]'), '$[#]', json(?)) WHERE id = ?",
+        now, encoded,
         JSON.stringify(point),
         id,
       );
     }
     if (att) {
       delete att.metric_point;
+      delete att.traffic_point;
       ws.serializeAttachment(att);
     }
-    this.last.set(id, now);
+    this.last.set(id, next);
     if (this.overviewCache && !this.overviewCache.points.length) this.overviewCache = null;
 
     this.nextPurge ??= this.hub.getSetting("next_metrics_purge", 0);

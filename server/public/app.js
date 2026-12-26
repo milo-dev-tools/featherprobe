@@ -222,6 +222,7 @@ function scheduleRender() {
   if (state.paused) {
     // Pausing charts must not freeze plugin permissions.
     syncPluginViews();
+    projectUI.render();
     if (state.detailId) renderReportStatus(state.servers.get(state.detailId));
     return;
   }
@@ -251,6 +252,47 @@ function metricTile(label, valuePct, valueText, cls = "") {
     : esc(text);
   return `<div class="mtile"><span>${label}</span><b>${body}</b>
     <div class="mtrack"><i class="${cls}${hot}" style="width:${w.toFixed(1)}%"></i></div></div>`;
+}
+
+// The Hub owns cycle boundaries. Display the same Beijing time even if the
+// browser is in another time zone, including dates close to midnight.
+function trafficStart(traffic) {
+  const since = new Date(traffic.observed_since + 8 * 3_600_000);
+  return Number.isFinite(since.getTime())
+    ? since.toISOString().slice(0,16).replace("T"," ") : traffic.start_date;
+}
+
+function trafficCard(traffic) {
+  const caption = !traffic ? "等待统计" : traffic.partial
+    ? `${trafficStart(traffic).slice(5,10)} 起 · 部分数据`
+    : `${traffic.next_date.slice(5)} 重置`;
+  return `<div class="card-traffic">
+    <span>本期流量 <b>${traffic ? fmtBytes(traffic.total_bytes) : "—"}</b></span>
+    <span>${esc(caption)}</span>
+  </div>`;
+}
+
+function trafficDetail(traffic) {
+  const shell = '<section class="d-metric d-traffic" aria-label="本期流量">';
+  if (!traffic) return shell + '<div><b>本期流量</b> · 等待网卡流量数据</div></section>';
+  const {rx_bytes,tx_bytes,total_bytes,purchase_day} = traffic;
+  const rule = purchase_day == null ? "按自然月，每月 1 日重置" :
+    `按购买日，每月 ${purchase_day} 日重置` + (purchase_day > 28 ? "，短月取月末" : "");
+  const share = pct(rx_bytes,total_bytes);
+  return shell + `
+    <div class="traffic-totals">
+      <div>本期流量<b>${fmtBytes(total_bytes)}</b></div>
+      <div class="traffic-down">↓ 下行<b>${fmtBytes(rx_bytes)}</b></div>
+      <div class="traffic-up">↑ 上行<b>${fmtBytes(tx_bytes)}</b></div>
+    </div>
+    ${total_bytes > 0 ? `<div class="traffic-split" aria-hidden="true"><i style="width:${share.toFixed(2)}%"></i></div>` : ""}
+    <div class="traffic-dates">
+      ${traffic.partial ? '<span data-pill="warning">部分数据</span>' : ""}
+      <span>统计起点 ${esc(trafficStart(traffic))}</span>
+      <span>下次重置 ${esc(traffic.next_date)} 00:00</span>
+    </div>
+    <div>${esc(rule)}（北京时间）。按网卡收发统计，可能与服务商账单有差异。</div>
+  </section>`;
 }
 
 function cardHtml(server) {
@@ -294,6 +336,7 @@ function cardHtml(server) {
       <div><span>运行</span><b>${fmtUptime(m.uptime_sec)}</b></div>
       <div><span>延迟</span><b>${fmtLatency(m)}</b></div>
     </div>
+    ${trafficCard(server.traffic)}
     <div class="np-card-tools">
       <span>↓ ${server.online ? fmtRate(m.net_rx_bps) : "–"}</span>
       <span>↑ ${server.online ? fmtRate(m.net_tx_bps) : "–"}</span>
@@ -805,7 +848,7 @@ function detailTiles(server) {
       <div class="v">${esc(tile.v)}</div>
       <div class="k">${esc(tile.k)}</div>
       ${tile.viz ? `<div class="d-viz">${tile.viz}</div>` : ""}
-    </div>`).join("");
+    </div>`).join("") + trafficDetail(server.traffic);
 }
 
 function setDetailTab(tab) {
@@ -1648,6 +1691,9 @@ function handleWsMessage(msg) {
       renderAlerts();
       syncTermSessions(msg.term_sessions || [], { reattachExisting: true });
       break;
+    case "agent_release":
+      syncAgentRelease(msg.agent_release);
+      break;
     case "reporting_updated":
       syncReporting(msg);
       break;
@@ -1671,6 +1717,7 @@ function handleWsMessage(msg) {
       if (!server) { refreshServers(); break; }
       server.latest = msg.data;
       if (Object.hasOwn(msg,"health_history")) server.health_history = msg.health_history;
+      if (Object.hasOwn(msg,"traffic")) server.traffic = msg.traffic;
       server.online = true;
       state.lastUpdate = Date.now();
       server.last_seen = Date.now();
@@ -1830,11 +1877,66 @@ const addReport = reportPicker("add-report", "跟随全局", showAddInterval);
 const nodeReport = reportPicker("d-report", "跟随全局", () => renderReportStatus(state.servers.get(state.detailId)));
 const defaultReport = reportPicker("setting-report", "沿用本机", showDefaultInterval);
 function syncAgentRelease(release) {
-  if (!release || !/^\d+\.\d+\.\d+$/.test(release.version) ||
-      release.page !== "https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v"+release.version) return;
+  if (!pluginAgentAtLeast(release?.version, "0.0.0") ||
+      release.page !== "https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v"+release.version) return false;
+  // A snapshot requested before a check may arrive after the WebSocket event.
+  if ((state.agentRelease?.checked_at || 0) > (release.checked_at || 0)) return true;
   state.agentRelease = release;
   $("bundled-agent-version").textContent = release.version;
   $("agent-release-page").href = release.page;
+  projectUI.render();
+  if (state.view === "plugins") pluginStore.sync();
+  if (state.detailId) renderAgentVersion(state.servers.get(state.detailId));
+  return true;
+}
+
+function agentVersionState(server) {
+  const installed = server?.hello?.agent_version;
+  const verified = state.agentRelease?.version;
+  if (installed !== verified && pluginAgentAtLeast(installed,verified)) return "ahead";
+  if (legacyAgent(server)) return "legacy";
+  if (!server?.hello && !server?.online && !server?.last_seen) return "new";
+  if (!pluginAgentAtLeast(installed,"0.0.0")) return "unknown";
+  if (!verified) return "pending";
+  return installed === verified ? "current" : "older";
+}
+
+function renderAgentVersion(server) {
+  if (!server) return;
+  const release = state.agentRelease;
+  const kind = agentVersionState(server);
+  const [label,tone,reason] = {
+    new:["未接入","neutral","请使用首次安装命令接入节点。"],
+    unknown:["未知版本","neutral","等待节点上报可识别的 Agent 版本后再升级。"],
+    pending:["等待验证","neutral","尚未收到已验证的 Agent 发布信息。"],
+    legacy:["需迁移","warning"],
+    ahead:["节点版本更高","neutral","节点版本高于面板已验证版本，为避免降级，已隐藏升级命令。"],
+    current:["版本一致","success"],
+    older:["可升级","info"],
+  }[kind];
+  const legacy = kind === "legacy";
+  const secure = location.protocol === "https:";
+  const command = legacy ? migrationCommand(release?.migrate,server.id,location.origin) :
+    (secure && (kind === "older" || kind === "current") && release?.upgrade) || "";
+  const action = legacy ? "迁移" : kind === "current" ? "重装" : "升级";
+  const info = reason || (!secure ? "请使用 HTTPS 打开面板后复制命令。" :
+    !command ? "暂无可用命令，请在面板偏好中检查更新。" :
+    (kind === "current" ? "仅在需要修复时重装同一版本。" : "") +
+    action + "会重启 Agent，保留配置和插件授权。请先结束终端和检测任务，再通过独立 SSH 或 VPS 控制台执行。");
+  const installed = server.hello?.agent_version;
+  const setText = (el,text) => { if (el.textContent !== text) el.textContent = text; };
+  setText($("d-agent-installed"),pluginAgentAtLeast(installed,"0.0.0") ? "v"+installed : "—");
+  setText($("d-agent-verified"),release ? "v"+release.version : "—");
+  setText($("d-agent-state"),label);
+  $("d-agent-state").dataset.pill = tone;
+  $("d-upgrade-info").classList.toggle("hidden",legacy);
+  setText($("d-upgrade-info"),legacy ? "" : info);
+  $("d-migration-info").classList.toggle("hidden",!legacy);
+  $("d-migration-keep").classList.toggle("hidden",!command);
+  $("d-migration-fallback").classList.toggle("hidden",!!command);
+  $("d-report-copy").classList.toggle("hidden",!command);
+  setText($("d-report-command"),command);
+  setText($("d-report-copy").querySelector("[data-copy]"),"复制"+action+"命令");
 }
 
 function migrationCommand(template, id, origin) {
@@ -1853,7 +1955,11 @@ function migrationCommand(template, id, origin) {
 }
 
 function openAgentMigration(id) {
-  if (!legacyAgent(state.servers.get(id))) return;
+  if (legacyAgent(state.servers.get(id))) openAgentVersion(id);
+}
+
+function openAgentVersion(id) {
+  if (!state.servers.has(id)) return;
   if (state.detailId === id) setDetailTab("settings");
   else openDetail(id,"settings");
   const section = $("d-report-upgrade");
@@ -1912,20 +2018,7 @@ function renderReportStatus(server) {
   }
   if (message !== status.textContent) status.textContent = message;
   status.classList.toggle("is-on", !!confirmed && !draft);
-  const installed = server.hello?.agent_version;
-  const bundled = $("bundled-agent-version").textContent;
-  const newerBundle = pluginAgentAtLeast(installed, "0.0.0") && !pluginAgentAtLeast(installed, bundled);
-  const legacy = legacyAgent(server);
-  const canUpgrade = location.protocol === "https:" && (newerBundle || (oldAgent && !installed));
-  const command = legacy ? migrationCommand(state.agentRelease?.migrate,server.id,location.origin) :
-    (canUpgrade && state.agentRelease?.upgrade) || "";
-  $("d-report-upgrade").classList.toggle("hidden", !legacy && !command);
-  $("d-upgrade-info").classList.toggle("hidden",legacy);
-  $("d-migration-info").classList.toggle("hidden",!legacy);
-  $("d-migration-keep").classList.toggle("hidden",!command);
-  $("d-migration-fallback").classList.toggle("hidden",!!command);
-  $("d-report-copy").classList.toggle("hidden",!command);
-  if ($("d-report-command").textContent !== command) $("d-report-command").textContent = command;
+  renderAgentVersion(server);
 }
 
 $("setting-report-save").onclick = async () => {
@@ -2686,6 +2779,15 @@ document.querySelectorAll("[data-copy]").forEach((btn) =>
     if (btn.dataset.copy === "d-uninstall-command" && !window.serverRemoval?.canCopy()) return;
     const text = $(btn.dataset.copy).textContent;
     if (!text) return;
+    if (btn.dataset.copy === "d-report-command") {
+      // A fresh inventory may have arrived during the dashboard render delay.
+      const node = state.servers.get(state.detailId);
+      if (!node || state.detailTab !== "settings") return;
+      const action = btn.textContent;
+      renderAgentVersion(node);
+      if (text !== $("d-report-command").textContent || action !== btn.textContent)
+        return toast("Agent 版本已变化，请重新核对节点");
+    }
     try {
       await navigator.clipboard.writeText(text);
       if (text && text === $(btn.dataset.copy).textContent && ["install-cmd", "manual-cmd"].includes(btn.dataset.copy))

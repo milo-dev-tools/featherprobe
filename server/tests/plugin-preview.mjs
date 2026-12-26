@@ -593,6 +593,8 @@ const http = createServer(async (req, res) => {
   try {
     const {pathname:path, searchParams} = new URL(req.url, origin);
     const get = req.method === "GET";
+    if (req.method === "POST" && path === "/api/agent-release/check")
+      return reply({agent_release:{...agentRelease,source:"bundled",status:"off"}});
     if (get) {
       const file = path === "/" ? "index.html" : path === "/share" ? "share.html" : path.slice(1);
       if (assets.has(file) && await realpath(root + file) === root + file) {

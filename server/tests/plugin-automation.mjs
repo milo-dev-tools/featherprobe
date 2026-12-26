@@ -44,7 +44,7 @@ async function fixture(t) {
     }
     return {rowsWritten:statement.run(...args).changes};
   }};
-  const env = {ADMIN_PASSWORD:randomUUID(),SESSION_SECRET:randomUUID(),ALERT_TG_API_BASE:"https://telegram.invalid"};
+  const env = {AGENT_UPDATES:"off",ADMIN_PASSWORD:randomUUID(),SESSION_SECRET:randomUUID(),ALERT_TG_API_BASE:"https://telegram.invalid"};
   const creds = {tg_enabled:true,tg_bot_token:"12345:private_test_token",tg_chat_id:"12345",
     webhook_enabled:true,webhook_url:"https://hook.invalid/private_test_path"};
   const sockets = new Map(), pending = [], telegram = [], webhook = [], unexpected = [];

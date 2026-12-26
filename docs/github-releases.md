@@ -6,7 +6,7 @@
 
 | 组件 | GitHub Release | 最低 Agent 版本或附件说明 |
 | --- | --- | --- |
-| Agent | [0.15.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.15.0) | 两种架构的程序、SSH 采集器、摘要、安装器和公钥 |
+| Agent | [0.15.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.15.0) | 两种架构的程序、SSH 采集器、摘要、安装器、公钥和签名更新清单 |
 | 流媒体与 AI | [0.2.1](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-media-v0.2.1) | 0.3.0 |
 | 回程线路检测 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-backtrace-v0.2.0) | 0.7.0 |
 | 硬件测评 | [0.4.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-benchmark-v0.4.0) | 0.13.0 |
@@ -25,9 +25,23 @@
 
 ## 下载校验
 
-每个版本还提供 `SHA256SUMS`。下载同一版本的全部附件后，可在独立目录执行 `sha256sum -c SHA256SUMS` 检查传输完整性。需要验证来源时，另行核对可信源码中的[发布清单](../server/src/release-lock.json)和内置公钥。Agent 采用固定 SHA-256，插件另有 Ed25519 签名。
+每个版本还提供 `SHA256SUMS`。下载同一版本的全部附件后，可在独立目录执行 `sha256sum -c SHA256SUMS` 检查传输完整性。需要验证来源时，另行核对可信源码中的[发布清单](../server/src/release-lock.json)和内置公钥。Agent 和插件使用各自的 Ed25519 公钥。0.15.0 后补的 `agent-release.json` 单独验签，保留最初的 `SHA256SUMS`。
 
 面板把安装脚本的摘要写入安装、升级命令。脚本固定各架构 Agent 摘要。Agent 根据插件 ID、版本和架构拼出 GitHub 路径，验证插件签名和文件摘要。下载不包含面板令牌。VPS 需可经 HTTPS 访问 `github.com`、`release-assets.githubusercontent.com` 和 `objects.githubusercontent.com`。
+
+## Agent 更新清单
+
+Hub 在 GitHub 最近 60 个发布中选择版本号最高的正式版 `featherprobe-agent-vX.Y.Z`，跳过插件、草稿和预发布。Hub 请求公开的发布列表和 `agent-release.json`，请求中不含节点资料、面板登录信息或 GitHub 令牌。检查失败、清单缺失、同版本摘要变动或版本回退时，继续使用上次已验证版本或面板内置版本。检查更新不会操作 VPS。
+
+发布者需先核对 Cargo 版本、两份安装脚本、架构产物及其摘要和 `server/src/release-lock.json`。在已审核的工作区使用 Node.js 22 运行以下命令，参数为同一版本的附件目录。
+
+```sh
+node scripts/sign-agent-release.mjs /path/to/release-assets
+```
+
+将生成的 `agent-release.json` 和安装器、双架构附件一起上传到对应的 GitHub Release。私钥为独立的 Ed25519 PKCS#8 PEM，默认从 `~/.config/featherprobe/agent-release.pem` 读取，也可通过 `FEATHERPROBE_AGENT_SIGNING_KEY` 指定文件路径。密钥文件限本人读取，放在仓库及附件目录之外。面板只包含[公钥和签名格式](../server/src/agent-manifest.js)。
+
+签名覆盖协议标识、清单格式版本、仓库名、Agent 版本、安装器及 x86_64 和 aarch64 程序的 SHA-256。Hub 核对清单签名、标签和三项 GitHub 附件摘要，使用固定的下载路径生成安装、升级和迁移命令。新版本发布时同步更新面板的内置版本、迁移脚本及其摘要，并将已签名清单存为回归测试样本。
 
 ## 从测试版重新安装
 

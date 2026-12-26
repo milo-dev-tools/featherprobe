@@ -198,13 +198,18 @@ window.renewalUI = (() => {
 
   function renderNotice(servers) {
     const dated = servers.filter(server => server.renewal_date);
-    if (!dated.length) {
+    if (!dated.length && !servers.some(server => server.traffic)) {
       clearTimeout(midnightTimer);
       midnightTimer = null;
     } else if (!midnightTimer) {
       // An idle panel may receive no metrics across a Beijing date change.
       midnightTimer = setTimeout(() => {
         midnightTimer = null;
+        // Offline nodes may have no new samples at the reset boundary.
+        const date = beijingDate();
+        for (const server of state.servers.values()) {
+          if (server.traffic?.next_date <= date) server.traffic = null;
+        }
         if (state.loggedIn) render();
       }, DAY - (Date.now() + OFFSET) % DAY + 50);
     }

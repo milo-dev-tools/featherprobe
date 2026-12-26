@@ -36,7 +36,7 @@ test("old plugin identities stay separate and only bounded display fields surviv
 test("pre-deployment sockets and persisted snapshots stay read-only without a reconnect", () => {
   const att = {server_id:"a",connection:"old",plugins_reported_at:123,agent_version:"0.13.0",capabilities};
   const online = new Map([["a",att]]);
-  const stub = {plugins:{},latest:new Map(),metrics:{latest:()=>null},agentSocket:()=>({deserializeAttachment:()=>att})};
+  const stub = {plugins:{},latest:new Map(),metrics:{latest:()=>null,traffic:()=>null},agentSocket:()=>({deserializeAttachment:()=>att})};
   const store = Object.assign(Object.create(PluginStore.prototype),{hub:stub});
   for (const plugins of [[],[previous,load]]) {
     const row = {id:"a",hello_json:JSON.stringify({...att,plugins})};

@@ -343,3 +343,82 @@ test("a slow idle frame never suppresses the following on-time sample", (t) => {
   for (const ts of times) f.send("a",ts);
   assert.deepEqual(f.points().map(p=>p.ts-start), times);
 });
+
+const totals = (rx, tx) => ({ net_rx_total: rx, net_tx_total: tx });
+
+test("traffic shares metric writes, survives eviction and drains pending counters exactly once", (t) => {
+  const f = fixture(t);
+  const ws = f.connect();
+  const summary = () => f.hub.listServers()[0].traffic;
+  const frames = [];
+  f.hub.broadcastToBrowsers = frame => { if (frame.type === "metrics") frames.push(frame); };
+  f.send("a", 0, totals(1000, 2000));
+  assert.equal(frames.at(-1).traffic.observed_since, start, "use Hub time, not Agent ts");
+  assert.deepEqual(frames.at(-1).traffic, summary());
+  f.log.length = 0;
+  for (let n = 1; n < 15; n++) f.send("a", n * 2000, totals(1000 + n, 2000 + 2 * n));
+  assert.equal(frames.at(-1).traffic, undefined);
+  f.send("a", 30_000, totals(1015, 2030));
+  assert.equal(f.log.length, 0, "no additional SQL through the socket-buffered sample");
+  assert.equal(frames.at(-1).traffic.total_bytes, 45);
+  assert.equal(f.hub.listServers()[1].traffic, null);
+  f.reboot();
+  assert.equal(summary().total_bytes, 45);
+  f.log.length = 0;
+  f.send("a", 32_000, totals(1016, 2032));
+  assert.equal(f.log.filter(sql => /traffic_state|metric_tail/.test(sql)).length, 0);
+  f.send("a", 60_000, totals(1030, 2060));
+  assert.equal(f.log.filter(sql => sql.startsWith("UPDATE servers SET last_seen")).length, 1);
+  assert.equal(summary().total_bytes, 90);
+  assert.equal(ws.deserializeAttachment().traffic_point, undefined);
+  f.send("a", 90_000, totals(1050, 2100));
+  const pending = ws.deserializeAttachment();
+  ws.close();
+  f.reboot();
+  f.hub.metrics.flush(pending);
+  f.hub.metrics.flush(pending);
+  f.reboot();
+  assert.equal(summary().total_bytes, 150);
+  f.connect();
+  f.send("a", 120_000, totals(1070, 2150));
+  assert.equal(summary().total_bytes, 220);
+  assert.equal(f.points().length, 5);
+  assert.ok(f.points().every(p => !("net_rx_total" in p)));
+});
+
+test("updating or removing a renewal plan refreshes the monthly counter and subsequent broadcasts", (t) => {
+  const f = fixture(t);
+  f.connect();
+  f.send("a", 0, totals(100, 200));
+  f.send("a", 30_000, totals(120, 240));
+  f.send("a", day, totals(150, 270));
+  const summary = () => f.hub.listServers()[0].traffic;
+  assert.equal(summary().total_bytes, 120);
+  f.hub.renewals.setDate("a", "2026-02-02", { purchase_date: "2025-02-02", interval: 12, unit: "month" }, null, false);
+  assert.equal(summary().total_bytes, 0);
+  assert.equal(summary().next_date, "2026-02-02", "annual renewals still reset traffic monthly");
+  f.send("a", day + 30_000, totals(170, 280));
+  assert.equal(f.hub.metrics.trafficFor("a").total_bytes, 30);
+  f.reboot();
+  f.send("a", day + 60_000, totals(180, 300));
+  assert.equal(f.hub.metrics.trafficFor("a").purchase_day, 2);
+  assert.equal(summary().total_bytes, 60);
+  f.hub.renewals.setDate("a", null, null, null, false);
+  assert.equal(summary().total_bytes, 180);
+  assert.equal(f.hub.metrics.trafficFor("a").purchase_day, null);
+});
+
+test("a failed rotation never advances traffic; the pending baseline and reset survive retry", (t) => {
+  const f = fixture(t);
+  f.connect();
+  f.send("a", 540_000, totals(100, 200));
+  f.send("a", 570_000, { ...totals(120, 240), uptime_sec: 3600 });
+  f.db.exec("CREATE TRIGGER fail BEFORE UPDATE OF metric_tail ON servers BEGIN SELECT RAISE(ABORT,'retry'); END");
+  assert.throws(() => f.send("a", 600_000, { ...totals(3, 5), uptime_sec: 15 }), /retry/);
+  assert.equal(f.hub.metrics.trafficFor("a").total_bytes, 60);
+  f.db.exec("DROP TRIGGER fail");
+  f.reboot();
+  f.send("a", 600_000, { ...totals(3, 5), uptime_sec: 15 });
+  f.reboot();
+  assert.equal(f.hub.listServers()[0].traffic.total_bytes, 68);
+});

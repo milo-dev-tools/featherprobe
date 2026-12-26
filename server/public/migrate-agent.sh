@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compatibility wrapper for the pinned FeatherProbe 0.15.0 first installer.
+# Compatibility wrapper for the panel-pinned FeatherProbe first installer.
 # Run via the panel command. Never evaluate an old EnvironmentFile as shell code.
 set +x
 set -eu
@@ -19,6 +19,16 @@ cfg=/etc/nodepulse/agent.env
 conf=/etc/featherprobe/agent.env
 unit=/etc/systemd/system/featherprobe-agent.service
 pin=8951908a9e845286890ade82b7302ef40837bcba44b1072503567cf5c135c55e
+
+release_root=https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.15.0/
+# Newer verified releases carry their own installer digest in the panel
+# command. Never derive that digest from an unverified installer or its URL.
+if [[ ${1:-} == --release ]]; then
+  [[ ${2:-} =~ ^[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}$ && ${3:-} =~ ^[a-f0-9]{64}$ ]] || die "发布版本参数错误"
+  pin=$3
+  release_root="https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v$2/"
+  shift 3
+fi
 
 trusted() {
   [[ ! -L $1 ]] || die "拒绝符号链接 $1"
@@ -163,7 +173,7 @@ case "$mode" in
     esac
     hash=$(awk -F= -v k="SHA256_${arch^^}" '$1==k {print $2}' "$work/install.sh")
     curl -q -fsSL --proto '=https' --proto-redir '=https' --max-redirs 1 --max-time 90 \
-      "https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.15.0/featherprobe-agent-$arch" -o "$work/agent"
+      "${release_root}featherprobe-agent-$arch" -o "$work/agent"
     printf '%s  %s\n' "$hash" "$work/agent" | sha256sum -c - >/dev/null || die "二进制校验失败"
     chmod 0700 "$work/agent"
     "$work/agent" --help >/dev/null 2>&1 || die "二进制无法运行"

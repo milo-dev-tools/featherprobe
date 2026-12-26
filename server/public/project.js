@@ -243,58 +243,75 @@ const projectUI = (() => {
     return `<a href="${esc(item.link)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${label}${pluginIcon("arrow-up-right",15)}</a>`;
   }
 
+  // The project feed can describe a matching release. Only the Hub's verified
+  // release selects versions, links, upgrade commands and eligible nodes.
+  let failedAt = null;
+  function agentCheckStatus(release) {
+    if (!release) return failedAt !== null ? "检查失败，请重试" : "等待 Agent 发布信息";
+    const candidate = pluginAgentAtLeast(release.latest_version, "0.0.0") ? "v"+release.latest_version+" " : "";
+    const status = {
+      ok:"GitHub 发布已验证",
+      unverified:"GitHub "+candidate+"未通过验证",
+      failed:"GitHub 检查失败",
+      off:"自动检查未启用",
+      pending:"等待检查 GitHub 发布",
+    };
+    const failed = failedAt === (release.checked_at || 0);
+    const detail = failed ? "检查失败，请重试" : status[release.status] || "未启用自动检查";
+    const source = release.source !== "github" ? "使用面板内置版本" :
+      failed || release.status !== "ok" ? "沿用上次已验证版本" : "";
+    const time = release.checked_at ? "最近检查 "+fmtDateTime(release.checked_at) : "尚未检查";
+    return [detail,source,time].filter(Boolean).join(" · ");
+  }
+
   function render() {
-    if (!data) return;
-    const now = clock();
-    renderAds(now);
-    const entries = data.entries.filter(e => e.kind !== "ad" && inSchedule(e, now));
+    if (!data && !state.agentRelease) return;
+    const now = data ? clock() : Date.now();
+    if (data) renderAds(now);
+    const feed = data || {entries:[],status:"pending"};
+    const entries = feed.entries.filter(e => e.kind !== "ad" && inSchedule(e, now));
     const releases = entries.filter(e => e.kind === "release");
-    const agent = releases.find(e => e.target === "agent");
+    const agent = state.agentRelease;
     const outdated = [];
-    let known = 0;
     if (agent) for (const node of state.servers.values()) {
-      const v = node.hello?.agent_version;
-      if (!pluginAgentAtLeast(v, "0.0.0")) continue;
-      known++;
-      if (!pluginAgentAtLeast(v, agent.version)) outdated.push([node.id, node.name, v]);
+      if (agentVersionState(node) === "older") outdated.push([node.id,node.name,node.hello.agent_version]);
     }
     const behind = outdated.length;
-    const key = JSON.stringify([state.view, outdated, known, data.panel, data.status, data.registration,
+    const key = JSON.stringify([state.view, outdated, feed.panel, feed.status, feed.registration,
+      agent?.version,agent?.source,agent?.status,agent?.checked_at,agent?.latest_version,failedAt,
       entries.map(e => e.revision)]);
     if (key === renderKey) {
       news.classList.toggle("hidden", ads.hidden && !messages.childElementCount);
       return;
     }
     renderKey = key;
-    const status = {ok:"更新检查完成",failed:"暂时无法检查更新，请稍后重试",off:"未配置项目服务，自动检查已关闭",invalid:"项目服务地址无效"};
+    const status = {pending:"正在获取面板版本…",ok:"面板更新检查完成",failed:"面板更新检查失败，请稍后重试",off:"未配置面板项目服务",invalid:"项目服务地址无效"};
     const privacy = {off:"安装统计已关闭",registered:"安装统计仅登记已配置的面板域名",invalid:"安装统计配置无效，未上报",failed:"域名登记失败，将在下次检查时重试"};
-    $("project-status").textContent = (data.panel ? "当前面板 v" + data.panel + " · " : "") + status[data.status];
-    $("project-privacy").textContent = privacy[data.registration] || "";
+    $("project-status").textContent = (feed.panel ? "当前面板 v" + feed.panel + " · " : "") + status[feed.status];
+    $("project-privacy").textContent = privacy[feed.registration] || "";
     const updates = [];
     const versions = $("project-versions");
     const previous = versions.querySelector("select")?.value;
-    releases.sort((a,b) => Number(a.target === "agent") - Number(b.target === "agent"));
-    versions.innerHTML = releases.map(item => {
-      const panel = item.target === "panel";
-      const update = panel ? !pluginAgentAtLeast(data.panel, item.version) : behind > 0;
-      const label = (panel ? "面板" : "Agent") + " v" + item.version;
+    const panels = releases.filter(e => e.target === "panel").map(item => {
+      const update = !pluginAgentAtLeast(feed.panel,item.version);
+      const label = "面板 v"+item.version;
       if (update) updates.push({...item, label});
-      const info = panel ? (update ? "可更新" : "无需更新") :
-        !known ? "暂无已知版本的节点" : `${known} 台已知版本中，${behind} 台可更新`;
-      let guide = "";
-      if (update && !panel) {
-        const bundled = $("bundled-agent-version").textContent;
-        const ready = pluginAgentAtLeast(bundled, item.version);
-        const help = ready ? "HTTPS 面板可在节点设置中复制升级命令。升级会重启 Agent。" :
-          "面板已核验 GitHub 上的 Agent v" + bundled + "，请先按发布说明更新面板的版本清单。";
-        guide = `<p>${esc(help)}</p><div class="project-picker">
-          <select aria-label="待更新节点">${outdated.map(([id,name,v]) =>
-            `<option value="${esc(id)}"${previous === id ? " selected" : ""}>${esc(name)} · v${esc(v)}</option>`).join("")}</select>
-          <button type="button" class="btn" data-node-settings>节点设置</button></div>`;
-      }
-      return `<article><b>${esc(label)}</b> · ${esc(info)}<p>${esc(item.title)}\n${esc(item.text)}</p>
-        ${guide}${external(item, "查看发布页")}</article>`;
+      return `<article><b>${esc(label)}</b> · ${update ? "可更新" : "无需更新"}<p>${esc(item.title)}\n${esc(item.text)}</p>
+        ${external(item, "查看发布页")}</article>`;
     }).join("");
+    const label = agent ? "Agent v"+agent.version : "Agent";
+    const description = agent && releases.find(e => e.target === "agent" && e.version === agent.version);
+    if (behind) updates.push({kind:"release",revision:"agent-"+agent.version,label,title:"适用于 "+behind+" 台节点"});
+    const guide = !behind ? "" : `<div class="project-picker">
+      <select aria-label="待更新节点">${outdated.map(([id,name,v]) =>
+        `<option value="${esc(id)}"${previous === id ? " selected" : ""}>${esc(name)} · v${esc(v)}</option>`).join("")}</select>
+      <button type="button" class="btn" data-node-settings>节点设置</button></div>`;
+    versions.innerHTML = panels + `<article data-agent-release>
+      <div class="project-heading"><b>${esc(label)}</b>
+        <span id="agent-update-count" data-pill="${behind ? "info" : "neutral"}">${agent ? behind+" 台可更新" : "待检查"}</span></div>
+      <p role="status" id="agent-check-status">${esc(agentCheckStatus(agent))}</p>
+      ${description ? `<p>${esc(description.title)}\n${esc(description.text)}</p>` : ""}
+      ${guide}${agent ? external({link:agent.page}, "查看已验证版本") : ""}</article>`;
     const visible = state.view === "overview" ? [...updates, ...entries.filter(e => e.kind === "notice")] : [];
     messages.innerHTML = visible.filter(e => !dismissed.has(e.revision)).map(e => {
       const update = e.kind === "release";
@@ -314,7 +331,7 @@ const projectUI = (() => {
     if (!state.servers.has(id)) return;
     prefReturnFocus = null;
     $("settings-modal").classList.add("hidden");
-    openDetail(id, "settings");
+    openAgentVersion(id);
   };
 
   messages.onclick = event => {
@@ -340,12 +357,17 @@ const projectUI = (() => {
     check.disabled = true;
     check.textContent = "检查中…";
     try {
-      const result = await api("/api/project" + (refresh ? "?refresh=1" : ""), {signal:controller.signal, cache:"no-store"});
+      const options = {signal:controller.signal,cache:"no-store"};
+      const [feed,release] = await Promise.allSettled([
+        api("/api/project" + (refresh ? "?refresh=1" : ""), options),
+        manual ? api("/api/agent-release/check", {...options,method:"POST"}) : null,
+      ]);
       if (controller.signal.aborted || controller !== pending || !state.loggedIn) return;
-      data = result;
-    } catch {
-      if (controller.signal.aborted) return;
-      data = {entries:[], status:"failed"};
+      if (manual) {
+        const success = release.status === "fulfilled" && syncAgentRelease(release.value?.agent_release);
+        failedAt = success ? null : state.agentRelease?.checked_at || 0;
+      }
+      data = feed.status === "fulfilled" && Array.isArray(feed.value?.entries) ? feed.value : {entries:[], status:"failed"};
     } finally {
       if (controller === pending) {
         pending = null;
@@ -360,7 +382,7 @@ const projectUI = (() => {
     clearTimeout(expiry);
     render();
     expireLocally();
-    if (manual) toast($("project-status").textContent);
+    if (manual) toast(agentCheckStatus(state.agentRelease).split(" · ")[0]);
     if (!document.hidden && canPoll()) {
       const limit = data.status === "failed" ? 30_000 : 60_000;
       const delay = Math.min(limit, data.refreshAfterMs ?? limit, ...deadlines());
@@ -394,7 +416,7 @@ const projectUI = (() => {
     paused.clear();
     ads.hidden = true;
     pending?.abort();
-    pending = data = renderKey = null;
+    pending = data = renderKey = failedAt = null;
     dismissed.clear();
     news.classList.add("hidden");
     for (const el of [messages, $("project-status"), $("project-privacy"), $("project-versions")]) el.replaceChildren();

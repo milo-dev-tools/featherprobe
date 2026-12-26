@@ -18,7 +18,7 @@
 <link rel="stylesheet" href="/capsules.css">
 <link rel="stylesheet" href="/plugin-icons.css">
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/workspace.css?v=20261226-usage1">
 <link rel="stylesheet" href="/plugins.css">
 <link rel="stylesheet" href="/briefs.css">
 <link rel="stylesheet" href="/plugin-store.css">
@@ -28,7 +28,7 @@
 <link rel="stylesheet" href="/ipquality.css">
 <link rel="stylesheet" href="/telegram.css?v=20261226-community">
 <link rel="stylesheet" href="/audit.css">
-<link rel="stylesheet" href="/project.css">
+<link rel="stylesheet" href="/project.css?v=20261226-usage1">
 <link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/renewals.css?v=2">
 <link rel="stylesheet" href="/setup.css">
@@ -505,16 +505,24 @@
       <button type="button" class="btn" id="d-report-save" disabled>保存间隔</button>
     </div>
     <p class="muted small" role="status" id="d-report-status"></p>
-    <div id="d-report-upgrade" class="hidden" tabindex="-1">
-      <p id="d-upgrade-info" class="muted small">通过 GitHub Releases 升级。命令会校验安装脚本与程序的 SHA-256，保留本机配置和插件授权，随后重启 Agent。</p>
+    <section id="d-report-upgrade" tabindex="-1" aria-labelledby="d-agent-title">
+      <div class="project-heading">
+        <h3 id="d-agent-title">Agent 版本管理</h3>
+        <span id="d-agent-state" data-pill="neutral" role="status">等待上报</span>
+      </div>
+      <dl class="agent-versions">
+        <div><dt>节点上报</dt><dd id="d-agent-installed">—</dd></div>
+        <div><dt>已验证版本</dt><dd id="d-agent-verified">—</dd></div>
+      </dl>
+      <p id="d-upgrade-info" class="muted small"></p>
       <div id="d-migration-info" class="hidden">
         <h3>迁移旧版 Agent</h3>
         <p class="muted small">请先结束检测任务和终端会话。迁移会停止旧服务，请用独立 SSH 连接或 VPS 控制台，以 root 身份执行。<strong>请勿在面板自带终端执行。</strong></p>
         <p id="d-migration-keep" class="muted small">下方命令仅适用于本节点，保留原节点 ID、上报间隔和插件安装授权。节点重新上线后，请从商店重新安装所需插件。</p>
         <p id="d-migration-fallback" class="muted small">当前无法生成保留节点 ID 的迁移命令。请通过 HTTPS 打开面板并刷新。若选择重新接入，请在「添加服务器」生成首次安装命令，按需授权并重新安装插件。重新接入会创建新节点。</p>
       </div>
-      <div id="d-report-copy" class="cmd-row"><code id="d-report-command"></code><button type="button" class="btn" data-copy="d-report-command">复制</button></div>
-    </div>
+      <div id="d-report-copy" class="cmd-row hidden"><code id="d-report-command" tabindex="0"></code><button type="button" class="btn" data-copy="d-report-command">复制升级命令</button></div>
+    </section>
 
     <h3>终端权限</h3>
     <div class="term-controls">
@@ -990,7 +998,7 @@
 <script src="/plugin-icons.js"></script>
 <script src="/briefs.js"></script>
 <script src="/plugins.js"></script>
-<script src="/plugin-store.js"></script>
+<script src="/plugin-store.js?v=20261226-usage1"></script>
 <script src="/plugin-report.js"></script>
 <script src="/report-sharing.js"></script>
 <script src="/plugin-automation.js"></script>
@@ -1001,13 +1009,13 @@
 <script src="/telegram.js?v=20261226o"></script>
 <script src="/uninstall.js"></script>
 <script src="/audit.js"></script>
-<script src="/project.js?v=20261226-feed1"></script>
+<script src="/project.js?v=20261226-usage1"></script>
 <script src="/setup.js"></script>
 <script src="/vendor/earth.js"></script>
 <script src="/globe.js"></script>
 <script src="/dashboard.js"></script>
-<script type="module" src="/renewals.js?v=2"></script>
+<script type="module" src="/renewals.js?v=20261226-usage1"></script>
 <script type="module" src="/health-ui.js"></script>
-<script defer src="/app.js?v=20261226p-health1"></script>
+<script defer src="/app.js?v=20261226-usage1"></script>
 </body>
 </html>

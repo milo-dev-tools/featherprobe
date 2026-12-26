@@ -578,7 +578,9 @@ const pluginStore = (() => {
     if (!products) return;
     const node = state.servers.get(target);
     const servers = node && !$("ps-picker") ? [node] : [...state.servers.values()];
-    const next = JSON.stringify(servers.map(snapshot));
+    const next = JSON.stringify([state.agentRelease?.version,servers.map(snapshot)]);
+    if ($("ps-dialog").open && $("ps-upgrade") &&
+        $("ps-upgrade").textContent !== state.agentRelease?.authorize) $("ps-dialog").close();
     if (signature === next) return;
     if (collectorTask && !collectorTask.submitted && !collectorTask.allowed()) {
       clearCollector();
@@ -722,7 +724,17 @@ const pluginStore = (() => {
       case "about": about(); break;
       case "help": if (node) nodeHelp(node); break;
       case "close": $("ps-dialog").close(); break;
-      case "upgrade": copyPluginCommand($("ps-upgrade").textContent); break;
+      case "upgrade": {
+        const selected = state.servers.get(dialogServer?.id);
+        if (!selected || !["older","current"].includes(agentVersionState(selected)) ||
+            $("ps-upgrade").textContent !== state.agentRelease?.authorize) {
+          $("ps-dialog").close();
+          toast("Agent 版本已变化，请重新核对节点");
+          break;
+        }
+        copyPluginCommand(state.agentRelease.authorize);
+        break;
+      }
       case "manual": copyPluginCommand($("ps-manual").textContent); break;
     }
   }
@@ -735,9 +747,13 @@ const pluginStore = (() => {
     d.showModal();
   }
 
-  function upgradeInstructions() {
+  function upgradeInstructions(node) {
+    if (!node) return "<p>请先选择目标服务器，以核对该节点的 Agent 版本。</p>";
     const command = state.agentRelease?.authorize;
     if (!command) return "<p>正在等待已核验的 Agent 发布信息，请刷新面板后重试。</p>";
+    const kind = agentVersionState(node);
+    if (kind === "ahead") return "<p>节点版本高于已验证版本，为避免降级，已隐藏升级授权命令。</p>";
+    if (kind !== "older" && kind !== "current") return "<p>请等待节点上报有效的 Agent 版本后重试。</p>";
     const version = product && pluginMinimum(product);
     if (version && !pluginAgentAtLeast(state.agentRelease?.version,version))
       return "<p>"+((benchmarkPlugin(product) || regionSpeedPlugin(product)) ? benchmarkUpgradeHint(product) :
@@ -745,7 +761,7 @@ const pluginStore = (() => {
     const required = version ? `此插件需要 Agent v${esc(version)} 或更高版本${product.metadata ? "，并支持通用插件" : ""}。`
       : "Media 至少需要 Agent v0.3.0。通用插件请核对商店详情中的最低版本及节点能力。";
     return `<p>${required} 一键安装要求 Agent 以 root 身份连接 WSS 面板并获得本机授权。</p>
-      <p>通过 GitHub Releases 下载并校验安装脚本和 Agent。适用于通过脚本安装的节点。先结束终端会话和检测任务，再到目标 VPS 执行。连接配置会保留，Agent 将重启。</p>
+      <p>${kind === "current" ? "执行后将重装同一版本并授权。" : ""}通过 GitHub Releases 下载并校验安装脚本和 Agent。适用于通过脚本安装的节点。先结束终端会话和检测任务，再到目标 VPS 执行。连接配置会保留，Agent 将重启。</p>
       <pre id="ps-upgrade">${esc(command)}</pre>${button("upgrade","复制升级授权命令","ps-primary")}`;
   }
 
@@ -758,7 +774,7 @@ const pluginStore = (() => {
       <li><b>在目标节点安装</b><p>选择服务器，核对名称和 ID 后点击「确认安装」。若节点未授权，请先打开「升级授权」查看说明。</p></li>
       <li><b>到服务器页面启动</b><p>新安装的插件默认停用。点击服务器卡片上的插件图标，选择「启动」，再按需运行。</p></li>
     </ol>${mixed ? `<p>${legacyMigrationHint}</p>` : location.protocol === "https:" ?
-      `<details><summary>升级 Agent 并授权一键安装和更新</summary>${upgradeInstructions()}</details>` : ""}`,node);
+      `<details><summary>升级 Agent 并授权一键安装和更新</summary>${upgradeInstructions(node)}</details>` : ""}`,node);
   }
 
   function about() {
@@ -823,7 +839,7 @@ const pluginStore = (() => {
       infoOnly((pluginMinimum(product) ? `此插件需要 Agent v${esc(pluginMinimum(product))} 或更高版本。` : "") +
         "请通过 HTTPS 打开面板，获取升级和授权命令。");
     } else {
-      dialog(n.name+" · 升级并授权",upgradeInstructions(),n);
+      dialog(n.name+" · 升级并授权",upgradeInstructions(n),n);
       // The original local fallback is specific to the Media release layout.
       if (product.id === "featherprobe-media" && info.reported && !info.needsUpgrade && !info.entry && artifact &&
           ["x86_64","aarch64"].includes(arch) && /^[0-9a-f]{64}$/.test(artifact.sha256)) manualInstall(n,artifact);

@@ -184,6 +184,11 @@ async function main() {
     (m) => m.json?.type === "metrics" && m.json.server_id === serverId, "metrics push");
   ok(pushed.json.data.cpu_pct === 42.5 && pushed.json.data.mem_total === 8_000_000_000,
     "browser receives realtime metrics with exact values");
+  ok(pushed.json.traffic?.total_bytes === 0 && pushed.json.traffic.purchase_day === null,
+    "first Agent counters establish a natural-month baseline without billing pre-install traffic");
+  const wall = await (await fetch(BASE+"/api/public/wall")).json();
+  ok(!JSON.stringify(wall).match(/"traffic"|"purchase_day"|"net_(rx|tx)_total"/),
+    "private usage and billing dates are absent from the public wall");
   ok(pushed.json.data.latency_ms === null, "metrics without latency_ms -> null (old agents)");
 
   // Agent RTT probe: ping -> pong with echoed ts; latency_ms in metrics.
@@ -411,6 +416,15 @@ async function main() {
   await browser2.waitFor(
     (m) => m.json?.type === "server_online" && m.json.server_id === serverId,
     "server_online after agent reconnect");
+  // A replacement socket must supply fresh metrics. Reuse the same host
+  // counters to verify that reconnect doesn't charge their entire value.
+  const resumed = Date.now();
+  agent.sendJson({ ...metrics, ts:resumed, cpu_pct:46, uptime_sec:86400 + Math.floor((resumed-now)/1000),
+    net_rx_total:metrics.net_rx_total + 1500, net_tx_total:metrics.net_tx_total + 500 });
+  const fresh = await browser2.waitFor(m => m.json?.type === "metrics" && m.json.server_id === serverId &&
+    m.json.data.cpu_pct === 46, "new metrics after reconnect");
+  if (fresh.json.traffic?.start_date === pushed.json.traffic.start_date)
+    ok(fresh.json.traffic.total_bytes === 2000, "reconnect counts only the transfer since baseline");
   browser2.sendJson({ type: "term_attach", session_id: s1, server_id: serverId, cols: 100, rows: 30 });
   const reattach = await agent.waitFor(
     (m) => m.json?.type === "term_attach" && m.json.session_id === s1, "reattach after reconnect");
@@ -459,7 +473,7 @@ async function main() {
     `history API returns stored point(s): ${history.points.length} point(s), first cpu_pct=${history.points[0]?.cpu_pct}`);
   const list = await (await fetch(`${BASE}/api/servers`, { headers: auth })).json();
   const listed = list.servers.find((s) => s.id === serverId);
-  ok(listed.online === true && listed.hello?.hostname === "e2e-host" && listed.latest?.cpu_pct >= 42.5,
+  ok(listed.online === true && listed.hello?.hostname === "e2e-host" && listed.latest?.cpu_pct === 46,
     "GET /api/servers shows online, hello and latest metrics");
   ok(!("token" in listed) && !("token_hash" in listed), "server list never exposes token or its hash");
   if (EXPECT_NET) {
