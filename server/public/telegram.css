@@ -43,6 +43,12 @@
 #login-form #login-password{margin:0;padding-right:48px}
 #login-form input:not([type=checkbox]),#login-form .btn{min-height:46px;font-size:15px}
 #login-form .btn{margin-top:22px;font-weight:600;border-radius:10px}
+.login-community{display:flex;align-items:center;gap:12px;margin:12px 0 -12px}
+.login-community::before,.login-community::after{content:"";flex:1;height:1px;background:var(--line)}
+.login-community a{display:inline-flex;align-items:center;gap:6px;min-height:44px;color:var(--sub);font-size:13px;font-weight:550;text-decoration:none}
+.login-community a:is(:hover,:focus-visible){color:var(--link);text-decoration:underline;text-underline-offset:3px}
+.login-community .ui-icon{width:16px;height:16px}
+.login-community .ui-icon:last-child{width:14px;height:14px}
 .login-field{position:relative}
 #login-reveal{position:absolute;top:1px;right:1px;display:grid;place-items:center;width:44px;height:44px;border-radius:9px;border:0;color:var(--dim);background:transparent}
 #login-reveal:hover{color:var(--link)}
@@ -250,6 +256,7 @@
 @media(max-width:365px){
   #login-methods button .ui-icon{display:none}
   .pref-body{padding:16px}
+  .pref-info{column-gap:6px}
   .pref-rail{padding-inline:8px}
   #pref-tabs button{font-size:12px;padding:0;white-space:nowrap}
   .pref-page .btn{padding-inline:10px}

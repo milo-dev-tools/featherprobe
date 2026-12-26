@@ -102,23 +102,40 @@ scenario("existing deployment keeps the normal login even with a bootstrap token
   await page.waitForSelector("#app-view");
 },true);
 
-scenario("panel preferences only open official sponsorship on request without a referrer or opener",
+scenario("login and panel preferences open official links only on request, without a referrer or opener",
   async ({page,password,context}) => {
+    const group = "https://t.me/featherprobe";
+    const checkLink = async (section,name,target) => {
+      const link = page.locator(section).getByRole("link",{name});
+      await link.waitFor();
+      assert.equal(await link.getAttribute("href"),target);
+      assert.equal(await link.getAttribute("target"),"_blank");
+      assert.equal(await link.getAttribute("referrerpolicy"),"no-referrer");
+      assert.ok(await link.evaluate(a => a.relList.contains("noopener") && a.relList.contains("noreferrer")));
+      await link.scrollIntoViewIfNeeded();
+      assert.ok(await link.evaluate(a => {
+        const {left,right} = a.getBoundingClientRect();
+        return left >= 0 && right <= innerWidth;
+      }));
+      // All other outside requests remain blocked, including any prefetch.
+      await context.route(target,route => route.fulfill({contentType:"text/html",body:"<title>Mock</title>"}),{times:1});
+      const [popup] = await Promise.all([context.waitForEvent("page"),link.click()]);
+      await popup.waitForURL(target);
+      assert.ok(await popup.evaluate(() => !window.opener && !document.referrer));
+      await popup.close();
+    };
+    await page.setViewportSize({width:320,height:812});
+    await page.waitForSelector("#login-password");
+    assert.ok(await page.isDisabled("#login-method-telegram"));
+    await checkLink("#login-view",/官方讨论群/,group);
+    await page.setViewportSize({width:1280,height:812});
     await page.fill("#login-password",password);
     await page.click("#login-form [type=submit]");
     await page.click('[data-nav="settings"]');
     await page.click("#settings-tab-panel");
-    const link = page.locator("#settings-panel .pref-info").getByRole("link",{name:/赞助 FeatherProbe 官方/});
-    const target = "https://console.featherprobe.com/sponsor";
-    assert.equal(await link.getAttribute("href"),target);
     await page.setViewportSize({width:320,height:812});
-    await link.scrollIntoViewIfNeeded();
-    assert.ok(await link.evaluate(a => a.getBoundingClientRect().right <= innerWidth));
-    // The scenario rejects all outside requests. Mock only the deliberate navigation.
-    await context.route(target,route => route.fulfill({contentType:"text/html",body:"<title>Sponsor</title>"}));
-    const [popup] = await Promise.all([context.waitForEvent("page"),link.click()]);
-    await popup.waitForURL(target);
-    assert.ok(await popup.evaluate(() => !window.opener && !document.referrer));
+    await checkLink("#settings-panel",/官方讨论群/,group);
+    await checkLink("#settings-panel .pref-info",/赞助 FeatherProbe 官方/,"https://console.featherprobe.com/sponsor");
   },true);
 
 scenario("one-time setup, validation, concurrent tab, skip, terminal lock and re-login",
@@ -240,6 +257,7 @@ scenario("Telegram enrollment, cancelling login and refreshing the QR in place",
     for (const width of [1280,375,320]) {
       await page.setViewportSize({width,height:812});
       const first = await scan("#login-method-telegram");
+      assert.ok(await page.getByRole("link",{name:"官方讨论群",exact:true}).isVisible());
       const qr = await page.locator("#tg-login .tg-qr").boundingBox();
       await cancel(first.ticket);
       await refresh.waitFor();
