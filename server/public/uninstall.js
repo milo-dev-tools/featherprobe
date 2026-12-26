@@ -84,13 +84,16 @@ window.serverRemoval = (() => {
       if (auth && !auth.posting) closeAuth();
       const until = new Date(j.expires).toLocaleTimeString("zh-CN",{hour12:false});
       text("d-uninstall-status",manual
-        ? "等待在 VPS 执行，命令有效至 " + until + "。" + (canCopy() ? "" : "如已丢失，请先撤销命令再重新验证。")
+        ? "等待在 VPS 执行，请核对任务短号 " + j.job.slice(0,8) + "。命令有效期 10 分钟，至 " + until + "。请勿发送完整命令。" +
+          "如已丢失、外泄或遇到 403，请先撤销未执行的命令，再重新验证。"
         : j.status === "accepted" ? "卸载已开始，正在等待清理回执。执行中无法撤销。" : "已发送卸载请求，正在等待 Agent 确认。");
       if (!pollTimer && !screen.polling) pollTimer = setTimeout(poll,manual ? 5000 : 3000);
     } else {
       clearTimeout(pollTimer);
       pollTimer = null;
-      if (j?.status === "expired") text("d-uninstall-status","任务已过期，节点保留。"+reason.timeout);
+      if (j?.status === "expired" && j.mode === "manual" && j.unclaimed === true)
+        text("d-uninstall-status","卸载命令已过期，节点保留。如仍需卸载，请重新验证并生成新命令。");
+      else if (j?.status === "expired") text("d-uninstall-status","任务已过期，节点保留。"+reason.timeout);
       else if (j?.reason === "cancelled") text("d-uninstall-status","命令已撤销，节点保留。");
       else if (j?.status === "failed") text("d-uninstall-status","卸载未完成，节点保留。"+explain(j.reason));
     }
@@ -101,7 +104,8 @@ window.serverRemoval = (() => {
     const node = current();
     if (!node) return;
     const {job,mode,status,expires,reason} = data;
-    node.uninstall_job = status === "idle" ? null : {job,mode,status,expires,reason};
+    node.uninstall_job = status === "idle" ? null : {job,mode,status,expires,reason,
+      ...(mode === "manual" && status === "expired" && data.unclaimed === true && {unclaimed:true})};
     text("d-uninstall-error","");
     sync();
   }

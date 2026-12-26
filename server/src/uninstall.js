@@ -12,7 +12,11 @@ const active = row => row?.status === "pending" || row?.status === "accepted";
 const only = (body,keys) => body && typeof body === "object" && !Array.isArray(body) &&
   Object.keys(body).every(key => keys.includes(key));
 const fail = (error,status=409) => json({error},status);
-const view = ({job,mode,status,expires,reason}) => ({job,mode,status,expires,reason});
+function view({job,mode,status,expires,reason}) {
+  // Older timeout rows do not tell us whether the Agent already started.
+  const unclaimed = mode === "manual" && status === "expired" && reason === "claim_timeout";
+  return {job,mode,status,expires,reason:unclaimed ? "timeout" : reason,...(unclaimed && {unclaimed:true})};
+}
 
 export class Uninstalls {
   constructor(hub) {
@@ -31,7 +35,8 @@ export class Uninstalls {
       .map(row => [row.server,view(row)]));
   }
   view(id) {
-    return this.sql.exec("SELECT job,mode,status,expires,reason FROM agent_uninstall WHERE server=?",id).toArray()[0];
+    const row = this.sql.exec("SELECT job,mode,status,expires,reason FROM agent_uninstall WHERE server=?",id).toArray()[0];
+    return row && view(row);
   }
   row(id) {
     return this.sql.exec("SELECT * FROM agent_uninstall WHERE server=?",id).toArray()[0];
@@ -76,8 +81,10 @@ export class Uninstalls {
   finish(row,reason) {
     const status = reason === "ok" ? "success" : reason === "timeout" ? "expired" :
       reason === "cancelled" ? "cancelled" : "failed";
+    const storedReason = row.mode === "manual" && row.status === "pending" && reason === "timeout"
+      ? "claim_timeout" : reason;
     const result = this.sql.exec(`UPDATE agent_uninstall SET token_hash='',owner='',receipt=NULL,status=?,reason=?
-      WHERE job=? AND status IN ('pending','accepted')`,status === "cancelled" ? "failed" : status,reason,row.job);
+      WHERE job=? AND status IN ('pending','accepted')`,status === "cancelled" ? "failed" : status,storedReason,row.job);
     if (!result.rowsWritten) return;
     this.hub.audit.follow(row.audit_id,status,{reason});
     if (status === "success") this.hub.removeServer(row.server,null,row.job);
@@ -168,7 +175,7 @@ export class Uninstalls {
 
   async callback(request,stage) {
     const url = new URL(request.url);
-    if (request.method !== "POST" || url.protocol !== "https:" || url.search) return fail("forbidden",403);
+    if (request.method !== "POST" || url.protocol !== "https:" || url.search) return fail("uninstall_request_invalid",403);
     const body = await readPluginBody(request);
     const fields = ["server_id","job","token"];
     if (stage !== "claim") fields.push("status","reason");
@@ -176,8 +183,10 @@ export class Uninstalls {
         !nodeID.test(body.server_id) || !uuid.test(body.job) || !ticket.test(body.token)) return fail("invalid_request",400);
     const digest = await sha256Hex(body.token);
     const row = this.row(body.server_id);
+    // Distinguish a Hub refusal from an HTML/edge 403 without revealing
+    // whether an unauthenticated caller guessed an existing node or task.
     if (!row || row.job !== body.job || row.origin !== url.origin || !safeEqual(row.token_hash,digest) ||
-        !active(row) || row.expires <= Date.now()) return fail("forbidden",403);
+        !active(row) || row.expires <= Date.now()) return fail("uninstall_ticket_invalid",403);
     if (stage === "claim") {
       if (row.status !== "pending") return fail("unavailable");
       const error = !this.hub.auth.active(row.owner) ? "unauthorized" :

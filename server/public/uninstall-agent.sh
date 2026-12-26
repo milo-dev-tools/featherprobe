@@ -24,9 +24,13 @@ esac
 # The job credential only travels on stdin. A failed or replayed claim must
 # never update someone else's in-progress job, even with a failure message.
 post() {
+  # Keep the HTTP code and a bounded response even for a refusal. Only match
+  # known replies below; never print untrusted response content to the TTY.
   printf '{"server_id":"%s","job":"%s","token":"%s"%s}' "$id" "$job" "$token" "$2" |
-    curl -q --proto '=https' --max-time 12 -fsS -H 'content-type: application/json' \
-      --data-binary @- -w '\n%{http_code}' "$origin/api/uninstall/$1"
+    curl -q --proto '=https' --max-time 12 --max-filesize 65536 -s \
+      -A 'FeatherProbe-Uninstall/1' -H 'content-type: application/json' \
+      --data-binary @- -w '\n%{http_code}' "$origin/api/uninstall/$1" |
+    tr '\000' '?' | head -c 65540
 }
 endpoint=reject
 reason=unsafe_path
@@ -36,7 +40,7 @@ finish() {
   if [[ $rc == 0 && $reason == ok ]]; then status=success; else rc=1; fi
   if [[ $mode != local && -n $endpoint ]]; then
     if ! reply=$(post "$endpoint" ",\"status\":\"$status\",\"reason\":\"$reason\"") ||
-       [[ $reply != *$'\n'200 ]]; then
+       [[ $reply != $'{"ok":true}\n200' ]]; then
       echo "面板未确认结果，请核对节点状态再处理面板记录。" >&2
       exit 1
     fi
@@ -308,6 +312,7 @@ unchanged() {
   done
 }
 if [[ $mode != remote ]]; then
+  if [[ $mode == manual ]]; then echo "卸载任务 ${job:0:8}，请与面板中的任务编号核对。" >&2; fi
   echo "将停止并卸载 ${services[*]}，清理配置、程序和受管插件。请先结束检测任务和终端会话。" >&2
   echo "目标面板 $origin。请输入完整节点 ID $id 确认，其他输入取消。" >&2
   IFS= read -r answer </dev/tty && [[ $answer == "$id" ]] || fail cancelled "未确认"
@@ -315,7 +320,25 @@ fi
 unchanged
 if [[ $mode != local ]]; then
   endpoint=
-  response=$(post claim '') && [[ $response == $'claimed\n200' ]] || fail mismatch "面板未允许执行，任务可能已过期或取消"
+  response=$(post claim '') || {
+    rc=$?
+    fail mismatch "连接失败（curl $rc），本次未停止服务。请先核对面板任务状态，勿重复执行。"
+  }
+  case "$response" in
+    $'claimed\n200') ;;
+    $'{"error":"uninstall_ticket_invalid"}\n403'|$'{"error":"forbidden"}\n403')
+      fail mismatch "面板拒绝本次卸载凭据（HTTP 403）。请核对任务编号，撤销仍在等待的命令并重新验证。服务未停止。" ;;
+    $'{"error":"uninstall_request_invalid"}\n403'|$'{"error":"invalid origin"}\n403')
+      fail mismatch "面板拒绝请求来源或地址（HTTP 403）。请核对 HTTPS 面板地址及代理转发设置。服务未停止。" ;;
+    $'{"error":"unavailable"}\n409')
+      fail mismatch "任务状态冲突（HTTP 409）。请查看面板中的授权、占用或执行状态，勿重复执行。" ;;
+    *$'\n403')
+      fail mismatch "未收到面板的确认（HTTP 403）。可能被网关或代理拦截，请检查 VPS 到面板的 HTTPS 访问。服务未停止。" ;;
+    *)
+      code=${response##*$'\n'}
+      [[ $code =~ ^[0-9]{3}$ ]] || code=unknown
+      fail mismatch "面板响应异常（HTTP $code）。本次未停止服务，请先核对面板任务状态。" ;;
+  esac
   endpoint=result
 fi
 unchanged

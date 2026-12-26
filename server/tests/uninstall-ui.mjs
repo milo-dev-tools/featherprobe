@@ -100,6 +100,10 @@ test("manual authorization, cancel, late reply, no cache, no false success on di
   await page.locator("#d-uninstall-command").waitFor();
   assert.deepEqual(f.writes[0],{path:"/api/servers/srv_off/uninstall",method:"POST",body:{confirm:true,mode:"manual",totp:"123456"}});
   assert.equal(await page.textContent("#d-uninstall-command"),command);
+  const guidance=await page.innerText("#d-uninstall-status");
+  assert.match(guidance,/任务短号 9f0fff50。命令有效期 10 分钟，至 \d{2}:\d{2}:\d{2}/);
+  assert.match(guidance,/请勿发送完整命令.*外泄.*403.*撤销未执行的命令.*重新验证/);
+  assert(!guidance.includes(secret) && !guidance.includes(job));
   assert.deepEqual(f.copies,[]);
   assert(await page.locator("#d-removal").evaluate(el=>el.scrollWidth<=el.clientWidth));
   await page.click('[data-copy="d-uninstall-command"]');
@@ -133,8 +137,33 @@ test("manual authorization, cancel, late reply, no cache, no false success on di
   assert(await page.isHidden("#d-uninstall-cancel"));
   assert.match(await page.innerText("#d-uninstall-status"),/正在等待清理回执/);
   await f.ws({type:"server_updated",server:{...offline,uninstall_job:{...second,status:"expired"}}});
-  assert.match(await page.innerText("#d-uninstall-status"),/节点保留/);
+  const timeout=await page.innerText("#d-uninstall-status");
+  assert.match(timeout,/节点保留.*未收到成功回执.*VPS 核对/);
+  assert.doesNotMatch(timeout,/生成新命令|重新验证|任务短号/);
   assert(await page.isEnabled("#d-delete-btn"));
+  assert.deepEqual(f.errors,[]);
+});
+
+test("only a confirmed unclaimed expiry suggests generating a new manual command",options,async t=>{
+  const f=await panel(t),{page}=f;
+  const request=pending("manual");
+  const expired={...request,status:"expired",reason:"timeout",expires:Date.now()-1000};
+  // A resumed settings screen obtains the final status by GET, never by replaying the POST.
+  f.status={...expired,unclaimed:true};
+  await f.ws({type:"server_updated",server:{...offline,uninstall_job:request}});
+  await f.select(offline);
+  const status=page.locator("#d-uninstall-status");
+  await status.filter({hasText:"卸载命令已过期"}).waitFor();
+  assert.match(await status.innerText(),/节点保留.*重新验证.*生成新命令/);
+  assert.doesNotMatch(await status.innerText(),/回执|任务短号/);
+  assert.equal(await page.textContent("#d-uninstall-command"),"");
+  assert(await page.isHidden("#d-uninstall-cancel"));
+  assert(await page.isEnabled("#d-uninstall-btn"));
+  await f.ws({type:"server_updated",server:{...offline,uninstall_job:expired}});
+  assert.match(await status.innerText(),/未收到成功回执.*VPS 核对/);
+  assert.doesNotMatch(await status.innerText(),/生成新命令/);
+  assert.deepEqual(f.writes,[]);
+  assert.deepEqual(f.copies,[]);
   assert.deepEqual(f.errors,[]);
 });
 

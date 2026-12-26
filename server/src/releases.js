@@ -63,7 +63,7 @@ export const agentRelease = buildAgentRelease(bundledAgent);
 
 // Only a short-lived handoff secret enters the copied SSH command. The
 // installation token and the panel login never leave their existing stores.
-export const uninstallDigest = "85fca4760b339ddac97a191398e98b8bb23c709f21d9c5de57276ea897ae9dc4";
+export const uninstallDigest = "9d93e9b896655e27de6d4aca20bcfa56049d5be5927992b7cc0c85a146bb01c7";
 export function uninstallCommand(origin,id,job,token) {
   if (!/^https:\/\/[a-z0-9][a-z0-9.-]*(?::[0-9]{1,5})?$/.test(origin) || new URL(origin).origin !== origin ||
       !/^srv_[a-z0-9]{1,32}$/.test(id) ||

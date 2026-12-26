@@ -49,14 +49,22 @@ cat > "$jail/bin/curl" <<'HTTPS'
 #!/bin/bash
 set -eu
 payload=$(cat)
-[[ $payload == *'"token":"'$(cat /ticket)'"'* && $payload != *fp_fake* ]] || exit 1
 [[ $* != *"$(cat /ticket)"* && ${!#} == https://example.invalid/api/uninstall/* ]] || exit 2
 echo "${!#}" >> /calls
+[[ $payload == *'"token":"'$(cat /ticket)'"'* && $payload != *fp_fake* ]] || exit 1
 case ${!#} in
   */claim)
-    if [[ -e /deny ]]; then printf 'claimed\n403'
-    elif [[ -e /page ]]; then printf 'error\n200'
-    else printf 'claimed\n200'; fi ;;
+    if [[ ! -e /claim-case ]]; then printf 'claimed\n200'; exit 0; fi
+    case $(cat /claim-case) in
+      invalid) printf '{"error":"uninstall_ticket_invalid"}\n403' ;;
+      edge) printf '<html>private-page\naccess denied</html>\n403' ;;
+      denied) printf 'claimed\n403' ;;
+      conflict) printf '{"error":"unavailable"}\n409' ;;
+      transport) printf '\n000'; exit 7 ;;
+      truncated) printf 'claimed\n200'; exit 18 ;;
+      page) printf '<html>private-page</html>\n200' ;;
+      *) exit 2 ;;
+    esac ;;
   */reject|*/result)
     if [[ -e /lost ]]; then exit 1; fi
     printf '%s' "$payload" > /receipt
@@ -64,7 +72,14 @@ case ${!#} in
   *) exit 1 ;;
 esac
 HTTPS
-chmod 755 "$jail/bin/"{systemctl,curl}
+# The helper searches /usr/bin before /bin. Catch attempted removals even
+# of nonexistent files, without changing the jail's real fixture utilities.
+cat > "$jail/usr/bin/rm" <<'REMOVE'
+#!/bin/bash
+if [[ -e /claim-case ]]; then echo rm >> /calls; exit 1; fi
+exec /bin/rm "$@"
+REMOVE
+chmod 755 "$jail/bin/"{systemctl,curl} "$jail/usr/bin/rm"
 cat > "$jail/check" <<'CHECK'
 set -Eeuo pipefail
 [[ $(cat /is-test) == 'standard fixture' && ! -e /proc/1 ]] || exit 1
@@ -116,6 +131,9 @@ run() {
   if [[ $mode != local ]]; then args+=("$job"); fi
   bash /helper "${args[@]}" </ticket >/log 2>&1 || rc=$?
   ! grep -Eq "$(cat /ticket)|fp_fake" /log /calls || exit 1
+  if [[ $expect == denied ]]; then
+    ! grep -Eq 'uninstall_ticket_invalid|unavailable|private-page|access denied|claimed|<html>' /log || exit 1
+  fi
   if [[ $expect == ok ]]; then [[ $rc == 0 ]]; else [[ $rc != 0 ]]; fi
   if [[ $mode == local ]]; then
     ! grep -q https: /calls || exit 1
@@ -125,7 +143,7 @@ run() {
   if [[ $expect != ok && $expect != lost && $expect != systemd ]]; then
     ! grep -q '^stop ' /calls || exit 1
   fi
-  echo "PASS $mode $expect"
+  if [[ $expect != denied ]]; then echo "PASS $mode $expect"; fi
 }
 fixture nodepulse srv_old
 old=/usr/local/bin/nodepulse-agent
@@ -137,11 +155,26 @@ run mismatch remote srv_old
 echo NO > /dev/tty
 run cancelled manual srv_old
 echo srv_old > /dev/tty
-touch /deny
-run denied manual srv_old
-mv /deny /page
-run denied manual srv_old
-mv /page /busy
+denied_claim() {
+  echo "$1" >/claim-case
+  run denied manual srv_old
+  [[ ! -s /receipt && $(grep -c '^https:' /calls) == 1 ]]
+  grep -Fxq "$origin/api/uninstall/claim" /calls
+  ! grep -Eq '^(stop |disable |daemon-reload|rm$)' /calls || exit 1
+  [[ -f $old && -L $bin && -f /etc/nodepulse/agent.env && -f /etc/systemd/system/nodepulse-agent.service ]]
+  [[ -f /nodepulse-agent.service.running && -f /nodepulse-agent.service.enabled ]]
+  grep -Fq "$2" /log
+  if [[ $# == 3 ]]; then grep -Fq "$3" /log; fi
+  echo "PASS manual claim $1"
+}
+denied_claim invalid '面板拒绝'
+denied_claim edge '未收到面板的确认' 403
+denied_claim denied '未收到面板的确认' 403
+denied_claim conflict '任务状态冲突'
+denied_claim transport '连接失败'
+denied_claim truncated '连接失败'
+denied_claim page '响应异常'
+mv /claim-case /busy
 run systemd manual srv_old
 [[ -f $old && -L $bin && -f /etc/nodepulse/agent.env ]]
 rm /busy "$bin"

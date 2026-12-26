@@ -83,6 +83,9 @@ test("unclaimed and accepted jobs expire once, release locks and preserve the no
     assert.equal(jobs.row(id).token_hash,"");
     assert.equal(jobs.row(id).owner,"");
     assert.equal(jobs.view(id).status,"expired");
+    assert.equal(jobs.view(id).reason,"timeout");
+    assert.equal(jobs.view(id).unclaimed,id==="srv_a"?true:undefined);
+    assert.deepEqual(jobs.view(id),jobs.views().get(id));
   }
   assert.equal(jobs.locked("srv_c"),true);
   assert.deepEqual({...jobs.view("srv_c")},jobs.views().get("srv_c"));
@@ -121,14 +124,22 @@ test("manual approval, cancellation, replay rejection and successful cleanup are
   assert(!JSON.stringify(await list()).includes(stale.token));
   await api("servers/"+a.id,undefined,409,"DELETE");
   await api(path,{job:first.job},200,"DELETE");
-  await api("uninstall/claim",stale,403);
+  const denied={error:"uninstall_ticket_invalid"};
+  assert.deepEqual(await api("uninstall/claim",stale,403),denied);
   await api(path,{...manual,totp:grant},403);
   const second=await api(path,{...manual,totp:await next()},202);
   const proof={job:second.job,server_id:a.id,token:tokenFrom(second.command)};
-  await api("uninstall/claim",{...proof,server_id:b.id},403);
+  assert.deepEqual(await api("uninstall/claim",{...proof,server_id:b.id},403),denied);
+  assert.deepEqual(await api("uninstall/claim",stale,403),denied);
+  const wrongToken=(proof.token[0]==="a"?"b":"a")+proof.token.slice(1);
+  assert.deepEqual(await api("uninstall/claim",{...proof,token:wrongToken},403),denied);
+  assert.deepEqual(await api("uninstall/claim?query=1",proof,403),{error:"uninstall_request_invalid"});
+  const waiting=await api(path);
+  assert.equal(waiting.status,"pending");
+  assert.equal(waiting.job,second.job);
   await api("uninstall/result",{...proof,...done},409);
   assert.equal(await api("uninstall/claim",proof),"claimed");
-  await api("uninstall/claim",proof,409);
+  assert.deepEqual(await api("uninstall/claim",proof,409),{error:"unavailable"});
   await api(path,{job:second.job},409,"DELETE");
   await api("uninstall/reject",{...proof,status:"failed",reason:"cancelled"},409);
   assert.equal((await api(path)).status,"accepted");
