@@ -141,6 +141,8 @@ npm run deploy
 
 ## 更多文档
 
+第一次安装请看[羽毛探针使用手册](docs/user-guide.md)。需要查看面板的资源消耗时，可对比 [Cloudflare 用量的自动授权和手动配置](docs/cloudflare-usage.md#连接自己的面板)。
+
 | 任务 | 文档 |
 | --- | --- |
 | 管理节点 | [面板设置](server/README.md) · [Agent 运行与代理](agent/README.md#运行) · [安装、升级与卸载](docs/operations.md) · [分组与告警](docs/operations.md#日常监控与告警) |

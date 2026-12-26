@@ -46,6 +46,7 @@ import { syncMetricDemand, updateMetricView } from "./metric-demand.js";
 import { MetricHistory } from "./metric-history.js";
 import { HealthHistory } from "./health-history.js";
 import { CloudflareUsage } from "./usage.js";
+import { UsageOAuth, usageReturn } from "./usage-oauth.js";
 import { Audit, edgeAuditSource } from "./audit.js";
 import { AuditArchive } from "./archive.js";
 import { Auth, json, randomToken, safeEqual, sha256Hex } from "./auth.js";
@@ -176,6 +177,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
+    if (path === "/api/settings/usage/oauth/return") return usageReturn(request);
     if (path.startsWith("/api/") || path === "/ws/agent" || path === "/ws/browser") {
       const stub = env.HUB.get(env.HUB.idFromName("hub"));
       // x-fp-net is set only here, from request.cf; strip any client-sent
@@ -251,6 +253,7 @@ export class Hub {
     this.uninstalls = new Uninstalls(this);
     this.archive = new AuditArchive(this);
     this.usage = new CloudflareUsage(this);
+    this.usageOAuth = new UsageOAuth(this,this.usage);
     this.project = new PanelProject(ctx, env);
     this.projectCatalog = new ProjectCatalog(this.project.origin,items => this.plugins.accept(items));
     // In-memory latest metrics per server. Lost on hibernation by design:
@@ -653,8 +656,9 @@ export class Hub {
     if (path === "/api/settings/usage" && method === "GET") {
       const day = url.searchParams.get("day") ?? "today";
       if (day !== "today" && day !== "yesterday") return json({ error: "invalid_day" }, 400);
-      return json(await this.usage.read(day));
+      return json(await this.usageOAuth.read(day,session,url.origin));
     }
+    if (path.startsWith("/api/settings/usage/oauth/")) return this.usageOAuth.handle(request,session,url);
     if (path === "/api/settings/reporting" && method === "GET") return json({ seconds: this.reportingSeconds() });
     if (path === "/api/settings/reporting" && method === "PUT") return this.handlePutReporting(request, session);
     if (path === "/api/groups" && method === "GET") {
@@ -1131,6 +1135,8 @@ export class Hub {
   }
   async alarm() {
     await this.auth.sweep();
+    const usageWake = await this.usageOAuth.sweep();
+    if (usageWake != null) await this.wakeBy(usageWake);
     const uninstallWake = this.uninstalls.sweep();
     if (uninstallWake != null) await this.wakeBy(uninstallWake);
     // A timeout or disconnect uses the identity captured at dispatch.

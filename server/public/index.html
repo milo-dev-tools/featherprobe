@@ -2,6 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <script>
@@ -26,7 +27,7 @@
 <link rel="stylesheet" href="/checkup.css">
 <link rel="stylesheet" href="/benchmark.css">
 <link rel="stylesheet" href="/ipquality.css">
-<link rel="stylesheet" href="/telegram.css?v=20261226-community">
+<link rel="stylesheet" href="/telegram.css?v=20261226-cf2">
 <link rel="stylesheet" href="/audit.css">
 <link rel="stylesheet" href="/project.css?v=20261226-usage1">
 <link rel="stylesheet" href="/dashboard.css">
@@ -782,22 +783,84 @@
       <section id="settings-usage" role="tabpanel" aria-labelledby="settings-tab-usage" class="pref-page hidden">
         <div class="usage-tools">
           <h2>Cloudflare 用量</h2>
-          <div role="group" aria-label="统计日期（UTC）">
+          <div id="usage-days" class="hidden" role="group" aria-label="统计日期（UTC）">
             <button type="button" data-usage-day="today" aria-pressed="true">今天</button>
             <button type="button" data-usage-day="yesterday" aria-pressed="false">昨天</button>
           </div>
-          <button type="button" id="usage-refresh" aria-label="刷新用量" title="刷新用量，每 3 分钟更新一次"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-refresh-cw"/></svg></button>
+          <button type="button" id="usage-refresh" class="hidden" aria-label="刷新用量" title="刷新用量，每 3 分钟更新一次"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-refresh-cw"/></svg></button>
         </div>
         <div class="usage-meta">
           <span id="usage-stamp" role="status"></span>
           <a href="https://dash.cloudflare.com/?to=/:account/billing" target="_blank" rel="noopener noreferrer">官方账单 ↗</a>
         </div>
+        <p id="usage-feedback" class="pref-result" role="status"></p>
         <p id="usage-error" class="hidden" role="alert"></p>
+        <div id="usage-connect" class="hidden">
+          <h3 id="usage-connect-title">选择配置方式</h3>
+          <p>面板管理员可对比本站和账号合计用量。账号合计包含同一账号下的其他项目。</p>
+          <div class="usage-methods">
+            <div id="usage-authorize" class="usage-setup">
+              <h4><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-zap"/></svg>自动配置</h4>
+              <p id="usage-auto-hint"></p>
+              <button type="button" id="usage-start" class="btn primary hidden" aria-describedby="usage-auto-hint" aria-haspopup="dialog">
+                <span id="usage-start-label">连接 Cloudflare</span>
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-arrow-right"/></svg>
+              </button>
+            </div>
+            <div id="usage-manual" class="usage-setup">
+              <h4><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-sliders-horizontal"/></svg>手动配置</h4>
+              <p>只需账号分析读取权限。自行在 Worker 中保存令牌和三项资源信息。</p>
+              <button type="button" id="usage-manual-toggle" class="btn" aria-expanded="false" aria-controls="usage-manual-steps">
+                <span>查看配置步骤</span>
+                <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-chevron-down"/></svg>
+              </button>
+            </div>
+          </div>
+          <section id="usage-manual-steps" class="hidden" tabindex="-1" aria-labelledby="usage-manual-title">
+            <h4 id="usage-manual-title">在自己的 Cloudflare 账号中配置</h4>
+            <p id="usage-manual-warning" class="hidden">请先断开原 OAuth 连接，再切换到手动配置。添加手动令牌不会自动撤销原授权。</p>
+            <ol>
+              <li>打开 <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer">API Tokens ↗</a>，创建自定义令牌。权限只选 <strong>Account → Account Analytics → Read</strong>，资源仅限面板所在账号。</li>
+              <li>在 Workers &amp; Pages 打开面板 Worker，进入 Settings → Variables and Secrets，添加以下四项。
+                <dl>
+                  <dt>CF_ACCOUNT_ID</dt><dd>账号 ID · Text</dd>
+                  <dt>CF_WORKER_NAME</dt><dd>面板 Worker 名称 · Text</dd>
+                  <dt>CF_HUB_NAMESPACE_ID</dt><dd>HUB 绑定的命名空间 ID · Text</dd>
+                  <dt>CF_ANALYTICS_TOKEN</dt><dd>只读令牌 · <strong>Secret</strong></dd>
+                </dl>
+              </li>
+              <li>保存并部署后，回到这里检查 Worker 名称与用量。无需注册 OAuth 应用，也不要把令牌发送给任何人。</li>
+            </ol>
+            <div class="usage-manual-actions">
+              <a href="https://github.com/milo-dev-tools/featherprobe/blob/main/docs/cloudflare-usage.md#手动配置" target="_blank" rel="noopener noreferrer">如何查找这些信息 ↗</a>
+              <button type="button" class="btn" id="usage-recheck">检查配置</button>
+            </div>
+          </section>
+          <div class="usage-skip-row">
+            <p>跳过不影响服务器监控。</p>
+            <button type="button" id="usage-skip" class="pref-link">暂不连接</button>
+          </div>
+        </div>
+        <form id="usage-picker" class="usage-setup hidden">
+          <h3>选择当前面板</h3>
+          <p>请选择部署此面板的 Worker，以便区分本站和账号合计用量。</p>
+          <label for="usage-target">面板实例</label>
+          <select id="usage-target" required></select>
+          <div class="settings-actions">
+            <button type="button" id="usage-cancel" class="btn">取消</button>
+            <button type="submit" class="btn primary">确认连接</button>
+          </div>
+        </form>
+        <div id="usage-connection" class="hidden">
+          <span class="pref-flag is-on">已连接 · 只读</span>
+          <button type="button" id="usage-disconnect" class="pref-link">断开连接</button>
+        </div>
+        <p id="usage-manual-status" class="hidden">已使用手动配置。停用时请在 <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noopener noreferrer">Cloudflare 撤销令牌 ↗</a>，并移除 Worker 中的密钥。</p>
         <table id="usage-table" class="hidden" aria-label="本站与账号合计占 Cloudflare 免费版额度的比例">
           <thead><tr><th scope="col">资源</th><th scope="col">本站</th><th scope="col">账号合计</th><th scope="col">免费额度</th></tr></thead>
           <tbody id="usage-rows"></tbody>
         </table>
-        <div id="usage-note">
+        <div id="usage-note" class="hidden">
           <p>账号合计包含本站。按免费版额度估算，每天 UTC 00:00 重置。存储按容量计算，显示各命名空间的当日峰值，未采样时显示「—」。</p>
           <p>DO 请求按每 20 条入站 WebSocket 消息折算 1 次。分析数据可能延迟，实际计费以 Cloudflare 账单为准。</p>
         </div>
@@ -835,6 +898,27 @@
     </div>
   </div>
 </div>
+
+<dialog id="usage-consent" aria-labelledby="usage-consent-title" aria-describedby="usage-permission usage-recipient usage-revoke">
+  <h2 id="usage-consent-title" tabindex="-1" autofocus>允许面板读取 Cloudflare 用量？</h2>
+  <p id="usage-permission">仅选择面板所在的账号。以下三项只读权限可能涉及其他项目及成员信息。面板不申请修改、删除或部署资源的权限。</p>
+  <dl>
+    <dt>账号分析</dt><dd>查询本站和账号合计的用量。</dd>
+    <dt>账号设置</dt><dd>识别你授权的账号。</dd>
+    <dt>Workers 元数据</dt><dd>查找 Worker 和 Hub 命名空间。</dd>
+  </dl>
+  <div class="usage-privacy">
+    <strong id="usage-consent-host"></strong>
+    <p id="usage-recipient"></p>
+    <a id="usage-privacy-link" class="hidden" href="https://console.featherprobe.com/cloudflare#privacy" target="_blank" rel="noopener noreferrer">查看官方应用与隐私说明 ↗</a>
+  </div>
+  <p id="usage-revoke">面板管理员可查看用量。授权可自动续期，退出登录不会撤销。可随时断开，或在 <a href="https://dash.cloudflare.com/?to=/profile/access-management/authorization" target="_blank" rel="noopener noreferrer">Cloudflare 撤销授权 ↗</a>。</p>
+  <div class="usage-consent-actions">
+    <button type="button" class="btn" id="usage-consent-cancel">暂不连接</button>
+    <button type="button" class="btn" id="usage-consent-manual">改用手动配置</button>
+    <button type="button" class="btn primary" id="usage-consent-submit">同意并前往授权 <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-arrow-up-right"/></svg></button>
+  </div>
+</dialog>
 
 <dialog id="audit-dialog" aria-labelledby="audit-detail-title">
   <header>
@@ -1017,6 +1101,6 @@
 <script src="/dashboard.js"></script>
 <script type="module" src="/renewals.js?v=20261226-usage1"></script>
 <script type="module" src="/health-ui.js"></script>
-<script defer src="/app.js?v=20261226-usage1"></script>
+<script defer src="/app.js?v=20261226-cf3"></script>
 </body>
 </html>

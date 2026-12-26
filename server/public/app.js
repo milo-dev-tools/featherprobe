@@ -2545,6 +2545,13 @@ function showApp() {
   loadAlerts();
   connectWs();
   applyEntryView();
+  if (usageReturn) {
+    prefReturnFocus = document.querySelector('[data-nav="settings"]');
+    preferences.classList.remove("hidden");
+    choosePreferences("usage");
+    usageFeedback(usageReturn);
+    usageReturn = null;
+  }
 }
 
 $("login-form").addEventListener("submit", async (e) => {
@@ -2916,6 +2923,15 @@ function clearPreferences() {
   usageDay = "today";
   $("usage-rows").replaceChildren();
   $("usage-stamp").textContent = "";
+  $("usage-target").replaceChildren();
+  $("usage-feedback").textContent = "";
+  usageConsent.close();
+  usageConsentMode = null;
+  usageBridge = false;
+  setUsageBridgePending(false);
+  showUsageManual(false);
+  for (const id of ["days","refresh","table","note","error","connect","picker","connection","manual-status"])
+    $("usage-" + id).classList.add("hidden");
   telegramUI.clearSettings();
   clearTotpForm();
   $("alert-form").reset();
@@ -2972,7 +2988,241 @@ preferences.addEventListener("keydown", event => {
 
 // Analytics is fetched only while the authenticated usage tab is open.
 const usageDays = [...preferences.querySelectorAll("[data-usage-day]")];
+const usageConsent = $("usage-consent");
+const USAGE_CONSENT = "usage-v1";
+const USAGE_RELAY = "https://console.featherprobe.com";
+let usageBridge = false, usageBridgePending = false;
+let usageConsentMode = null;
 let usageDay = "today", usageTimer;
+// The callback marker is a navigation hint, never evidence of authorization.
+let usageReturn = /^#cf-usage=(connected|select|cancelled|expired|failed|denied|no_hub|forbidden|revoked_incomplete)$/.exec(location.hash)?.[1];
+if (usageReturn) history.replaceState(history.state, "", location.pathname + location.search);
+function usageFeedback(result) {
+  $("usage-feedback").textContent = {
+    connected: "", select: "", cancelled: "已取消连接。",
+    expired: "授权请求已过期，请重新连接。", failed: "未能完成授权，请重新连接。",
+    denied: "未允许访问 Cloudflare，可以稍后再连接。",
+    no_hub: "未找到此面板的 Hub，请确认授权账号和 Worker 绑定后重试。",
+    forbidden: "权限不足，请检查账号分析、账号设置和 Workers 元数据的读取权限。",
+    consent_required: "授权方式已变更，请刷新页面并重新核对权限。",
+    popup_blocked: "无法打开授权页，请允许此面板打开弹窗后重试，或改用手动配置。",
+    popup_closed: "授权页已关闭。你可以重新打开授权页或使用手动配置。",
+    popup_timeout: "连接官方授权页超时，请检查网络后重试，或改用手动配置。",
+    disconnected: "已断开连接。",
+    revoked_incomplete: "未能确认撤销授权，请在 Cloudflare 个人资料中检查并撤销此应用的权限。",
+  }[result] || "";
+}
+
+const usageActions = preferences.querySelectorAll("#settings-usage :is(button, select)");
+function setUsageBusy(busy) {
+  for (const control of usageActions) control.disabled = busy;
+}
+const usageCheckLabel = document.createElement("span");
+usageCheckLabel.textContent = "检查连接";
+usageCheckLabel.className = "hidden";
+$("usage-refresh").append(usageCheckLabel);
+function setUsageBridgePending(pending) {
+  usageBridgePending = pending;
+  const refresh = $("usage-refresh");
+  refresh.setAttribute("aria-label", pending ? "检查连接" : "刷新用量");
+  refresh.title = pending ? "检查连接" : "刷新用量，每 3 分钟更新一次";
+  refresh.style.width = pending ? "5em" : "";
+  refresh.querySelector("svg").classList.toggle("hidden", pending);
+  usageCheckLabel.classList.toggle("hidden", !pending);
+  if (pending) {
+    refresh.classList.remove("hidden");
+    $("usage-start-label").textContent = "重新打开授权页";
+    $("usage-feedback").textContent = "请在新页面核对面板域名并完成授权。完成后该页面会返回面板，也可在这里点「检查连接」。";
+  }
+}
+
+// Open synchronously from the consent click. The official page receives only
+// the public PKCE challenge and state. It never receives the verifier.
+function startUsageBridge(request, signal) {
+  const nonce = [...crypto.getRandomValues(new Uint8Array(16))]
+    .map(byte => byte.toString(16).padStart(2,"0")).join("");
+  let popup;
+  try { popup = window.open(USAGE_RELAY + "/api/cloudflare/oauth/connect#" + nonce, "_blank"); }
+  catch { throw Error("popup_blocked"); }
+  if (!popup || popup.closed) throw Error("popup_blocked");
+
+  return new Promise((resolve, reject) => {
+    const handoff = new AbortController();
+    const until = Date.now() + 15_000;
+    let message;
+    function finish(error) {
+      if (handoff.signal.aborted) return;
+      clearInterval(retry);
+      clearTimeout(timeout);
+      handoff.abort();
+      if (!error) return resolve();
+      try { popup.close(); } catch { /* A cross-origin window may already have detached. */ }
+      reject(error);
+    }
+    function send() {
+      if (popup.closed) return finish(Error("popup_closed"));
+      if (Date.now() >= until) return finish(Error("popup_timeout"));
+      if (message) popup.postMessage(message, USAGE_RELAY);
+    }
+    const retry = setInterval(send, 300);
+    const timeout = setTimeout(() => finish(Error("popup_timeout")), 15_000);
+    const cancel = () => finish(Error("cancelled"));
+    signal.addEventListener("abort", cancel, {signal:handoff.signal});
+    window.addEventListener("pagehide", cancel, {signal:handoff.signal});
+    window.addEventListener("message", e => {
+      if (!message || e.origin !== USAGE_RELAY || e.source !== popup ||
+          e.data?.type !== "fp-usage-ready" || e.data.nonce !== nonce) return;
+      finish(Date.now() >= until ? Error("popup_timeout") : null);
+    }, {signal:handoff.signal});
+    request(handoff.signal).then(({bridge}) => {
+      if (handoff.signal.aborted) return;
+      if (![bridge?.state,bridge?.challenge].every(s => typeof s === "string" && /^[A-Za-z0-9_-]{43}$/.test(s)))
+        throw Error("invalid_authorization");
+      message = {type:"fp-usage-start",nonce,state:bridge.state,challenge:bridge.challenge};
+      send();
+    }).catch(finish);
+  });
+}
+async function usageAction(action, body = {}) {
+  const {signal} = prefLoad;
+  clearTimeout(usageTimer);
+  setUsageBusy(true);
+  $("usage-feedback").textContent = "正在处理…";
+  try {
+    const request = signal => api("/api/settings/usage/oauth/" + action, {
+      method: "POST", body: JSON.stringify(body), signal, redirect: "error",
+    });
+    if (action === "start" && body.bridge === true) {
+      await startUsageBridge(request, signal);
+      if (!signal.aborted) setUsageBridgePending(true);
+      return;
+    }
+    const data = await request(signal);
+    if (signal.aborted) return;
+    if (action === "start") {
+      const url = new URL(data.url);
+      if (url.origin !== "https://dash.cloudflare.com" || url.pathname !== "/oauth2/auth" ||
+          url.username || url.password || url.hash || !url.search) throw Error("invalid_authorization");
+      $("usage-feedback").textContent = "";
+      location.assign(url.href);
+      return;
+    }
+    if (data.ok !== true) throw Error("failed");
+    usageFeedback(data.revoked === false ? "revoked_incomplete" :
+      action === "disconnect" ? "disconnected" : action === "cancel" ? "cancelled" : "connected");
+  } catch (error) {
+    if (signal.aborted) return;
+    if (error.message === "cancelled") { usageFeedback("cancelled"); return; }
+    if (["popup_blocked","popup_closed","popup_timeout"].includes(error.message)) {
+      usageFeedback(error.message);
+      return;
+    }
+    if (["expired","no_hub","forbidden","denied","revoked_incomplete","consent_required"].includes(error.message)) usageFeedback(error.message);
+    else if (error.message === "rate_limited") $("usage-feedback").textContent = "操作过于频繁，请稍后重试。";
+    else $("usage-feedback").textContent = "操作未完成，请确认连接状态后重试。";
+  } finally {
+    if (!signal.aborted) setUsageBusy(false);
+  }
+  if (!signal.aborted) loadSettings();
+}
+function showUsageManual(open) {
+  const toggle = $("usage-manual-toggle");
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.querySelector("span").textContent = open ? "收起配置步骤" : "查看配置步骤";
+  $("usage-manual-steps").classList.toggle("hidden", !open);
+  if (open) {
+    $("usage-manual-steps").focus({preventScroll:true});
+    $("usage-manual-steps").scrollIntoView({block:"start"});
+  }
+}
+$("usage-manual-toggle").onclick = () => showUsageManual($("usage-manual-steps").classList.contains("hidden"));
+$("usage-recheck").onclick = async () => {
+  const pending = loadSettings(), {signal} = prefLoad;
+  await pending;
+  if (signal.aborted) return;
+  if (!$("usage-connect").classList.contains("hidden") && $("usage-connection").classList.contains("hidden")) {
+    $("usage-stamp").textContent = "仍未连接，请核对四项配置并确认已部署。";
+  }
+  $("usage-stamp").scrollIntoView({block:"nearest"});
+};
+$("usage-skip").onclick = () => closePanelModal("settings-modal");
+$("usage-start").onclick = () => {
+  if (!usageConsentMode || currentPref !== "usage" || usageConsent.open) return;
+  $("usage-consent-host").textContent = location.host;
+  const transfer = usageConsentMode === "relay"
+    ? "FeatherProbe 官方回调将收到一次性授权码和随机校验值，网络服务可见来源 IP。官方回调不保存授权码。"
+    : "授权结果直接返回当前面板，不经过 FeatherProbe 官方回调。";
+  const storage = location.hostname === "demo.featherprobe.com"
+    ? "令牌由官方运营的演示站加密保存。请勿在此绑定个人或生产账号。"
+    : "令牌由当前面板加密保存。请只在你自己管理的面板上授权。";
+  const next = usageBridge ? "请在官方新窗口核对面板域名，再确认应用为 FeatherProbe Usage Connect。域名仅在浏览器内用于本次回跳。" : "";
+  $("usage-privacy-link").classList.toggle("hidden", !usageBridge);
+  $("usage-recipient").textContent = transfer + storage + next;
+  usageConsent.showModal();
+};
+$("usage-consent-cancel").onclick = () => usageConsent.close();
+$("usage-consent-manual").onclick = () => {
+  usageConsent.close();
+  showUsageManual(true);
+};
+$("usage-consent-submit").onclick = () => {
+  if (!usageConsent.open || !usageConsentMode || currentPref !== "usage") return;
+  usageConsent.close();
+  usageAction("start", {consent:USAGE_CONSENT, mode:usageConsentMode, ...(usageBridge ? {bridge:true} : {})});
+};
+$("usage-cancel").onclick = () => usageAction("cancel");
+$("usage-disconnect").onclick = () => {
+  if (confirm("断开 Cloudflare 连接并撤销授权？面板将停止通过此授权读取用量，服务器监控不受影响。"))
+    usageAction("disconnect");
+};
+$("usage-picker").onsubmit = event => {
+  event.preventDefault();
+  usageAction("select", {id: $("usage-target").value});
+};
+
+function paintUsageConnection(data) {
+  const {enabled, connected, choices = [], reauthorize, mode, consent, bridge = false} = data.oauth || {};
+  const pick = data.status === "select_required";
+  const waiting = pick && !choices.length;
+  const offer = !pick && (data.status === "unconfigured" || reauthorize);
+  $("usage-connect").classList.toggle("hidden", !offer);
+  // Only offer consent when this version can describe the exact callback path.
+  const knownRoute = bridge === false || (bridge === true && mode === "relay");
+  usageConsentMode = offer && enabled === true && consent === USAGE_CONSENT && knownRoute &&
+    (mode === "direct" || mode === "relay") ? mode : null;
+  usageBridge = !!usageConsentMode && bridge === true;
+  if (usageBridgePending && !usageBridge) {
+    setUsageBridgePending(false);
+    $("usage-feedback").textContent = "";
+  }
+  $("usage-start").classList.toggle("hidden", !usageConsentMode);
+  $("usage-auto-hint").textContent = usageConsentMode
+    ? "经你确认后申请三项只读权限，自动识别 Worker 和 Hub。授权可随时撤销。"
+    : enabled ? "授权说明已更新，请刷新页面。也可使用手动配置。"
+      : "此面板暂未开启自动授权。可直接手动配置，无需创建 OAuth 应用。";
+  $("usage-manual-warning").classList.toggle("hidden", !connected);
+  $("usage-manual-status").classList.toggle("hidden", !data.worker || !!enabled || !!connected || offer || pick);
+  if (!offer) showUsageManual(false);
+  $("usage-start-label").textContent = usageBridgePending ? "重新打开授权页" : reauthorize ? "重新连接 Cloudflare" : "连接 Cloudflare";
+  $("usage-connect-title").textContent = reauthorize ? "请重新授权或改用手动配置" : "选择配置方式";
+  $("usage-picker").classList.toggle("hidden", !pick || waiting);
+  const select = $("usage-target");
+  select.replaceChildren();
+  if (pick && !waiting) {
+    select.add(new Option("请选择 Worker", ""));
+    for (const item of choices) select.add(new Option(item.label, item.id));
+  }
+  $("usage-connection").classList.toggle("hidden", !connected || pick);
+  const badge = $("usage-connection").querySelector(".pref-flag");
+  badge.textContent = reauthorize ? "需重新授权" : "已连接 · 只读";
+  badge.classList.toggle("is-on", !reauthorize);
+  $("usage-days").classList.toggle("hidden", offer || pick);
+  $("usage-refresh").classList.toggle("hidden", (offer && !usageBridgePending) || (pick && !waiting));
+  if (waiting) $("usage-stamp").textContent = "请在发起授权的浏览器中选择面板，完成后刷新。";
+  else if (offer || pick) $("usage-stamp").textContent = pick ? "等待选择面板" : reauthorize ? "授权已失效" : "可选 · 未连接";
+  if (data.oauth?.revoked === false) usageFeedback("revoked_incomplete");
+  return offer || pick;
+}
 for (const button of usageDays) button.onclick = () => {
   if (usageDay === button.dataset.usageDay) return;
   usageDay = button.dataset.usageDay;
@@ -3014,7 +3264,7 @@ async function loadUsage(signal) {
   clearTimeout(usageTimer);
   for (const button of usageDays) button.setAttribute("aria-pressed", String(usageDay === button.dataset.usageDay));
   const error = $("usage-error"), empty = !$("usage-rows").children.length;
-  $("usage-refresh").disabled = true;
+  setUsageBusy(true);
   $("usage-table").classList.toggle("hidden", empty);
   error.classList.add("hidden");
   if (empty) $("usage-stamp").textContent = "正在读取 Cloudflare 数据…";
@@ -3022,19 +3272,24 @@ async function loadUsage(signal) {
   try { data = await api("/api/settings/usage?day=" + usageDay, {signal}); }
   catch { data = { status: "unavailable" }; }
   if (signal.aborted) return;
-  $("usage-refresh").disabled = false;
-  if (data.panel) paintUsage(data);
-  else if (empty) $("usage-stamp").textContent = "暂时没有用量数据";
-  if (data.status !== "ok") {
+  setUsageBusy(false);
+  const setup = paintUsageConnection(data);
+  $("usage-note").classList.toggle("hidden", setup || !data.panel);
+  if (data.panel && !setup) paintUsage(data);
+  else {
+    $("usage-rows").replaceChildren();
+    $("usage-table").classList.add("hidden");
+    if (!setup) $("usage-stamp").textContent = "暂时没有用量数据";
+  }
+  if (!setup && data.status !== "ok") {
     const message = {
-      unconfigured: "尚未接入 Cloudflare。请在 Worker 中配置账号、脚本名、Hub 命名空间和只读分析密钥。",
       forbidden: "无法访问账号分析。请检查令牌的有效期、账号范围和帐户分析读取权限。",
       rate_limited: "Cloudflare 暂时限制查询频率，请稍后刷新。",
     }[data.status] || "暂时无法读取 Cloudflare 数据，请稍后刷新。";
-    error.textContent = message + (data.stale || !empty ? " 当前显示上次成功获取的数据。" : "");
+    error.textContent = message + (data.stale ? " 当前显示上次成功获取的数据。" : "");
     error.classList.remove("hidden");
   }
-  if (usageDay === "today" && data.status !== "unconfigured") {
+  if (usageDay === "today" && !setup) {
     usageTimer = setTimeout(() => { if (currentPref === "usage") loadSettings(); }, 180_000);
   }
 }

@@ -1,4 +1,5 @@
-// Account Analytics Read is the only Cloudflare permission used here. Do not
+// The usage query needs Account Analytics Read. The optional OAuth discovery
+// step resolves a trusted target on the server before it gets here. Do not
 // accept query text, a target account, a script or an upstream URL from clients.
 const ENDPOINT = "https://api.cloudflare.com/client/v4/graphql";
 const DAY = 86_400_000;
@@ -95,14 +96,28 @@ export class CloudflareUsage {
   constructor(hub) {
     this.hub = hub;
     this.pending = new Map();
+    this.generation = 0;
   }
 
-  async read(day) {
+  clear() {
+    ++this.generation;
+    this.pending.clear();
+    for (const day of ["today","yesterday"]) this.hub.setSetting("cf_usage_" + day,null);
+  }
+
+  manual() {
     const { CF_ACCOUNT_ID: account, CF_WORKER_NAME: worker, CF_HUB_NAMESPACE_ID: namespace,
       CF_ANALYTICS_TOKEN: token } = this.hub.env;
     if (!token || !validId(account) || !validId(namespace) || !/^[a-z0-9_-]{1,128}$/i.test(worker || "")) {
-      return { status: "unconfigured" };
+      return null;
     }
+    return {account,worker,namespace,token};
+  }
+
+  async read(day, target = this.manual()) {
+    if (!target) return { status: "unconfigured" };
+    const {account,worker,namespace,token} = target;
+    const generation = this.generation;
     const now = Date.now();
     const start = now - now % DAY - (day === "yesterday" ? DAY : 0);
     const date = iso(start).slice(0, 10);
@@ -129,11 +144,12 @@ export class CloudflareUsage {
       if (ok) result.asOf = variables.end;
       else if (match?.result?.panel) result = { ...match.result, ...result, stale: true };
       const retryAt = now + (ok ? CACHE_MS : 30_000);
+      if (generation !== this.generation) return {status:"unconfigured"};
       this.hub.setSetting(key, { scope, result, retryAt });
       return { ...meta, ...result };
     })();
     this.pending.set(scope, task);
     try { return await task; }
-    finally { this.pending.delete(scope); }
+    finally { if (this.pending.get(scope) === task) this.pending.delete(scope); }
   }
 }

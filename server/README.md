@@ -112,7 +112,7 @@ Hub 在现有 DO SQLite 上自动迁移。登录设备管理、Telegram 私聊�
 
 ## Cloudflare 用量
 
-「设置 → CF 用量」使用已登录接口 `GET /api/settings/usage?day=today` 或 `day=yesterday`。未配置时显示接入提示，监控和终端可继续使用。参见[账号范围、密钥、部署与统计规则](../docs/cloudflare-usage.md)。
+「设置 → CF 用量」提供自动授权和手动配置。自建 HTTPS 面板可使用 FeatherProbe Usage Connect，无需注册客户端。用户确认后才会连接。也可将只读分析令牌作为 Worker Secret 保存，或跳过接入。已登录接口为 `GET /api/settings/usage?day=today` 或 `day=yesterday`。参见[数据去向、配置步骤与撤销方法](../docs/cloudflare-usage.md)。
 
 ## 自测
 

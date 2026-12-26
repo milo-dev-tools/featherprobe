@@ -16,6 +16,7 @@ window.auditUI = (() => {
   const actions = {
     login:"登录", logout:"退出登录", "admin.setup":"初始化管理员", "totp.enable":"开启两步验证", "totp.disable":"关闭两步验证",
     "telegram.bind":"绑定 Telegram", "telegram.unbind":"解绑 Telegram",
+    "usage.connect":"连接 Cloudflare 用量", "usage.cancel":"取消 Cloudflare 连接", "usage.disconnect":"断开 Cloudflare 用量",
     "server.create":"添加服务器", "server.delete":"仅移除节点", "server.rename":"重命名服务器",
     "server.reissue_install":"重新生成安装命令", "server.uninstall":"彻底卸载 Agent",
     "server.renewal":"修改续费提醒", "server.renewal_notify":"发送续费提醒",
