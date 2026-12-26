@@ -1,0 +1,5 @@
+# Cloudflare prompts for these two Worker secrets on first deployment.
+# Generate two DIFFERENT values, e.g. run openssl rand -hex 32 twice.
+# Never commit the values. Enter SETUP_TOKEN once in the panel setup wizard.
+SESSION_SECRET=
+SETUP_TOKEN=

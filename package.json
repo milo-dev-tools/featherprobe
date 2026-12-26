@@ -1,0 +1,25 @@
+{
+  "name": "featherprobe",
+  "private": true,
+  "description": "FeatherProbe 羽毛探针 · 自托管 Linux VPS 监控面板",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "check:deploy": "wrangler deploy --dry-run && node --test tests/cloudflare-deploy.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.176.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "SESSION_SECRET": {
+        "description": "会话签名密钥。用密码管理器生成 64 位随机字母和数字，或运行 `openssl rand -hex 32`。请长期保存，更新时保持不变。"
+      },
+      "SETUP_TOKEN": {
+        "description": "首次安装码。请另生成一串 64 位随机字母和数字，不能与 SESSION_SECRET 相同。先保存，首次打开面板时需输入它来设置管理员密码。"
+      }
+    }
+  }
+}

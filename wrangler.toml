@@ -1,0 +1,19 @@
+# Deploy to Cloudflare / Workers Builds. Keep the whole repository because
+# server/src/plugins.js imports the signed manifests under plugins/media/.
+name = "featherprobe"
+main = "server/src/index.js"
+compatibility_date = "2025-04-01"
+keep_vars = true
+
+[assets]
+directory = "./server/public"
+binding = "ASSETS"
+run_worker_first = ["/api/*", "/ws/*", "/share", "/share/", "/share.html", "/agent/*", "/plugins/*"]
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "Hub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Hub"]

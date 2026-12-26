@@ -4,6 +4,8 @@
 
 **官网** [www.featherprobe.com](https://www.featherprobe.com) · [软件许可协议](LICENSE)
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)　[连接自己的 GitHub 仓库](docs/cloudflare-github.md#直接连接仓库)
+
 **自托管的 Linux VPS 验机与监控面板。** 新机到手查 IP 和回程线路，日常看多台机器的负载和流量，出故障时把告警摘要发给服务商。
 
 面板部署在你自己的 Cloudflare 账号里，目前支持一名管理员。每台 VPS 运行一个 Rust Agent，主动通过 WSS 连接面板，无需为探针开放入站端口，NAT 后的机器也能接入。
@@ -76,6 +78,16 @@ npm ci
 ## 如何接入第一台 VPS？
 
 ### 部署面板
+
+**方式一　通过 GitHub 快速部署，无需本地开发环境**
+
+1. 点击 [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)，连接 GitHub，选择未占用的 Worker 名。Cloudflare 会在你的 GitHub 账号下创建仓库副本。
+2. 用密码管理器生成两串不同的 64 位随机字母和数字，分别填入 `SESSION_SECRET` 和 `SETUP_TOKEN`，保存安装码后点击部署。
+3. 打开部署生成的 HTTPS 地址，输入 `SETUP_TOKEN`，设置管理员密码。首次设置完成后可移除安装码，保留 `SESSION_SECRET`。
+
+已有 GitHub 仓库可[直接连接 Workers](docs/cloudflare-github.md#直接连接仓库)。之后向自己仓库的生产分支推送即可更新面板。已有站点请先[核对原有配置](docs/cloudflare-github.md#已有站点如何更新)。
+
+**方式二　在本机使用 Wrangler 部署**
 
 准备一个 Cloudflare 账号。按[本地体验](#不装-agent能先试用吗)中的代码块安装依赖，留在 `featherprobe/server` 目录。已完成这一步的用户可直接继续。
 
