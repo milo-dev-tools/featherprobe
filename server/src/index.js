@@ -619,7 +619,8 @@ export class Hub {
       return this.project.image(path.slice("/api/ad-images/".length));
     if (path === "/api/overview" && method === "GET") return this.overviewHistory();
     if (path === "/api/project" && method === "GET") {
-      return json(await this.project.read(url.searchParams.get("refresh") === "1"));
+      this.installationStats ??= this.getSetting("installation_v1", null)?.installation_stats === true;
+      return json(await this.project.read(url.searchParams.get("refresh") === "1", this.installationStats));
     }
     if (path === "/api/plugins" && method === "GET") {
       const listing = await this.projectCatalog.read(url.searchParams.get("refresh") === "1");

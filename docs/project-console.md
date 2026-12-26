@@ -1,6 +1,6 @@
 # FeatherProbe 面板接入指南
 
-自建面板默认关闭官方服务。想在面板里刷新商店目录、接收公告、展示轮播广告和检查更新，只需设置 `PROJECT_URL`。域名登记另行选择。面板与 Agent 的日常通信独立运行。
+自建面板默认关闭目录与内容同步。设置 `PROJECT_URL` 后，可同步插件目录、公告、轮播广告和版本信息。[首次安装统计](#安装数量与隐私边界)单独选择。面板与 Agent 的日常通信独立运行。
 
 [在线接入文档](https://console.featherprobe.com/integration) · [插件目录接入](#插件目录接入) · [完整插件 JSON 示例](project-plugins.example.json) · [社区插件投稿](#社区插件投稿)
 
@@ -11,16 +11,24 @@
 | 面板变量 | 设置方式 | 用途 |
 | --- | --- | --- |
 | `PROJECT_URL` | `https://console.featherprobe.com` | 官方服务根地址，不附带用户信息、路径、查询参数或片段 |
-| `PROJECT_DOMAIN` | 可选，如 `panel.example.org` | 参与安装统计时填写面板的对外域名，不含协议、端口和路径 |
-| `PROJECT_INSTALL_KEY` | 可选，作为 Worker Secret 保存 | 仅在获得专用登记密钥后与 `PROJECT_DOMAIN` 一起设置 |
 
-登录面板，在「设置 → 面板偏好」查看服务状态和登记状态。打开插件商店，点击「刷新目录」检查同步结果。取消登记时移除两个可选变量。删除 `PROJECT_URL` 会停止面板 Worker 对项目服务的请求。
+登录面板，在「设置 → 面板偏好」查看服务状态。打开插件商店，点击「刷新目录」检查同步结果。删除 `PROJECT_URL` 可停止目录与内容同步。面板 Worker 访问这些接口时拒绝跳转，不转发浏览器 Cookie、面板凭据、节点资料或已装版本。
 
 ## 安装数量与隐私边界
 
-- 面板 Worker 以新请求访问目录和内容接口，拒绝跳转。请求不带浏览器 Cookie、面板凭据、节点资料和已装版本。网络基础设施仍会处理连接信息。
-- 仅开启域名登记时，面板才使用 `Authorization: Bearer <PROJECT_INSTALL_KEY>` 向 `POST /api/install` 发送 `{"domain":"panel.example.org"}`。完整网址、IP、常见本地域名和额外字段无效。
-- 成功登记后，面板记录服务地址和域名，同一配置不重复登记。重建 Hub、变更地址或域名后可能再次登记，失败会在下次检查时重试。停用登记不会删除既有记录。
+首次安装向导要求阅读并勾选同意《FeatherProbe 羽毛探针软件许可协议》1.0，可在当前页面查看本站 `/LICENSE.txt` 全文。**参与安装统计**是独立选项，默认不勾选。保存成功后，面板在自己的 Hub 中记录协议版本、接受时间和是否参与统计。「设置 → 面板偏好」显示当时的选择，无法据此判断统计是否送达。
+
+仅在主动勾选且首次设置成功后，浏览器才会通过本地沙箱尝试向 `https://console.featherprobe.com/api/install` 发送一次 POST 请求。地址固定，与 `PROJECT_URL` 无关。请求正文只有三个字段。
+
+| 字段 | 内容 |
+| --- | --- |
+| `install_hash` | 用 32 字节随机数生成安装标识，对该标识计算 SHA-256，输出 64 个小写十六进制字符 |
+| `installed_at` | 首次安装时间，Unix 时间戳，单位为毫秒 |
+| `version` | 首次安装时的面板版本 |
+
+请求使用 `Origin: null`，不携带面板域名、Cookie 或 `Referer`。网络服务仍会处理连接 IP，安装统计不保存 IP 或域名。发送失败不重试，不阻塞安装。旧站升级、使用 `ADMIN_PASSWORD` 跳过向导或更改项目服务配置均不补报。
+
+启用目录与内容同步后，Worker 会另行请求项目服务。Cloudflare 可在这些请求中自动添加 [`CF-Worker` 请求头](https://developers.cloudflare.com/fundamentals/reference/http-headers/#cf-worker)，其中可能包含 Worker 所属域名。安装统计不使用这条请求路径。
 
 ## 社区插件投稿
 
@@ -34,7 +42,7 @@ curl -i -sS https://console.featherprobe.com/api/submissions/123
 
 ## 插件目录接入
 
-目录与 `/api/feed` 相互独立。面板 Worker 请求官方服务的 `GET /api/plugins`，不附加密钥或域名。浏览器登录后请求自己面板的同名接口，返回结构见[面板处理顺序](#面板处理顺序)。
+目录与 `/api/feed` 相互独立。面板 Worker 请求官方服务的 `GET /api/plugins`，不需要密钥或域名参数。浏览器登录后请求自己面板的同名接口，返回结构见[面板处理顺序](#面板处理顺序)。
 
 ### Worker 请求示例
 

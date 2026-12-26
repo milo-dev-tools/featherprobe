@@ -33,59 +33,38 @@ test("schedule, overlap, version ordering and retraction", () => {
   assert.throws(() => content({...release,version:"v1.2.0"}));
 });
 
-test("unconfigured panel is silent. Only the opted-in domain leaves the panel, once across cold starts", async t => {
-  const values = new Map(), calls = [];
-  const ctx = {storage:{get:k=>values.get(k),put:(k,v)=>values.set(k,v)}};
+test("feed reads never register a domain, even with obsolete settings, retries or cold starts", async t => {
+  const ctx = {};
   const env = {PROJECT_URL:"https://console.example.org", PROJECT_DOMAIN:"Panel.Example.ORG.",
     PROJECT_INSTALL_KEY:randomUUID(), SESSION_SECRET:randomUUID(), ADMIN_PASSWORD:randomUUID()};
-  t.mock.method(globalThis,"fetch", async (url,init) => {
-    calls.push({url,init});
-    return Response.json(url.endsWith("install") ? {ok:true} : {entries:[]});
-  });
+  const requests = t.mock.method(globalThis,"fetch", async () => Response.json({entries:[]}));
   assert.equal((await new PanelProject(ctx,{}).read()).status,"off");
-  assert.equal((await new PanelProject(ctx,{...env, PROJECT_URL:"https://evil.org/?x=xx"}).read()).status,"invalid");
-  assert.equal(calls.length,0);
-  assert.equal((await new PanelProject(ctx,{PROJECT_URL:env.PROJECT_URL}).read()).registration,"off");
-  assert.equal((await new PanelProject(ctx,{...env,PROJECT_DOMAIN:"127.0.0.1"}).read()).registration,"invalid");
+  assert.equal((await new PanelProject(ctx,{...env,PROJECT_URL:"https://evil.org/?x=xx"}).read()).status,"invalid");
+  assert.equal(requests.mock.callCount(),0);
   const client = new PanelProject(ctx,env);
-  await Promise.all([client.read(),client.read()]);
-  await client.read();
-  await new PanelProject(ctx,env).read();
-  const installs = calls.filter(c => c.url.endsWith("install"));
-  assert.equal(installs.length,1);
-  assert.equal(installs[0].init.body,'{"domain":"panel.example.org"}');
-  assert.deepEqual(installs[0].init.headers,{"content-type":"application/json",authorization:"Bearer "+env.PROJECT_INSTALL_KEY});
-  for (const {url,init} of calls) {
+  assert.equal((await client.read()).registration,"off");
+  assert.equal((await client.read(true,true)).registration,"opted_in");
+  requests.mock.mockImplementation(async () => {throw Error("offline");});
+  assert.equal((await new PanelProject(ctx,env).read()).status,"failed");
+  requests.mock.mockImplementation(async () => Response.json({entries:[
+    {...ad,revision:randomUUID(),link:"javascript:alert(1)"}]}));
+  const invalid = await client.read(true);
+  assert.equal(invalid.status,"failed");
+  assert.deepEqual(invalid.entries,[]);
+  assert.equal(requests.mock.callCount(),4);
+  for (const {arguments:[url,init]} of requests.mock.calls) {
     assert.equal(init.redirect,"error");
-    if (init.method === "GET") {
-      assert.equal(url,env.PROJECT_URL+"/api/feed");
-      assert.equal(init.headers,undefined);
-      assert.equal(init.body,undefined);
-    }
+    assert.equal(init.method,"GET");
+    assert.equal(url,env.PROJECT_URL+"/api/feed");
+    assert.equal(init.headers,undefined);
+    assert.equal(init.body,undefined);
   }
 });
 
-test("panel ignores malformed feeds and retries a failed registration", async t => {
-  const ctx = {storage:new Map()};
-  ctx.storage.put = ctx.storage.set;
-  const client = new PanelProject(ctx, {PROJECT_URL:"https://console.example.org", PROJECT_DOMAIN:"site.example.org", PROJECT_INSTALL_KEY:randomUUID()});
-  const request = t.mock.method(globalThis,"fetch", async () => {throw Error("offline");});
-  const result = await client.read();
-  assert.equal(result.registration,"failed");
-  assert.equal(result.status,"failed");
-  request.mock.mockImplementation(async url => Response.json(url.endsWith("install") ? {ok:true} : {entries:[
-    {...ad,revision:randomUUID(),link:"javascript:alert(1)"}]}));
-  const invalid = await client.read(true);
-  assert.equal(invalid.registration,"registered");
-  assert.equal(invalid.status,"failed");
-  assert.deepEqual(invalid.entries,[]);
-});
-
-test("empty, single and mixed feeds revalidate independently of registration and share one expiry", async t => {
+test("empty, single and mixed feeds revalidate and share one expiry", async t => {
   let now = Date.now(), entries = [];
   t.mock.method(Date, "now", () => now);
   const client = new PanelProject({}, {PROJECT_URL:"https://console.example.org"});
-  const registration = t.mock.method(client, "register", async () => "registered");
   const requests = t.mock.method(globalThis, "fetch", async () => Response.json({entries}));
   const banner = {...ad, revision:randomUUID()};
   const message = {...notice, revision:randomUUID()};
@@ -108,7 +87,6 @@ test("empty, single and mixed feeds revalidate independently of registration and
   assert.deepEqual(await read(), ["ad"]);
   entries = [];
   assert.deepEqual(await read(true), []);
-  assert.equal(registration.mock.callCount(), 1);
   requests.mock.mockImplementation(async () => { throw Error("offline"); });
   assert.equal((await client.read(true)).refreshAfterMs, 30_000);
 });

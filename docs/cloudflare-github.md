@@ -9,7 +9,7 @@
 1. 登录 Cloudflare，选择自己的账号，按提示连接 GitHub。Cloudflare 会把完整仓库复制到你的 GitHub 账号，并为这份副本配置 Workers Builds。建议将个人副本设为私有。
 2. 选择一个未占用的 Worker 名。保留 `HUB` 绑定和默认部署配置。面板使用一个 SQLite Durable Object 存储数据，静态页面随 Worker 发布。基础部署无需单独创建 D1、KV 或 R2。
 3. 用密码管理器分别生成两串不同的 64 位随机字母和数字，填入下表对应的 **Secret**。也可以在本机运行两次 `openssl rand -hex 32`。务必先保存安装码，部署后需要用到。
-4. 点击 **Deploy**。打开生成的 HTTPS 地址，输入 `SETUP_TOKEN`，设置 15 至 128 个字符的管理员密码。安全模式可选，建议绑定验证器或 Telegram。完成后可删除 `SETUP_TOKEN`，保留 `SESSION_SECRET`。
+4. 点击 **Deploy**。打开生成的 HTTPS 地址，输入 `SETUP_TOKEN`，设置 15 至 128 个字符的管理员密码。阅读并勾选同意[软件许可协议 1.0](../LICENSE)后保存。[安装统计](project-console.md#安装数量与隐私边界)单独选择，默认不勾选。安全模式可选，建议绑定验证器或 Telegram。完成后可删除 `SETUP_TOKEN`，保留 `SESSION_SECRET`。
 5. [添加第一台 VPS](../README.md#添加服务器)。Agent 和插件从 GitHub Releases 下载，部署面板不会自动安装或升级 VPS 上的程序。
 
 | Worker 运行时密钥 | 用途 |

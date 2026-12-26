@@ -31,7 +31,11 @@ npx wrangler secret put SETUP_TOKEN
 npm run deploy
 ```
 
-使用 HTTPS 打开面板（本机调试可用 localhost 或 127.0.0.1），输入安装码并设置 15 至 128 个字符的管理员密码。密码不可与密钥或安装码相同。面板只保留加盐的密码校验值。首次设置成功后，安装入口关闭，可移除 `SETUP_TOKEN`。安全模式可绑定验证器（TOTP）或 Telegram，也可跳过，日后从设置补充。跳过时仍需完成二次验证才能授权终端。
+使用 HTTPS 打开面板（本机调试可用 localhost 或 127.0.0.1），输入安装码并设置 15 至 128 个字符的管理员密码。密码不可与密钥或安装码相同。面板只保留加盐的密码校验值。保存前须阅读并勾选同意[《FeatherProbe 羽毛探针软件许可协议》1.0](../LICENSE)，可在向导中打开本站 `/LICENSE.txt` 全文。
+
+**参与安装统计**单独选择，默认不勾选。首次配置成功后，面板在自己的 Hub 中记录协议版本、接受时间和统计选择。仅勾选时，浏览器才会通过本地沙箱尝试向 `https://console.featherprobe.com/api/install` 发送一次[安装统计](../docs/project-console.md#安装数量与隐私边界)。失败不重试，不影响安装。已有站点和使用 `ADMIN_PASSWORD` 跳过向导的实例不补报。
+
+首次设置成功后，安装入口关闭，可移除 `SETUP_TOKEN`。安全模式可绑定验证器（TOTP）或 Telegram，也可跳过，日后从设置补充。跳过时仍需完成二次验证才能授权终端。
 
 已有站点继续按原方式登录。配置了 `ADMIN_PASSWORD` 时优先使用该口令，安装向导不会出现。请保留原有密钥，删除口令不会让已有站点再次开放安装。
 
@@ -58,7 +62,7 @@ npm run deploy
 
 **[面板接入文档](../docs/project-console.md)** · [插件目录接口](../docs/project-console.md#插件目录接入) · [插件 JSON 示例](../docs/project-plugins.example.json)
 
-自建面板默认关闭接入。在面板 Worker 的变量中设置 `PROJECT_URL=https://console.featherprobe.com` 后，可同步插件目录、公告、轮播广告和版本信息。升级由管理员决定。只有另外配置 `PROJECT_DOMAIN` 和 `PROJECT_INSTALL_KEY` 才会登记面板域名。
+自建面板默认关闭目录与内容同步。在面板 Worker 中设置 `PROJECT_URL=https://console.featherprobe.com` 后，可同步插件目录、公告、轮播广告和版本信息。升级由管理员决定。该变量与首次安装统计独立，修改它不会触发上报或改变统计地址。
 
 在插件商店点击「刷新目录」可立即同步。面板校验发布信息，Agent 在安装前验证签名和文件摘要。目录下架后，已安装的插件仍可在节点上管理和卸载。
 

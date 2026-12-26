@@ -72,6 +72,8 @@ window.setupUI = (() => {
   const root = el("setup-view");
   const app = el("app-view");
   const modal = el("settings-modal");
+  const licenseTitle = "FeatherProbe 羽毛探针软件许可协议";
+  const licenseVersion = "1.0";
   let controller, observer;
 
   function show(step, body) {
@@ -102,6 +104,37 @@ window.setupUI = (() => {
       </div>`;
   }
 
+  function licenseReader(signal) {
+    const dialog = el("setup-license-dialog");
+    const open = el("setup-license-open");
+    const copy = el("setup-license-text");
+    let reading = false;
+    el("setup-license-close").onclick = () => dialog.close();
+    open.onclick = async event => {
+      event.preventDefault();
+      if (signal.aborted || el("setup-submit").disabled) return;
+      dialog.showModal();
+      copy.scrollTop = 0;
+      if (reading || copy.dataset.loaded) return;
+      reading = true;
+      copy.textContent = "正在读取协议…";
+      try {
+        const response = await fetch(open.href, {
+          mode:"same-origin", redirect:"error", cache:"no-store", credentials:"omit",
+          referrerPolicy:"no-referrer", signal:AbortSignal.any([signal,AbortSignal.timeout(10000)]),
+        });
+        if (!response.ok) throw new Error();
+        const text = await response.text();
+        const [title,version] = text.split(/\r?\n/,2);
+        if (title !== licenseTitle || version !== "版本 "+licenseVersion) throw new Error();
+        copy.textContent = text;
+        copy.dataset.loaded = "true";
+      } catch {
+        if (!signal.aborted) copy.textContent = "无法读取当前版本的许可协议，请关闭后重新打开。";
+      } finally { reading = false; }
+    };
+  }
+
   function start() {
     if (controller || state.loggedIn) return;
     controller = new AbortController();
@@ -118,17 +151,38 @@ window.setupUI = (() => {
         ${credential("setup-password","管理员密码","输入 15 至 128 个字符","setup-length")}
         <div class="npz-length" id="setup-length"><i></i><i></i><i></i><i></i><span>至少 15 个字符</span></div>
         ${credential("setup-confirm","确认密码","再次输入管理员密码","setup-length")}
+        <div class="npz-consents">
+          <div class="npz-consent">
+            <input type="checkbox" id="setup-license" required autocomplete="off" aria-labelledby="setup-license-label" aria-describedby="setup-error">
+            <span id="setup-license-label"><label for="setup-license">我已阅读并同意</label><a href="/LICENSE.txt" id="setup-license-open" aria-haspopup="dialog">《${licenseTitle}》${licenseVersion}</a></span>
+          </div>
+          <label class="npz-consent">
+            <input type="checkbox" id="setup-stats" autocomplete="off" aria-describedby="setup-stats-hint">
+            <span>参与安装统计<span class="npz-optional">（可选）</span></span>
+          </label>
+          <small id="setup-stats-hint">仅向 console.featherprobe.com 发送一次随机生成的安装标识哈希、首次安装时间和面板版本。通过浏览器发送，网络服务会处理连接 IP，安装统计不保存 IP 或域名。不勾选也能安装。</small>
+        </div>
         <div id="setup-error" class="npz-error" role="alert"></div>
         <button type="submit" class="npz-submit" id="setup-submit">保存并继续${pluginIcon("arrow-right")}</button>
-      </form>`);
+      </form>
+      <dialog id="setup-license-dialog" aria-labelledby="setup-license-heading">
+        <div class="npz-license-bar">
+          <h2 id="setup-license-heading">软件许可协议 · ${licenseVersion}</h2>
+          <button id="setup-license-close" type="button" aria-label="关闭许可协议" autofocus>${pluginIcon("x",20)}</button>
+        </div>
+        <pre id="setup-license-text" tabindex="0" aria-label="许可协议全文"></pre>
+      </dialog>`);
     const form = el("setup-form");
     const length = el("setup-length");
     const password = el("setup-password");
     const confirmation = el("setup-confirm");
     const token = el("setup-token");
+    const license = el("setup-license");
+    const stats = el("setup-stats");
     const submit = el("setup-submit");
     const error = el("setup-error");
     const {signal} = controller;
+    licenseReader(signal);
     window.addEventListener("pagehide", () => form.reset(), {signal});
 
     for (const button of form.querySelectorAll("button[aria-controls]")) {
@@ -165,7 +219,9 @@ window.setupUI = (() => {
       if (n < 15 || n > 128 || !password.value.trim()) return reject("密码需要 15 至 128 个字符，不能全为空格。", password);
       if (password.value === token.value.trim()) return reject("请使用与部署密钥不同的密码。", password);
       if (password.value !== confirmation.value) return reject("两次输入的密码不一致。", confirmation);
+      if (!license.checked) return reject("请先阅读并同意软件许可协议。", license);
 
+      const installationStats = stats.checked;
       const normal = submit.innerHTML;
       const controls = [...form.elements];
       for (const button of form.querySelectorAll('[aria-pressed="true"]')) button.click();
@@ -176,9 +232,14 @@ window.setupUI = (() => {
       try {
         const result = await api("/api/setup", {
           method:"POST", cache:"no-store", redirect:"error", signal,
-          body:JSON.stringify({ token:token.value.trim(), password:password.value }),
+          body:JSON.stringify({token:token.value.trim(),password:password.value,
+            license_version:licenseVersion,installation_stats:installationStats}),
         });
         if (result.ok !== true) throw new Error("invalid_setup_response");
+        if (installationStats && result.install_report) {
+          // An optional report must never delay or undo a successful setup.
+          Promise.resolve().then(() => window.submitInstallStats?.(result.install_report)).catch(() => {});
+        }
       } catch (e) { failure = e; }
       if (signal.aborted) return;
       if (failure) {
@@ -189,6 +250,9 @@ window.setupUI = (() => {
             token.value = "";
             return reject("部署密钥不正确，请核对 SETUP_TOKEN。", token);
           case "invalid_password": return reject("密码不符合要求，请更换。", password);
+          case "license_required":
+            license.checked = false;
+            return reject("请刷新页面，阅读并同意当前版本的软件许可协议。", license);
           case "setup_unavailable":
             showLogin();
             el("login-error").textContent = "当前面板已退出安装流程，请使用管理员密码登录。";

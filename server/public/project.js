@@ -286,7 +286,7 @@ const projectUI = (() => {
     }
     renderKey = key;
     const status = {pending:"正在获取面板版本…",ok:"面板更新检查完成",failed:"面板更新检查失败，请稍后重试",off:"未配置面板项目服务",invalid:"项目服务地址无效"};
-    const privacy = {off:"安装统计已关闭",registered:"安装统计仅登记已配置的面板域名",invalid:"安装统计配置无效，未上报",failed:"域名登记失败，将在下次检查时重试"};
+    const privacy = {off:"未参与安装统计",opted_in:"首次安装时已选择参与统计，仅尝试发送一次随机标识哈希、安装时间和面板版本。"};
     $("project-status").textContent = (feed.panel ? "当前面板 v" + feed.panel + " · " : "") + status[feed.status];
     $("project-privacy").textContent = privacy[feed.registration] || "";
     const updates = [];

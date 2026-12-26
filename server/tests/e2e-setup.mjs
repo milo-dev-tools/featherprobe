@@ -2,12 +2,17 @@
 import assert from "node:assert/strict";
 import { pbkdf2Sync, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { PANEL_VERSION } from "../src/project.js";
 import { Hub } from "../src/index.js";
 import { authenticator, startLocalWorker } from "./auth-fixture.mjs";
 
 const token = randomUUID(), password = "🪴".repeat(15);
 const env = { SETUP_TOKEN:token, SESSION_SECRET:randomUUID() };
-const setup = {token,password};
+const setup = {token,password,license_version:"1.0",installation_stats:false};
+const license = readFileSync(new URL("../../LICENSE",import.meta.url),"utf8");
+assert.equal(license,readFileSync(new URL("../public/LICENSE.txt",import.meta.url),"utf8"));
+assert.equal(license.split("\n")[1],"版本 "+setup.license_version);
 
 async function fixture(run) {
   const db = new DatabaseSync(":memory:");
@@ -17,7 +22,11 @@ async function fixture(run) {
     if (/^\s*SELECT|\bRETURNING\b/i.test(query)) return {toArray:() => stmt.all(...args)};
     return {rowsWritten:stmt.run(...args).changes};
   }};
-  const ctx = {storage:{sql},getWebSockets:() => []};
+  const ctx = {storage:{sql,transactionSync(fn) {
+    db.exec("BEGIN");
+    try { const result = fn(); db.exec("COMMIT"); return result; }
+    catch (e) { db.exec("ROLLBACK"); throw e; }
+  }},getWebSockets:() => []};
   try { await run(db, (vars=env) => new Hub(ctx,vars)); }
   finally { db.close(); }
 }
@@ -46,7 +55,7 @@ await fixture(async (db,boot) => {
   assert.equal((await post(hub,setup,"setup",{"content-type":"text/plain"})).status,415);
   assert.equal((await post(hub,{...setup,extra:"x".repeat(8192)})).status,400);
   for (const bad of [token,env.SESSION_SECRET," ","x".repeat(129),"\ud800".repeat(16)]) {
-    assert.equal((await post(hub,{token,password:bad})).status,400);
+    assert.equal((await post(hub,{...setup,password:bad})).status,400);
   }
   assert.equal((await post(hub,{password})).status,403);
   for (let i=0;i<3;i++) assert.equal((await post(hub)).status,429);
@@ -72,8 +81,47 @@ await fixture(async (db,boot) => {
   assert.equal((await post(hub)).status,409); // a rolled-back Worker has since configured this Hub
 });
 
+const hashes = new Set();
+for (let i=0;i<2;i++) await fixture(async (db,boot) => {
+  const hub = boot();
+  for (const version of [undefined,"0.9",true]) {
+    const denied = await post(hub,{...setup,license_version:version});
+    assert.equal(denied.status,400);
+    assert.equal((await denied.json()).error,"license_required");
+  }
+  for (const choice of ["false",1,null]) {
+    assert.equal((await post(hub,{...setup,installation_stats:choice})).status,400);
+  }
+  assert.equal(hub.getSetting("installation_v1",null),null);
+  const since = Date.now();
+  const grant = {...setup,installation_stats:true};
+  const accepted = await post(hub,grant);
+  assert.equal(accepted.status,200);
+  const {install_report:report} = await accepted.json();
+  assert.match(report.install_hash,/^[0-9a-f]{64}$/);
+  hashes.add(report.install_hash);
+  assert(report.installed_at >= since && report.installed_at <= Date.now());
+  assert.deepEqual(report,{version:PANEL_VERSION,installed_at:report.installed_at,install_hash:report.install_hash});
+  assert.deepEqual(boot().getSetting("installation_v1"),{
+    license_version:"1.0",accepted_at:report.installed_at,installation_stats:true,
+  });
+  assert.equal((await post(boot(),grant)).status,409);
+  assert.equal((await (await post(boot(),{password},"login")).json()).install_report,undefined);
+  assert(!JSON.stringify(db.prepare("SELECT * FROM audit_logs").all()).includes(report.install_hash));
+});
+assert.equal(hashes.size,2);
+
 await fixture(async (db,boot) => {
-  const result = await post(boot());
+  const hub = boot();
+  hub.setSetting = () => {throw Error("storage full");};
+  await assert.rejects(post(hub),/storage full/);
+  assert(boot().auth.requiresSetup());
+});
+
+await fixture(async (db,boot) => {
+  const result = await post(boot(),{token,password,license_version:"1.0"});
+  assert.deepEqual(await result.json(),{ok:true});
+  assert.equal(boot().getSetting("installation_v1").installation_stats,false);
   assert.equal(result.status,200);
   assert(result.headers.getSetCookie().every(c => /; Secure/.test(c) && /; HttpOnly/.test(c)));
   const row = db.prepare("SELECT * FROM auth_admin").get();
@@ -108,7 +156,7 @@ try {
   assert.equal((await api("setup",{password,token:randomUUID()})).status,403);
   assert.equal((await api("setup",{password:"🪴".repeat(14),token})).status,400);
   const choices = [password, randomUUID()];
-  const replies = await Promise.all(choices.map(password => api("setup",{token,password})));
+  const replies = await Promise.all(choices.map(password => api("setup",{...setup,password})));
   assert.deepEqual(replies.map(r=>r.status).sort(),[200,409]);
   const winner = replies.findIndex(r=>r.status===200);
   const secret = choices[winner];

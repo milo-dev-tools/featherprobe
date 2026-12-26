@@ -6,10 +6,9 @@ SESSION_SECRET=change-me-local-session-secret-at-least-32-chars
 
 # For the one-time setup wizard on a fresh DB, omit ADMIN_PASSWORD and set
 # SETUP_TOKEN and SESSION_SECRET to separate values (openssl rand -hex 32).
+# Accept license 1.0 in the wizard. Optional installation statistics are
+# off by default and independent of PROJECT_URL. No report if the wizard is skipped.
 # SETUP_TOKEN=
 
 # Optional catalog, announcements, ads and version checks. Disabled by default.
 # PROJECT_URL=https://console.featherprobe.com
-# Optional panel domain registration requires both settings below.
-# PROJECT_DOMAIN=panel.example.org
-# PROJECT_INSTALL_KEY=

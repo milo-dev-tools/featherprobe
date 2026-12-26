@@ -62,7 +62,7 @@ npm ci
 
 <a name="可选的官方服务"></a>
 
-**数据去向**　Agent 将主机名、系统信息和指标发到你部署的 Worker，面板记录出口 IP 和网络位置。终端流量也经过 Worker。系统性能诊断默认回传进程短名称和 PID，可在检测前选择「仅系统指标」。自建面板默认关闭[官方目录与公告服务](docs/project-console.md#安装数量与隐私边界)。运行联网检测时，目标服务会看到 VPS 的出口 IP。
+**数据去向**　Agent 将主机名、系统信息和指标发到你部署的 Worker，面板记录出口 IP 和网络位置。终端流量也经过 Worker。系统性能诊断默认回传进程短名称和 PID，可在检测前选择「仅系统指标」。自建面板默认关闭[官方目录与公告服务](docs/project-console.md)。首次安装时可单独选择是否参与[安装统计](docs/project-console.md#安装数量与隐私边界)，默认不勾选。运行联网检测时，目标服务会看到 VPS 的出口 IP。
 
 **公开状态墙**　部署后，任何人都可以通过 `/wall` 和 `/api/public/wall` 查看全部节点的名称、分组、城市、运营商、部分 IP 前缀、系统信息、运行指标、告警状态和健康总分。请为节点和分组使用可公开的名称，避免填写完整 IP、客户名或内部域名。续费信息和健康分明细仅登录后可见。
 
@@ -87,7 +87,7 @@ npm ci
 
 1. 点击 [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)，连接 GitHub，选择未占用的 Worker 名。Cloudflare 会在你的 GitHub 账号下创建仓库副本。
 2. 用密码管理器生成两串不同的 64 位随机字母和数字，分别填入 `SESSION_SECRET` 和 `SETUP_TOKEN`，保存安装码后点击部署。
-3. 打开部署生成的 HTTPS 地址，输入 `SETUP_TOKEN`，设置管理员密码。首次设置完成后可移除安装码，保留 `SESSION_SECRET`。
+3. 打开部署生成的 HTTPS 地址，输入 `SETUP_TOKEN`，设置管理员密码，阅读并勾选同意[软件许可协议 1.0](LICENSE)后保存。首次设置完成后可移除安装码，保留 `SESSION_SECRET`。
 
 已有 GitHub 仓库可[直接连接 Workers](docs/cloudflare-github.md#直接连接仓库)。之后向自己仓库的生产分支推送即可更新面板。已有站点请先[核对原有配置](docs/cloudflare-github.md#已有站点如何更新)。
 
@@ -104,7 +104,7 @@ npx wrangler secret put SETUP_TOKEN
 npm run deploy
 ```
 
-打开部署输出的 HTTPS 地址，输入安装码 `SETUP_TOKEN`，设置 15 至 128 个字符的管理员密码，建议同时绑定验证器。首次设置完成后可移除安装码。已有站点请按[原配置升级](docs/operations.md#更新面板)，保留原有密钥。
+打开部署输出的 HTTPS 地址，输入安装码 `SETUP_TOKEN`，设置 15 至 128 个字符的管理员密码，阅读并勾选同意[软件许可协议 1.0](LICENSE)后保存。建议同时绑定验证器。首次设置完成后可移除安装码。已有站点请按[原配置升级](docs/operations.md#更新面板)，保留原有密钥。
 
 ### 添加服务器
 

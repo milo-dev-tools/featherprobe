@@ -1,7 +1,9 @@
 import { registerBot, unregisterBot, sendApproval, sendLoginAlert, handleWebhook, validBotToken } from "./telegram.js";
 import { ApprovalFeedback, pluginReceipt } from "./approval-feedback.js";
 import { bindingRelease, isSummaryAction, sshSummary, summaryActionFromBinding, summaryRelease } from "./plugin-contract.js";
+import { PANEL_VERSION } from "./project.js";
 
+const LICENSE_VERSION = "1.0";
 const SESSION_TTL_SEC = 7 * 24 * 3600;
 // Only omission selects the default. Never coerce untrusted JSON or accept
 // an absolute expiry from the browser.
@@ -536,16 +538,31 @@ export class Auth {
         password === token || password === this.env.SESSION_SECRET) return reject("invalid_password",400);
     const length = Array.from(password).length;
     if (length < 15 || length > 128) return reject("invalid_password",400);
+    if (body.license_version !== LICENSE_VERSION) return reject("license_required",400);
+    if (body.installation_stats !== undefined && typeof body.installation_stats !== "boolean")
+      return reject("invalid_setup_request",400);
+    const optedIn = body.installation_stats === true;
     const salt = randomToken(32);
     const verifier = await passwordVerifier(password,salt,PASSWORD_ITERATIONS);
-    // Revalidate after WebCrypto yields. Only the successful conditional
-    // write can issue a session, even for simultaneous valid requests.
-    if (!this.requiresSetup() || !this.sql.exec(`UPDATE auth_admin SET
-      state='local',algorithm=?,iterations=?,salt=?,verifier=? WHERE slot=1 AND state='pending'`,
-      PASSWORD_ALGORITHM,PASSWORD_ITERATIONS,salt,verifier).rowsWritten) return error("setup_unavailable",409);
+    // Never derive an installation ID from a domain, a credential or the password salt.
+    const hash = optedIn ? await sha256Hex(randomToken(32)) : null;
+    const acceptedAt = Date.now();
+    // Only the winning claim records consent. Keep it local and atomic with ownership.
+    const claimed = this.hub.ctx.storage.transactionSync(() => {
+      if (!this.requiresSetup() || !this.sql.exec(`UPDATE auth_admin SET
+        state='local',algorithm=?,iterations=?,salt=?,verifier=? WHERE slot=1 AND state='pending'`,
+        PASSWORD_ALGORITHM,PASSWORD_ITERATIONS,salt,verifier).rowsWritten) return false;
+      this.hub.setSetting("installation_v1", {
+        license_version:LICENSE_VERSION, accepted_at:acceptedAt, installation_stats:optedIn,
+      });
+      return true;
+    });
+    if (!claimed) return error("setup_unavailable",409);
     const trace = crypto.randomUUID();
     this.hub.audit.record({...context,actor:"admin",trace},"operation","admin.setup","success");
-    return this.issue(url,{ok:true},{...context,method:"password"},undefined,request,trace);
+    const data = {ok:true};
+    if (optedIn) data.install_report = {install_hash:hash, installed_at:acceptedAt, version:PANEL_VERSION};
+    return this.issue(url,data,{...context,method:"password"},undefined,request,trace);
   }
 
   async password(password) {

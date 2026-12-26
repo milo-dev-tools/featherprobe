@@ -1,9 +1,8 @@
-import {active, domainName, readJson, validKey} from "./project-contract.js";
+import {active, domainName, readJson} from "./project-contract.js";
 import {downloadImage, imagePath, parseFeed, visibleFeed} from "./project-ads.js";
 
 // Kept in sync with server/package.json by tests/project.mjs.
 export const PANEL_VERSION = "0.1.0";
-const REGISTRATION_TTL = 300_000;
 const FEED_TTL = 60_000;
 const RETRY_TTL = 30_000;
 
@@ -31,29 +30,9 @@ async function fetchJson(url, init) {
 }
 
 export class PanelProject {
-  constructor({storage}, env) {
-    this.storage = storage;
+  constructor(_ctx, env) {
     this.env = env;
     this.origin = projectOrigin(env.PROJECT_URL);
-  }
-
-  async register() {
-    const {PROJECT_DOMAIN, PROJECT_INSTALL_KEY} = this.env;
-    if (!PROJECT_DOMAIN && !PROJECT_INSTALL_KEY) return "off";
-    const domain = domainName(PROJECT_DOMAIN);
-    if (!this.origin || !domain || !validKey(PROJECT_INSTALL_KEY)) return "invalid";
-    // Only the configured canonical hostname is eligible. No request object,
-    // panel credentials, CF metadata, node state or version is passed in.
-    const receipt = this.origin + "/" + domain;
-    if (await this.storage.get("project:registered") !== receipt) {
-      const result = await fetchJson(this.origin + "/api/install", {
-        method:"POST", body:JSON.stringify({domain}),
-        headers:{"content-type":"application/json", authorization:"Bearer " + PROJECT_INSTALL_KEY},
-      });
-      if (result?.ok !== true) throw Error("registration failed");
-      await this.storage.put("project:registered", receipt);
-    }
-    return "registered";
   }
 
   async entries(refresh = false) {
@@ -70,21 +49,14 @@ export class PanelProject {
     return this.cache.entries;
   }
 
-  async read(refresh = false) {
-    const base = {panel:PANEL_VERSION, entries:[], registration:"off"};
+  async read(refresh = false, optedIn = false) {
+    const base = {panel:PANEL_VERSION, entries:[], registration:optedIn ? "opted_in" : "off"};
     if (!this.origin) return {...base, status:this.env.PROJECT_URL ? "invalid" : "off"};
-    // Only the signed-in project check may opt in to domain registration.
-    if (!this.pending && (!this.registration || Date.now() >= this.registration.expires ||
-        (refresh && this.registration.value === "failed"))) {
-      this.pending = this.register().catch(() => "failed").then(value => {
-        this.registration = {value, expires:Date.now() + REGISTRATION_TTL};
-      }).finally(() => { this.pending = null; });
-    }
-    const [entries] = await Promise.all([this.entries(refresh), this.pending]);
+    const entries = await this.entries(refresh);
     const now = Date.now();
     // A tab reading a shared snapshot should check again when that snapshot
     // expires, not start another full polling interval from the time of read.
-    return {...base, status:entries ? "ok" : "failed", registration:this.registration.value, now,
+    return {...base, status:entries ? "ok" : "failed", now,
       refreshAfterMs:Math.max(0, this.cache.expires - now),
       entries:visibleFeed(entries || [], now)};
   }

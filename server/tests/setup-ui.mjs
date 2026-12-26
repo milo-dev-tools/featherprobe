@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { authenticator, startLocalWorker } from "./auth-fixture.mjs";
@@ -43,7 +44,7 @@ function scenario(label, run, existing = false) {
         password:existing ? password : "", vars:{SETUP_TOKEN:token,TG_API_BASE:tg}, allowedOrigins:[tg],
       });
       const {base} = worker;
-      browser = await chromium.launch({channel:"chrome"});
+      browser = await chromium.launch({channel:"chrome",args:["--host-resolver-rules=MAP console.featherprobe.com ~NOTFOUND"]});
       const context = await browser.newContext({reducedMotion:"reduce"});
       const errors = [];
       context.on("page", page => {
@@ -63,14 +64,19 @@ function scenario(label, run, existing = false) {
       });
       const page = await context.newPage();
       await page.goto(base);
-      const fill = async (p = page) => {
+      const fill = async (p = page, accept = true) => {
         await p.fill("#setup-token", token);
         await p.fill("#setup-password", password);
         await p.fill("#setup-confirm", password);
+        if (accept) await p.check("#setup-license");
       };
       const submit = async () => {
         await fill();
+        const sent = page.waitForRequest(req => req.method()==="POST" && req.url()===base+"/api/setup");
         await page.click("#setup-submit");
+        const body = (await sent).postDataJSON();
+        assert.equal(body.license_version,"1.0");
+        assert.equal(body.installation_stats,false);
         await page.waitForSelector("#setup-skip");
         assert.equal(await page.locator("#setup-form").count(),0);
         assert.equal(await page.isVisible("#app-view"),false);
@@ -137,6 +143,87 @@ scenario("login and panel preferences open official links only on request, witho
     await checkLink("#settings-panel",/官方讨论群/,group);
     await checkLink("#settings-panel .pref-info",/赞助 FeatherProbe 官方/,"https://console.featherprobe.com/sponsor");
   },true);
+
+scenario("setup requires explicit license consent, reads the local text in place and keeps statistics optional",
+  async ({page,base,fill,submit,finish}) => {
+    const license = page.locator("#setup-license");
+    const stats = page.locator("#setup-stats");
+    await page.setViewportSize({width:320,height:700});
+    await fill(page,false);
+    assert.equal(await license.isChecked(),false);
+    assert.equal(await stats.isChecked(),false);
+    assert.ok(await license.evaluate(input=>input.required));
+    assert.equal(await stats.evaluate(input=>input.required),false);
+    assert.match(await page.innerText("#setup-stats-hint"),/console\.featherprobe\.com.*一次.*标识哈希.*首次安装时间.*面板版本.*浏览器发送.*处理连接 IP.*不保存 IP 或域名.*不勾选也能安装/);
+    await page.evaluate(()=>{
+      window.reportCount=0;
+      window.submitInstallStats=()=>window.reportCount++;
+    });
+    const writes = [];
+    await page.route("**/api/setup",route=>{
+      const req = route.request();
+      if (req.method()!=="POST") return route.continue();
+      const {license_version,installation_stats} = req.postDataJSON();
+      writes.push({license_version,installation_stats});
+      return route.fulfill({status:400,json:{error:"license_required"}});
+    });
+    await page.click("#setup-submit");
+    assert.match(await page.innerText("#setup-error"),/同意软件许可协议/);
+    assert.ok(await license.evaluate(input=>document.activeElement===input));
+    assert.deepEqual(writes,[]);
+    await page.keyboard.press("Tab");
+    const read = page.waitForRequest(base+"/LICENSE.txt");
+    await page.keyboard.press("Enter");
+    assert.equal((await read).headers().referer,undefined);
+    const expected = await readFile(new URL("../../LICENSE",import.meta.url),"utf8");
+    await page.waitForFunction(content=>document.getElementById("setup-license-text").textContent===content,expected);
+    assert.equal(page.url(),base+"/");
+    assert.ok(await page.locator("#setup-license-text").evaluate(el=>
+      el.scrollWidth<=el.clientWidth && el.scrollHeight>el.clientHeight));
+    await page.keyboard.press("Tab");
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"setup-license-text");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"setup-license-open");
+    assert.equal(await license.isChecked(),false);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Space");
+    assert.ok(await license.isChecked());
+    assert.equal(await stats.isChecked(),false);
+    await stats.check();
+    await page.click("#setup-submit");
+    await page.locator("#setup-error").filter({hasText:"当前版本"}).waitFor();
+    assert.deepEqual(writes,[{license_version:"1.0",installation_stats:true}]);
+    assert.equal(await license.isChecked(),false);
+    assert.ok(await stats.isChecked());
+    await page.unroute("**/api/setup");
+    await stats.uncheck();
+    await submit();
+    assert.equal(await page.evaluate(()=>window.reportCount),0);
+    await page.click("#setup-skip");
+    await finish("已跳过");
+  });
+
+scenario("opted-in reporting runs once after successful setup and cannot interrupt enrollment",
+  async ({page,fill})=>{
+    await fill();
+    await page.check("#setup-stats");
+    await page.evaluate(()=>{
+      window.reports=[];
+      window.submitInstallStats=report=>{
+        window.reports.push(report);
+        throw Error("report unavailable");
+      };
+    });
+    const report={install_hash:"b".repeat(64),version:"1.2.3",installed_at:Date.now()};
+    await page.route("**/api/setup",async route=>{
+      const response=await route.fetch();
+      const body=await response.json();
+      return route.fulfill({response,json:{...body,install_report:report}});
+    });
+    await page.click("#setup-submit");
+    await page.waitForSelector("#setup-skip");
+    assert.deepEqual(await page.evaluate(()=>window.reports),[report]);
+  });
 
 scenario("one-time setup, validation, concurrent tab, skip, terminal lock and re-login",
   async ({page,base,context,password,token,request,fill,submit,finish}) => {
@@ -281,5 +368,64 @@ scenario("Telegram enrollment, cancelling login and refreshing the QR in place",
       assert.equal((await status.json()).status,"pending");
       await cancel(next.ticket);
       await page.click("#login-method-password");
+    }
+  });
+
+scenario("the real setup sends only the three opted-in fields from an opaque origin",
+  async ({page,context,base,fill,token,password,request})=>{
+    // Use a real second HTTP origin so Chrome runs its own CORS preflight.
+    // The official host is blocked at DNS level, including out-of-process frames.
+    const sends = [];
+    const collector = createServer(async (req,res) => {
+      let raw = "";
+      for await (const part of req) raw += part;
+      sends.push({url:req.url,method:req.method,headers:req.headers,raw});
+      res.writeHead(req.method === "OPTIONS" ? 204 : 503, {
+        "access-control-allow-origin":"null","access-control-allow-methods":"POST",
+        "access-control-allow-headers":"content-type",
+      });
+      res.end();
+    });
+    try {
+      collector.listen(0,"127.0.0.1");
+      await once(collector,"listening");
+      const official = "https://console.featherprobe.com";
+      const origin = "http://127.0.0.1:" + collector.address().port;
+      const js = await readFile(new URL("../public/install-stats.js",import.meta.url),"utf8");
+      assert(js.includes(official+"/api/install"));
+      await context.route(origin+"/api/install",route=>route.continue());
+      await page.route("**/install-stats.js*",route=>route.fulfill({
+        contentType:"text/javascript",body:js.replaceAll(official,origin),
+      }));
+      await page.reload();
+      await fill();
+      await page.check("#setup-stats");
+      const since = Date.now();
+      await page.click("#setup-submit");
+      await page.waitForSelector("#setup-skip");
+      await page.waitForFunction(()=>document.querySelector("iframe[sandbox]") !== null);
+      for (let i=0;i<50 && sends.length<2;i++) await new Promise(resolve=>setTimeout(resolve,50));
+      assert.deepEqual(sends.map(r=>r.method),["OPTIONS","POST"]);
+      assert.equal(sends[0].headers["access-control-request-headers"],"content-type");
+      for (const {url,headers} of sends) {
+        assert.equal(url,"/api/install");
+        assert.equal(headers.origin,"null");
+        for (const key of ["referer","cookie","authorization","cf-worker"]) assert.equal(headers[key],undefined);
+      }
+      for (const secret of [token,password,base]) assert(!JSON.stringify(sends).includes(secret));
+      const body = JSON.parse(sends[1].raw);
+      assert.deepEqual(Object.keys(body).sort(),["install_hash","installed_at","version"]);
+      assert.match(body.install_hash,/^[a-f0-9]{64}$/);
+      assert(body.installed_at>=since && body.installed_at<=Date.now());
+      const project = await (await request.get(base+"/api/project?refresh=1")).json();
+      assert.equal(project.panel,body.version);
+      assert.equal(project.registration,"opted_in");
+      assert(!JSON.stringify(project).includes(body.install_hash));
+      await page.reload();
+      await page.waitForSelector("#app-view");
+      assert.equal(sends.length,2);
+    } finally {
+      collector.close();
+      collector.closeAllConnections();
     }
   });

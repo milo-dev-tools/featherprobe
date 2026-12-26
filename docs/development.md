@@ -79,6 +79,10 @@ Linux Agent ── 出站 WSS ──► Worker + Hub ◄── WSS ── 浏览
 
 [Worker](../server/src/index.js) 将节点和浏览器连接路由到同一个 `Hub`。Hub 使用 WebSocket Hibernation，在休眠后从连接附加信息和 SQLite 恢复路由。
 
+### 首次安装
+
+首次向导在用户勾选同意[许可协议](../LICENSE)后，向同源 `POST /api/setup` 提交 `token`、`password`、`license_version`（字符串 `"1.0"`）和 `installation_stats`（布尔值，默认 `false`）。收到 `license_required` 时须重新确认协议。Hub 在本地保存接受时间、版本和参与选择。仅选择参与且设置成功时，响应才包含 `install_report`，由浏览器按[安装统计说明](project-console.md#安装数量与隐私边界)尝试发送一次。
+
 ### 连接和指标
 
 - Agent 连接 `/ws/agent`，以 `Authorization: Bearer <token>` 和 `X-Server-Id` 鉴权。首条 `hello` 包含主机名、操作系统、内核、CPU 和存活终端。Worker 根据 `request.cf` 和 `CF-Connecting-IP` 记录网络位置、运营商和出口 IP。

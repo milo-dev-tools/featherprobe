@@ -56,7 +56,7 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
 
     await boot("SESSION_SECRET="+session+"\nSETUP_TOKEN="+token+"\n");
     assert.equal((await me()).setup_required,true);
-    for (const path of ["/","/app.js","/setup.js","/style.css"]) {
+    for (const path of ["/","/app.js","/setup.js","/install-stats.js","/LICENSE.txt","/style.css"]) {
       const response = await fetch(origin+path);
       assert.equal(response.status,200,path);
       assert.ok((await response.text()).length>0,path);
@@ -71,7 +71,8 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
     assert.equal((await fetch(origin+"/plugins/load/0.2.0/plugin.json")).status,404);
     assert.equal((await fetch(origin+"/api/servers")).status,401);
     assert.equal((await post("/api/setup",{token:secret(),password})).status,403);
-    assert.equal((await post("/api/setup",{token,password})).status,200);
+    assert.equal((await post("/api/setup",{token,password})).status,400);
+    assert.equal((await post("/api/setup",{token,password,license_version:"1.0"})).status,200);
     assert.equal((await post("/api/setup",{token,password})).status,409);
 
     await boot("SESSION_SECRET="+session+"\n");
