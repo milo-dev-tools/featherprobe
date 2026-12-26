@@ -7,64 +7,9 @@ window.setupUI = (() => {
   const plane=glyph('<path d="M21.5 3 2 10.7l7.4 3.1L12.7 21zM9.4 13.8 21.5 3"/>',22);
   const lock=glyph('<rect x="4.5" y="10" width="15" height="11" rx="3"/><path d="M7.5 10V7a4.5 4.5 0 0 1 9 0v3M12 14.6V17"/>',16);
 
-  function artwork(step) {
-    const layers=[124,62,0].map(y=>`<g transform="translate(0 ${y})">
-      <path d="M92 246V283Q92 291 101 296L207 352Q220 359 233 352L339 296Q348 291 348 283V246Z" fill="url(#np-face)"/>
-      <path d="M92 246V283Q92 291 101 296L207 352Q214 356 220 356V307Z" fill="url(#np-front)"/>
-      <path d="M94 285Q94 290 104 295L210 351Q220 356 230 351L337 295Q346 290 346 285" fill="none" stroke="#c9ccff" stroke-width="1.6" opacity=".7"/>
-      <path d="M207 181Q220 174 233 181L340 238Q356 246 340 255L233 312Q220 319 207 312L100 255Q84 246 100 238Z" fill="url(#np-shell)" stroke="#fff" stroke-width="1.6"/>
-      <g transform="matrix(.9 .48 0 1 107 277)">
-        <rect width="63" height="10" rx="5" fill="#b7c3ef"/>
-        <rect x="1" y="1" width="61" height="9" rx="4" fill="#939bd9"/>
-        <rect x="2" y="2" width="42" height="6" rx="3" fill="url(#np-signal)"/>
-        <rect x="3" y="3" width="39" height="1.5" rx="1" fill="#fff" opacity=".48"/>
-        <circle cx="90" cy="5" r="5" fill="white"/><circle cx="90" cy="5" r="3.7" fill="#18cea0"/><circle cx="105" cy="5" r="3.6" fill="#a8b6e6"/>
-      </g>
-      <g transform="matrix(.9 -.48 0 1 245 322)">
-        ${Array.from({length:15},(_,k)=>`<rect x="${k*6.25}" width="3" height="13" rx="1.5" fill="#686bd8" opacity=".55"/>`).join('')}
-      </g>
-    </g>`).join('');
-    const shape=step==='password'
-      ? '<path d="M199 149v-14a21 21 0 0 1 42 0v14" fill="none" stroke="white" stroke-width="9"/><rect x="189" y="145" width="62" height="49" rx="11" fill="white"/><path d="M220 166v10" stroke="#6561fc" stroke-width="7" stroke-linecap="round"/><circle cx="220" cy="165" r="6" fill="#6561fc"/>'
-      : '<path d="m188 151 20 21 41-43" stroke="#fff" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" fill="none"/>';
-    const diamond='M205 249Q220 241 235 249L387 330Q401 338 387 346L235 427Q220 435 205 427L53 346Q39 338 53 330Z';
-    return `<svg class="npz-art" viewBox="0 0 440 576" aria-hidden="true" preserveAspectRatio="xMidYMid meet">
-      <defs>
-        <linearGradient id="np-shell" x2=".79" y2=".89"><stop stop-color="#fbfeff"/><stop offset=".52" stop-color="#ecf0ff"/><stop offset="1" stop-color="#c6ccff"/></linearGradient>
-        <linearGradient id="np-front"><stop stop-color="#d2dcff"/><stop offset=".1" stop-color="#f0f4ff"/><stop offset=".8" stop-color="#e3eaff"/><stop offset="1" stop-color="#c9d3ff"/></linearGradient>
-        <linearGradient id="np-face"><stop stop-color="#7070ff"/><stop offset=".52" stop-color="#9da9ff"/><stop offset=".95" stop-color="#b4bfff"/><stop offset="1" stop-color="#bfc9ff"/></linearGradient>
-        <linearGradient id="np-signal"><stop stop-color="#8c76ff"/><stop offset="1" stop-color="#503bf1"/></linearGradient>
-        <linearGradient id="np-glass" x1=".08" x2=".84" y2=".86"><stop stop-color="#b7baff"/><stop offset=".46" stop-color="#7b72fe"/><stop offset=".82" stop-color="#4e3aed"/><stop offset="1" stop-color="#3424c8"/></linearGradient>
-        <linearGradient id="np-light" x2="0" y2="1"><stop stop-color="#877af4" stop-opacity="0"/><stop offset="1" stop-color="#786bff" stop-opacity=".45"/></linearGradient>
-        <filter id="np-blur" x="-.6" width="2.2" y="-.6" height="2.2"><feGaussianBlur stdDeviation="13"/></filter>
-        <pattern id="np-grid" width="50" height="26.6" patternUnits="userSpaceOnUse"><path d="M0 0 50 26.6 M50 0 0 26.6" stroke="#989af7" stroke-opacity=".13" stroke-width=".8"/></pattern>
-        <path id="np-shape" d="M215 78Q220 75 225 78Q252 96 279 101Q286 102 286 111V147Q286 201 226 230Q220 233 214 230Q154 201 154 147V111Q154 102 161 101Q188 96 215 78Z"/>
-      </defs>
-      <path d="M0 266 220 152 440 266V576H0Z" fill="url(#np-grid)"/>
-      <g fill="none" stroke="#a3a7ff" stroke-width="1.3">
-        <path d="${diamond}" transform="translate(0 57)" stroke-dasharray="4 4"/>
-        <path d="M-8 317 80 364V389L126 414M316 423 373 392V363L451 320M173 460 101 498H48L-20 535M275 451 397 516H459"/>
-        <path d="M-10 225 61 263V287L107 312M335 310 389 281V254L457 218" stroke-dasharray="3 4"/>
-      </g>
-      ${[[61,263],[80,365],[48,498],[373,363],[389,258],[398,516]].map(([x,y])=>`<g transform="translate(${x} ${y})"><ellipse rx="9" ry="5.5" fill="#8a82f9"/><ellipse cy="-2.5" rx="9" ry="5.5" fill="white"/><ellipse cy="-3" rx="5" ry="3" fill="#7664fb"/></g>`).join('')}
-      <ellipse cx="220" cy="419" rx="133" ry="63" filter="url(#np-blur)" fill="#6569e2" opacity=".42"/>
-      ${layers}
-      <ellipse cx="220" cy="247" rx="87" ry="43" fill="#e5eaff" stroke="#fff" stroke-width="2"/>
-      <ellipse cx="220" cy="247" rx="69" ry="33" fill="#c6cbff" stroke="#acaffd"/>
-      <ellipse cx="220" cy="247" rx="55" ry="26" fill="none" stroke="white" stroke-width="2.2"/>
-      <path d="M148 131H292L274 249Q220 294 166 249Z" fill="url(#np-light)"/>
-      <ellipse cx="220" cy="241" rx="46" ry="11" fill="#6656ef" opacity=".7" filter="url(#np-blur)"/>
-      <g transform="translate(0 4)">
-        <use href="#np-shape" transform="translate(0 7)" fill="#5245e0" stroke="#9189ff" stroke-width="4"/>
-        <use href="#np-shape" fill="url(#np-glass)" stroke="#fcfdff" stroke-width="3"/>
-        <use href="#np-shape" transform="translate(25.3 17.8) scale(.885)" fill="none" stroke="#e9e6ff" stroke-width="1.6" opacity=".6"/>
-        ${shape}
-      </g>
-      <g fill="#8682ff"><path d="M112 100Q114 115 127 116Q114 118 112 132Q110 118 97 116Q110 115 112 100"/><path d="M321 168Q323 181 333 182Q323 184 321 196Q319 184 309 182Q319 181 321 168"/><circle cx="304" cy="80" r="3.5"/><circle cx="121" cy="180" r="3"/></g>
-    </svg>`;
-  }
   function progress(step) {
     const current=['password','security','complete'].indexOf(step);
+    if (current < 0) return "";
     return `<ol class="npz-track" aria-label="安装进度">${['管理员密码','安全模式','完成'].map((label,index)=>`<li class="${index<=current?'npz-on':''}" ${index===current?'aria-current="step"':''}><span>${index<current ? pluginIcon('check',15):index+1}</span>${label}</li>`).join('')}</ol>`;
   }
 
@@ -81,10 +26,10 @@ window.setupUI = (() => {
       <div class="npz-shell">
         <header>
           <strong class="npz-brand"><img class="brand-mark" src="/mark.svg" alt="">FeatherProbe</strong>
-          <span class="npz-intro">${lock}首次安装</span>
+          <span class="npz-intro">${lock}${step === "offline" ? "面板连接" : "首次安装"}</span>
         </header>
         <div class="npz-card">
-          <div class="npz-side">${artwork(step)}</div>
+          <div class="npz-side" aria-hidden="true"></div>
           <div class="npz-main">${progress(step)}<div class="npz-body">${body}</div></div>
         </div>
       </div>
@@ -92,6 +37,56 @@ window.setupUI = (() => {
     root.classList.remove("hidden");
     window.scrollTo(0,0);
     root.querySelector("h1").focus({preventScroll:true});
+  }
+
+  // These are names only. All secret creation and editing happens in Cloudflare.
+  function deployment(blocked, retry) {
+    if (state.loggedIn) return;
+    const status = el("setup-check-status");
+    if (status && blocked) {
+      status.textContent = "配置尚未生效。请检查两项密钥是否不同，并确认已保存和部署。";
+      return;
+    }
+    stop();
+    controller = new AbortController();
+    const row = (name, help) => `<div><div><code>${name}</code><small>${help}</small></div>
+      <button type="button" aria-label="复制变量名 ${name}">${pluginIcon("copy",17)}</button></div>`;
+    const guide = `<h1 tabindex="-1">部署配置未完成</h1>
+      <p>面板已部署。请先为这个 Worker 配置两项运行时密钥，才能设置管理员密码。</p>
+      <ol class="npz-guide">
+        <li>打开 <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Cloudflare 控制台${pluginIcon("arrow-up-right",15)}</a>，在 <strong>Workers &amp; Pages</strong> 中选择当前 Worker。</li>
+        <li>进入 <strong>设置 → 变量和机密</strong>（Variables and Secrets），选择 <strong>Secret</strong> 类型。请勿填到构建变量中。
+          <div class="npz-secrets">
+            ${row("SESSION_SECRET","会话签名密钥，更新面板时保留原值。")}
+            ${row("SETUP_TOKEN","一次性安装码，请保存好，下一步要用。")}
+          </div>
+        </li>
+        <li>用密码管理器生成两串不同的 64 位随机字母和数字，分别填入，保存并部署。</li>
+      </ol>
+      <small id="setup-check-status" role="status"></small>`;
+    show(blocked ? "deployment" : "offline", (blocked ? guide :
+      `<h1 tabindex="-1">暂时无法读取面板状态</h1><p>请检查网络连接和 Worker 运行状态，然后重试。</p>`) +
+      `<button id="setup-retry" class="npz-submit" type="button">${pluginIcon("refresh-cw",17)}${blocked ? "重新检查配置" : "重新连接"}</button>`);
+    for (const button of root.querySelectorAll(".npz-secrets button")) {
+      const name = button.parentElement.querySelector("code").textContent;
+      button.onclick = async () => {
+        const feedback = el("setup-check-status");
+        try {
+          await navigator.clipboard.writeText(name);
+          feedback.textContent = "已复制变量名 " + name;
+        } catch {
+          feedback.textContent = "请手动选择并复制变量名 " + name;
+        }
+      };
+    }
+    const button = el("setup-retry");
+    button.onclick = async () => {
+      button.disabled = true;
+      const label = button.innerHTML;
+      button.textContent = "正在检查…";
+      try { await retry(); }
+      finally { button.disabled = false; button.innerHTML = label; }
+    };
   }
 
   function credential(id, label, hint, help) {
@@ -380,5 +375,5 @@ window.setupUI = (() => {
     app.inert = false;
   }
 
-  return { start, stop };
+  return { start, stop, deployment };
 })();

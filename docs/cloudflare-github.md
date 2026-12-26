@@ -17,7 +17,9 @@
 | `SESSION_SECRET` | 会话签名密钥。至少 32 个字符，日常更新时保留原值。 |
 | `SETUP_TOKEN` | 一次性安装码。32 至 256 个可见 ASCII 字符，不含空格，必须和会话密钥不同。 |
 
-使用安装向导时请留空 `ADMIN_PASSWORD`。如果部署页面没有提示填密钥，可先完成部署，在 Worker 的 **Settings → Variables and Secrets** 中添加两项，类型均选 **Secret**，保存并重新部署后刷新页面。**Build variables and secrets** 仅供构建使用，Worker 在运行时读不到其中的值。勿将密钥写进 GitHub、Wrangler 配置或构建命令。
+如果部署页面没有提示填写密钥，可先完成部署。进入新建 Worker 的 **Settings → Variables and Secrets**，补齐 `SESSION_SECRET` 和 `SETUP_TOKEN`，类型均选 **Secret**。保存并部署后，回到面板点击「重新检查配置」。旧版没有此按钮时，请刷新页面。**Builds → Build variables and secrets** 仅供构建使用，Worker 运行时读不到这些值。勿将密钥写进 GitHub、Wrangler 配置或构建命令。
+
+新站请勿设置 `ADMIN_PASSWORD`，否则会关闭首次安装向导。已初始化的站点请保留原有密钥和登录方式，无需重新安装。
 
 ## 直接连接仓库
 
@@ -49,7 +51,7 @@
 | --- | --- |
 | 构建提示找不到配置或插件清单 | 检查生产分支包含根目录 `wrangler.toml`、`package.json`、`server/` 和 `plugins/media/`，根目录设置留空。 |
 | Worker 名不匹配 | 让 Cloudflare 中的 Worker 名与所连接分支的根配置 `name` 完全相同。 |
-| 新站打开只有登录页 | 核对运行时密钥类型、长度以及两项值是否不同。已有管理员或配置过 `ADMIN_PASSWORD` 的站点继续使用原登录方式，删除原口令不会重新开放安装。 |
+| 首次打开提示「部署配置未完成」，旧版可能直接进入登录页并报 `server not configured` | 按[快速部署](#快速部署)核对两项运行时密钥是否齐全、长度合规且值不同。若曾配置 `ADMIN_PASSWORD`，请沿用原登录方式，删除原口令不会重新开放安装。 |
 | 忘记安装码 | 仅限尚未初始化的新站，在 Worker 设置中替换 `SETUP_TOKEN` 后重新部署，再输入新值。 |
 
 开发者可在仓库根目录运行 `npm ci` 和 `npm run check:deploy`。该检查会试打包并在本机临时实例中验证首次安装和重新部署，不会发布到 Cloudflare。

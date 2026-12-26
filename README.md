@@ -89,6 +89,8 @@ npm ci
 2. 用密码管理器生成两串不同的 64 位随机字母和数字，分别填入 `SESSION_SECRET` 和 `SETUP_TOKEN`，保存安装码后点击部署。
 3. 打开部署生成的 HTTPS 地址，输入 `SETUP_TOKEN`，设置管理员密码，阅读并勾选同意[软件许可协议 1.0](LICENSE)后保存。首次设置完成后可移除安装码，保留 `SESSION_SECRET`。
 
+**部署页面没提示填写密钥？** 新站请在 Worker 的 **Settings → Variables and Secrets** 中[补齐两项运行时密钥](docs/cloudflare-github.md#快速部署)，保存并部署后回到面板，点击「重新检查配置」。**Builds** 中的密钥仅供构建使用。
+
 已有 GitHub 仓库可[直接连接 Workers](docs/cloudflare-github.md#直接连接仓库)。之后向自己仓库的生产分支推送即可更新面板。已有站点请先[核对原有配置](docs/cloudflare-github.md#已有站点如何更新)。
 
 **方式二　在本机使用 Wrangler 部署**

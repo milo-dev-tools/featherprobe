@@ -6,8 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <script>
-/* 主题引导：默认深色，仅当用户明确选过浅色时才用浅色；在样式加载前落类避免闪白。 */
-(function(){try{var d=localStorage.getItem("np-theme")!=="light";document.documentElement.classList.toggle("dark",d);}catch(e){document.documentElement.classList.add("dark");}})();
+/* 默认浅色。在样式加载前恢复用户明确选择的深色主题。 */
+try {
+  if (localStorage.getItem("np-theme") === "dark") document.documentElement.classList.add("dark");
+} catch { /* 无法读取偏好时沿用浅色。 */ }
 </script>
 <title>FeatherProbe 羽毛探针 · 服务器监控</title>
 <meta name="description" content="FeatherProbe 羽毛探针，轻量部署，随时掌握服务器状态。">
@@ -32,7 +34,7 @@
 <link rel="stylesheet" href="/project.css?v=20261226-usage1">
 <link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/renewals.css?v=2">
-<link rel="stylesheet" href="/setup.css?v=consent1">
+<link rel="stylesheet" href="/setup.css?v=flight2">
 <!-- Glass 主题覆盖层（可整体移除回退到默认扁平主题） -->
 <link rel="stylesheet" href="/glass-theme.css?v=20261226n">
 <link rel="stylesheet" href="/health.css">
@@ -1095,12 +1097,12 @@
 <script src="/audit.js"></script>
 <script src="/project.js?v=consent1"></script>
 <script src="/install-stats.js?v=consent1"></script>
-<script src="/setup.js?v=consent1"></script>
+<script src="/setup.js?v=flight2"></script>
 <script src="/vendor/earth.js"></script>
 <script src="/globe.js"></script>
 <script src="/dashboard.js"></script>
 <script type="module" src="/renewals.js?v=20261226-usage1"></script>
 <script type="module" src="/health-ui.js"></script>
-<script defer src="/app.js?v=20261226-cf3"></script>
+<script defer src="/app.js?v=20261226-setup1"></script>
 </body>
 </html>

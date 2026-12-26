@@ -13,7 +13,9 @@ let chromium;
 try { ({chromium} = createRequire(import.meta.url)("playwright-core")); }
 catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
 
-function scenario(label, run, existing = false) {
+const theme = page => page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme);
+
+function scenario(label, run, existing = false, colorScheme = "light") {
   test(label, {skip: !chromium && "Requires playwright-core and Chrome"}, async () => {
     const token = randomUUID(), password = randomUUID();
     const bot = createServer(async (req, res) => {
@@ -45,7 +47,7 @@ function scenario(label, run, existing = false) {
       });
       const {base} = worker;
       browser = await chromium.launch({channel:"chrome",args:["--host-resolver-rules=MAP console.featherprobe.com ~NOTFOUND"]});
-      const context = await browser.newContext({reducedMotion:"reduce"});
+      const context = await browser.newContext({reducedMotion:"reduce",colorScheme});
       const errors = [];
       context.on("page", page => {
         page.setDefaultTimeout(9000);
@@ -101,12 +103,61 @@ function scenario(label, run, existing = false) {
   });
 }
 
-scenario("existing deployment keeps the normal login even with a bootstrap token", async ({page,password}) => {
+scenario("a blocked deployment gives runtime-secret guidance and retries without sending credentials", async ({page}) => {
+  const posts = [];
+  page.on("request", req => { if (req.method() === "POST") posts.push(new URL(req.url()).pathname); });
+  // Older WebViews must still reach the guide when timeout signals are unavailable.
+  await page.addInitScript(() => { delete AbortSignal.timeout; });
+  await page.route("**/api/me", route=>route.fulfill({json:{logged_in:false,setup_blocked:true}}));
+  await page.reload();
+  const view = page.locator('#setup-view [data-step="deployment"]');
+  await view.waitFor();
+  assert.equal(await view.locator("h1").innerText(),"部署配置未完成");
+  assert.equal(await view.locator("input,form").count(),0);
+  assert.equal(await page.isVisible("#login-view"),false);
+  assert.deepEqual(await view.locator("code").allTextContents(),["SESSION_SECRET","SETUP_TOKEN"]);
+  assert.match(await view.innerText(),/Variables and Secrets/);
+  const link = view.locator("a");
+  assert.equal(await link.getAttribute("href"),"https://dash.cloudflare.com/");
+  assert.match(await link.getAttribute("rel"),/noreferrer/);
+  await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async s=>{window.copied=s;}}}));
+  await view.getByRole("button",{name:/复制变量名 SETUP_TOKEN/}).click();
+  assert.equal(await page.evaluate(()=>window.copied),"SETUP_TOKEN");
+  for (const width of [1280,768,375,320]) {
+    await page.setViewportSize({width,height:812});
+    assert.ok(await view.evaluate(el => el.scrollWidth <= el.clientWidth));
+  }
+  await page.click("#setup-retry");
+  await page.waitForSelector("#setup-check-status:has-text('尚未生效')");
+  await page.unroute("**/api/me");
+  await page.route("**/api/me",route=>route.fulfill({status:503,body:"Unreachable"}),{times:1});
+  await page.click("#setup-retry");
+  await page.waitForSelector('#setup-view [data-step="offline"]');
+  assert.equal(await page.isVisible("#login-view"),false);
+  await page.click("#setup-retry");
+  await page.waitForSelector("#setup-token");
+  assert.equal(await view.count(),0);
+  assert.deepEqual(posts,[]);
+});
+
+scenario("existing deployment keeps normal login, defaults to light and remembers explicit theme choices", async ({page,password}) => {
   await page.fill("#login-password",password);
   assert.equal(await page.isVisible("#setup-view"),false);
+  assert.ok(await page.evaluate(()=>matchMedia("(prefers-color-scheme: dark)").matches));
+  assert.equal(await theme(page),"light");
   await page.click("#login-form [type=submit]");
   await page.waitForSelector("#app-view");
-},true);
+  assert.equal(await theme(page),"light");
+  for (const choice of ["dark","light"]) {
+    await page.click("#np-theme");
+    assert.equal(await theme(page),choice);
+    assert.equal(await page.evaluate(()=>localStorage.getItem("np-theme")),choice);
+    await page.emulateMedia({colorScheme:choice==="dark" ? "light" : "dark"});
+    await page.reload();
+    await page.waitForSelector("#app-view");
+    assert.equal(await theme(page),choice);
+  }
+},true,"dark");
 
 scenario("login and panel preferences open official links only on request, without a referrer or opener",
   async ({page,password,context}) => {
@@ -149,6 +200,9 @@ scenario("setup requires explicit license consent, reads the local text in place
     const license = page.locator("#setup-license");
     const stats = page.locator("#setup-stats");
     await page.setViewportSize({width:320,height:700});
+    await license.waitFor();
+    assert.ok(await page.evaluate(()=>matchMedia("(prefers-color-scheme: dark)").matches));
+    assert.equal(await theme(page),"light");
     await fill(page,false);
     assert.equal(await license.isChecked(),false);
     assert.equal(await stats.isChecked(),false);
@@ -201,7 +255,8 @@ scenario("setup requires explicit license consent, reads the local text in place
     assert.equal(await page.evaluate(()=>window.reportCount),0);
     await page.click("#setup-skip");
     await finish("已跳过");
-  });
+    assert.equal(await theme(page),"light");
+  },false,"dark");
 
 scenario("opted-in reporting runs once after successful setup and cannot interrupt enrollment",
   async ({page,fill})=>{

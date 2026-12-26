@@ -212,11 +212,11 @@ test("panel carousel rotation, pause, swipe, placement, accessibility and respon
   assert.equal(await title.innerText(),"首页 2");
   await page.click(".npad [data-slide=prev]");
   const ink = () => page.locator(".npad").evaluate(el=>getComputedStyle(el).getPropertyValue("--ad-ink").trim());
-  assert.equal(await ink(),"#f5f5f7");
-  await page.click("#np-theme");
   assert.equal(await ink(),"#292958");
   await page.click("#np-theme");
   assert.equal(await ink(),"#f5f5f7");
+  await page.click("#np-theme");
+  assert.equal(await ink(),"#292958");
   for (const width of [1440,1024,900,768,600,375,320]) {
     await page.setViewportSize({width,height:820});
     const fits = await page.locator(".npad").evaluate(el=>{

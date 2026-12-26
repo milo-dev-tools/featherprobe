@@ -211,9 +211,9 @@ test("dashboard uses live Agent locations and history, handles globe controls an
     await page.click('[data-nav="overview"]');
     await marker.waitFor();
     await moving();
-    assert.ok(await page.locator("html.dark #planet").isVisible());
-    await page.click("#np-theme");
     assert.ok(await page.locator("html:not(.dark) #planet").isVisible());
+    await page.click("#np-theme");
+    assert.ok(await page.locator("html.dark #planet").isVisible());
     await page.click("#np-theme");
     for (const width of [1440,1024,768,390,320]) {
       await page.setViewportSize({width,height:850});

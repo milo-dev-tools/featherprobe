@@ -587,8 +587,10 @@ export class Hub {
     if (path === "/api/setup") return this.auth.setup(request, url);
     const session = await this.auth.session(request);
     if (path === "/api/me" && method === "GET") {
+      const setup = session ? {} : this.auth.setupStatus();
       return json({ logged_in: !!session, telegram_enabled: this.auth.telegramEnabled(url),
-        ...(!session && this.auth.requiresSetup() && {setup_required:true}) });
+        ...(setup.required && {setup_required:true}),
+        ...(setup.setup_blocked && {setup_blocked:true}) });
     }
     if (path === "/api/login" && method === "POST") return this.auth.login(request, url);
     if (path === "/api/logout" && method === "POST") return this.auth.logout(session, url, request);

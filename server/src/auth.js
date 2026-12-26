@@ -489,24 +489,33 @@ export class Auth {
     return json({ok:true,revoked:ids.size});
   }
 
-  requiresSetup() {
-    const { ADMIN_PASSWORD, SETUP_TOKEN, SESSION_SECRET } = this.env;
-    if (ADMIN_PASSWORD || typeof SESSION_SECRET !== "string" || SESSION_SECRET.trim().length < 32 ||
-        typeof SETUP_TOKEN !== "string" || !/^[!-~]{32,256}$/.test(SETUP_TOKEN) ||
-        SETUP_TOKEN === SESSION_SECRET.trim()) return false;
+  setupStatus() {
+    if (this.env.ADMIN_PASSWORD) return {required:false};
     // Fail closed if a previous Worker took ownership after this one first
-    // created its empty schema (for example, during a rollback).
-    return !!this.sql.exec(`SELECT 1 FROM auth_admin WHERE slot=1 AND state='pending'
+    // created its empty schema. Only an unclaimed Hub can show setup guidance.
+    const pending = this.sql.exec(`SELECT 1 FROM auth_admin WHERE slot=1 AND state='pending'
       AND NOT EXISTS (SELECT 1 FROM auth_sessions)
       AND NOT EXISTS (SELECT 1 FROM auth_known_clients)
       AND NOT EXISTS (SELECT 1 FROM auth_requests)
       AND NOT EXISTS (SELECT 1 FROM servers)
       AND NOT EXISTS (SELECT 1 FROM settings)
       AND NOT EXISTS (SELECT 1 FROM audit_logs WHERE actor='admin')`).toArray().length;
+    if (!pending) return {required:false};
+
+    // All missing, malformed and reused secrets share a single public response.
+    const { SETUP_TOKEN, SESSION_SECRET } = this.env;
+    if (typeof SESSION_SECRET !== "string" || SESSION_SECRET.trim().length < 32 ||
+        typeof SETUP_TOKEN !== "string" || !/^[!-~]{32,256}$/.test(SETUP_TOKEN) ||
+        SETUP_TOKEN === SESSION_SECRET.trim()) return {required:false,setup_blocked:true};
+    return {required:true};
+  }
+
+  requiresSetup() {
+    return this.setupStatus().required;
   }
 
   async setup(request, url) {
-    if (request.method === "GET") return json({required:this.requiresSetup()});
+    if (request.method === "GET") return json(this.setupStatus());
     if (request.method !== "POST") return error("method not allowed", 405);
     if (!this.requiresSetup()) return error("setup_unavailable", 409);
     if (url.protocol !== "https:" && !["localhost","127.0.0.1","[::1]"].includes(url.hostname)) {

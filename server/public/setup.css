@@ -5,9 +5,12 @@
 .npz-intro,.npz-note{display:flex;align-items:center;gap:7px;font-size:13px;color:#64718c}
 .npz-intro svg,.npz-note svg{flex:none}
 .npz-card{display:grid;grid-template-columns:44% 56%;overflow:hidden;background:white;border:1px solid #dfe4f3;border-radius:26px;box-shadow:0 22px 64px -24px #24367d28,0 4px 12px -6px #273b7c12}
-.npz-side{position:relative;background:radial-gradient(ellipse at 50% 40%,#f5f7ff 0%,transparent 55%),linear-gradient(150deg,#eef0ff,#e3e7ff 52%,#dbe4ff);overflow:hidden}
-.npz-side:before{content:"";position:absolute;inset:0;background-image:radial-gradient(#978bef45 .9px,transparent 1px);background-size:15px 15px;mask-image:linear-gradient(#000,transparent 60%)}
-.npz-art{display:block;position:absolute;inset:0;height:100%;width:100%;pointer-events:none}
+.npz-side{position:relative;background:linear-gradient(#0e144a,#161e5c 22%,#323987)}
+.npz-side::before{content:"";position:absolute;inset:0;background:url("/setup-flight.webp") center 13% / cover no-repeat}
+/* Extend the sky on tall, narrow cards so the bird and its flight path stay in view. */
+@media(min-width:721px) and (max-width:980px){
+ .npz[data-step=password] .npz-side::before{top:auto;width:100%;aspect-ratio:1/2;max-height:100%;mask-image:linear-gradient(transparent,#000 32px)}
+}
 .npz-main{display:flex;flex-direction:column;justify-content:center;padding:42px clamp(38px,5.25vw,80px);min-width:0;min-height:590px}
 .npz-track{display:flex;list-style:none;align-items:center;margin:0 0 33px;padding:0;font-size:13px;line-height:1.45;color:#69738b}
 .npz-track li{display:flex;align-items:center;white-space:nowrap;gap:8px}
@@ -43,6 +46,21 @@
 .npz-mode[data-mode=telegram] i{background:#e9f5ff;color:#187fc1}
 .npz-mode strong{font-size:15px;font-weight:600}
 .npz-body small{display:block;font-size:13px;margin-top:4px;color:#65728a}
+.npz-guide{padding-left:1.55em;margin:0 0 10px;line-height:1.7}
+.npz-guide li{padding-left:5px;margin:12px 0;overflow-wrap:anywhere}
+.npz-guide li::marker{color:var(--accent);font-weight:650}
+.npz-guide a{color:var(--accent);font-weight:600;text-underline-offset:3px}
+.npz-guide svg{vertical-align:middle}
+.npz-secrets{border-radius:14px;background:var(--tint);padding:0 14px;margin:13px 0}
+.npz-secrets>div{display:flex;align-items:center;justify-content:space-between;padding:12px 0;gap:4px}
+.npz-secrets>div+div{border-top:1px solid var(--line)}
+.npz-secrets code{font:600 14px/1.4 ui-monospace,monospace;user-select:all}
+.npz-secrets small{line-height:1.5}
+.npz-secrets button{width:40px;height:40px;flex:none;color:var(--sub);border-radius:10px}
+.npz-secrets button:hover{background:var(--surface);color:var(--accent)}
+#setup-check-status:empty{display:none}
+#setup-check-status{color:var(--sub);line-height:1.65}
+@media(max-width:420px){.npz-guide{font-size:13px;padding-left:1.2em}.npz-secrets{margin-left:-1.55em;padding:0 10px}.npz-secrets code{font-size:13px}}
 .npz-mode>svg{margin-left:auto;color:#7a88a4;flex:none}
 .npz button.npz-mode:hover,.npz button.npz-secondary:hover{border-color:#aca7f7;background:#f8f7ff}
 .npz-note{align-items:flex-start;margin-top:19px;line-height:1.65;font-size:13px}
@@ -52,10 +70,10 @@
 .npz-complete>svg{color:#159a73;margin-bottom:16px}
 .npz-summary{display:flex;gap:12px;justify-content:space-between;align-items:center;background:#f5f7fc;padding:16px 19px;border-radius:12px}
 .npz-complete .npz-note{margin:15px 0 26px}
-@media(max-width:920px){.npz{padding:28px 20px}.npz-main{padding:44px 32px;min-height:550px}.npz-card{grid-template-columns:40% 60%}.npz-track{margin-bottom:36px}.npz-side .npz-art{transform:scale(1.1)}}
+@media(max-width:920px){.npz{padding:28px 20px}.npz-main{padding:30px 24px;min-height:550px}.npz-track{margin-bottom:26px}}
 @media(max-width:720px){
  .npz{padding:24px 16px;display:block}.npz-shell{max-width:488px;margin:auto}.npz-card{display:block;border-radius:20px}.npz header{margin-bottom:19px}.npz-intro{max-width:135px;font-size:12px;line-height:1.5;gap:5px}.npz-intro svg{display:none}
- .npz-side{height:115px}.npz-side .npz-art{width:205px;max-width:100%;inset:0 auto auto 50%;height:auto;transform:translate(-50%,-17px)}
+ .npz-side{aspect-ratio:3/1}.npz-side::before{background-image:url("/setup-flight-wide.webp")}
  .npz-main{padding:24px 23px;min-height:0}.npz-body h1{font-size:23px}.npz-body p{font-size:13px;margin:8px 0 19px}
  .npz-track{font-size:12px;margin-bottom:30px}.npz-track li{gap:4px}.npz-track li+li:before{margin:0 3px 0 8px}.npz-track span{width:22px;height:22px;font-size:11px}
  .npz button.npz-mode{padding:12px;gap:10px}.npz-body small{font-size:12px}.npz-note{font-size:12px}
@@ -100,7 +118,17 @@
  .npz[data-step=password] .npz-main{padding-block:28px}
  .npz[data-step=password] .npz-track{margin-bottom:23px}
 }
-@media(max-width:720px) and (max-height:890px){.npz[data-step=password] .npz-side{display:none}}
+@media(max-width:720px) and (max-height:940px){
+ .npz[data-step=password]{padding-block:12px}
+ .npz[data-step=password] header{margin-bottom:12px}
+ .npz[data-step=password] .npz-main{padding-block:16px}
+ .npz[data-step=password] .npz-track{margin-bottom:16px}
+ .npz[data-step=password] .npz-body p{margin:6px 0 12px}
+ .npz-label{margin-bottom:6px}.npz-input{height:46px}
+ .npz-body #setup-hint{margin:4px 0 10px}
+ .npz-length{margin:4px 0 10px}.npz-consents{margin-top:7px}
+ .npz button.npz-submit{margin-top:8px}
+}
 #setup-status:not(:empty){margin-top:12px;color:var(--sub)}
 #settings-modal[data-setup] .settings-card{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr);width:min(610px,100%);height:auto;max-height:min(92dvh,740px)}
 #settings-modal[data-setup] .pref-rail,
@@ -113,7 +141,6 @@
 @media(max-height:790px) and (min-width:721px){.npz{padding-block:24px}.npz-track{margin-bottom:26px}.npz-main{padding-block:31px}}
 .dark .npz{background:radial-gradient(ellipse at 40% 46%,#1d2036,transparent 72%),var(--bg);color:var(--ink);--accent:#b2adff}
 .dark .npz-card,.dark .npz-input,.dark .npz button.npz-mode{background:var(--surface);border-color:var(--line)}
-.dark .npz-side{background:radial-gradient(ellipse at 50% 40%,#454581,transparent 55%),linear-gradient(150deg,#252946,#282c58 52%,#303768)}
 .dark .npz-input input[type],.dark .npz-label{color:var(--ink)}
 .dark .npz :is(.npz-intro,.npz-note,.npz-input button,.npz-track,.npz-body p,.npz-body small,.npz-length){color:var(--sub)}
 .dark .npz-input input::placeholder{color:var(--dim)}

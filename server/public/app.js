@@ -2576,6 +2576,7 @@ $("login-form").addEventListener("submit", async (e) => {
       $("login-totp").focus();
     } else {
       $("login-error").textContent = err.message === "rate_limited" ? "登录尝试过于频繁，请稍后重试"
+        : err.message === "server not configured" ? "面板登录配置不完整，请联系部署者检查 Worker 运行时密钥。"
         : err.message === "invalid password" ? "口令不正确"
         : err.message === "invalid totp code" ? "验证码不正确或已使用，请等新码再试" : err.message;
     }
@@ -2648,7 +2649,8 @@ function applyWorkspaceTheme(dark) {
 $("np-theme").onclick = () => {
   const dark = !document.documentElement.classList.contains("dark");
   applyWorkspaceTheme(dark);
-  localStorage.setItem("np-theme",dark?"dark":"light");
+  try { localStorage.setItem("np-theme",dark?"dark":"light"); }
+  catch { /* Keep the current page usable when preference storage is blocked. */ }
 };
 $("side-shortcuts").onclick = e => {
   const id = e.target.closest("[data-quick]")?.dataset.quick;
@@ -2670,7 +2672,7 @@ document.querySelectorAll("#sidebar [data-nav]").forEach(b => {
   b.setAttribute("aria-label",b.title);
 });
 $("logout-btn").insertAdjacentHTML("afterbegin",pluginIcon("log-out",17));
-applyWorkspaceTheme(localStorage.getItem("np-theme") !== "light");
+applyWorkspaceTheme(document.documentElement.classList.contains("dark"));
 setWorkspaceTrail("工作空间","仪表盘");
 setMobileSidebar(false);
 
@@ -3457,10 +3459,16 @@ $("d-group-save").addEventListener("click", async () => {
 });
 
 (async function boot() {
+  let me;
   try {
-    const me = await fetch("/api/me").then((r) => r.json());
-    if (me.logged_in) showApp();
-    else if (me.setup_required === true) await setupUI.start();
-    else showLogin(me.telegram_enabled);
-  } catch { showLogin(); }
+    const response = await fetch("/api/me", {cache:"no-store",redirect:"error",signal:globalThis.AbortSignal?.timeout?.(12000)});
+    if (!response.ok) throw new Error("panel_unavailable");
+    me = await response.json();
+    if (typeof me?.logged_in !== "boolean") throw new Error("invalid_panel_status");
+  } catch { return setupUI.deployment(false,boot); }
+  if (!me.logged_in && me.setup_blocked === true) return setupUI.deployment(true,boot);
+  setupUI.stop();
+  if (me.logged_in) showApp();
+  else if (me.setup_required === true) setupUI.start();
+  else showLogin(me.telegram_enabled);
 })();

@@ -83,11 +83,11 @@ test("renewal editor, countdown, month-end and clearing in the signed-in panel",
   assert(await page.locator("#drawer").evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await page.click("#drawer-close");
   assert(await notice.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-  assert(await page.locator("html.dark #renewal-nearest [data-pill=danger]").isVisible());
-  await page.click("#np-theme");
   assert(await page.locator("html:not(.dark) #renewal-nearest [data-pill=danger]").isVisible());
   await page.click("#np-theme");
   assert(await page.locator("html.dark #renewal-nearest [data-pill=danger]").isVisible());
+  await page.click("#np-theme");
+  assert(await page.locator("html:not(.dark) #renewal-nearest [data-pill=danger]").isVisible());
 
   // While the socket is down, a second login removes the server. The full
   // snapshot must replace the old renewal reminder on reconnect.

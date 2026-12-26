@@ -33,29 +33,47 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
   const secret = () => randomBytes(32).toString("hex");
   const session = secret(), token = secret(), password = secret();
   let worker, origin;
-  async function boot(vars) {
+  async function boot(vars, state="state") {
     await worker?.stop();
     writeFileSync(".dev.vars",vars,{mode:0o600});
     const {unstable_dev} = await import("wrangler");
     worker = await unstable_dev("server/src/index.js", {
-      config:"wrangler.toml", local:true, ip:"127.0.0.1", logLevel:"error", persistTo:join(tmp,"state"),
+      config:"wrangler.toml", local:true, ip:"127.0.0.1", logLevel:"error", persistTo:join(tmp,state),
       experimental:{forceLocal:true,disableDevRegistry:true,disableExperimentalWarning:true},
     });
     origin = "http://127.0.0.1:" + worker.port;
   }
   const post = (path,body) => fetch(origin+path,{method:"POST",redirect:"error",
     headers:{origin,"content-type":"application/json"},body:JSON.stringify(body)});
-  const me = async () => (await fetch(origin+"/api/me")).json();
+  async function checkStatus(flags, setup) {
+    for (const [path,expected] of [
+      ["/api/me",{logged_in:false,telegram_enabled:false,...flags}],
+      ["/api/setup",setup],
+    ]) {
+      const response = await fetch(origin+path,{redirect:"error"});
+      assert.equal(response.status,200);
+      assert.equal(response.headers.get("cache-control"),"no-store");
+      assert.deepEqual(await response.json(),expected);
+    }
+  }
   try {
     copyFileSync("wrangler.toml",join(tmp,"wrangler.toml"));
     for (const path of ["server/wrangler.toml","server/src","server/public","plugins/media"])
       cpSync(path, join(tmp,path), {recursive:true,filter:path=>!["dist","target"].includes(basename(path))});
     process.chdir(tmp);
-    await boot("");
-    assert.equal((await post("/api/setup",{token,password})).status,409);
+    const sessionVar = "SESSION_SECRET="+session+"\n", tokenVar = "SETUP_TOKEN="+token+"\n";
+    const claim = {token,password,license_version:"1.0"};
+    // Do not disclose which runtime secret is missing or invalid. None of these
+    // states should let a visitor claim the Hub, even with a complete request.
+    for (const vars of ["",sessionVar,tokenVar,"SESSION_SECRET=short\n"+tokenVar,
+      sessionVar+"SETUP_TOKEN=short\n",sessionVar+"SETUP_TOKEN="+session+"\n"]) {
+      await boot(vars);
+      await checkStatus({setup_blocked:true},{required:false,setup_blocked:true});
+      assert.equal((await post("/api/setup",claim)).status,409);
+    }
 
-    await boot("SESSION_SECRET="+session+"\nSETUP_TOKEN="+token+"\n");
-    assert.equal((await me()).setup_required,true);
+    await boot(sessionVar+tokenVar);
+    await checkStatus({setup_required:true},{required:true});
     for (const path of ["/","/app.js","/setup.js","/install-stats.js","/LICENSE.txt","/style.css"]) {
       const response = await fetch(origin+path);
       assert.equal(response.status,200,path);
@@ -72,12 +90,20 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
     assert.equal((await fetch(origin+"/api/servers")).status,401);
     assert.equal((await post("/api/setup",{token:secret(),password})).status,403);
     assert.equal((await post("/api/setup",{token,password})).status,400);
-    assert.equal((await post("/api/setup",{token,password,license_version:"1.0"})).status,200);
+    assert.equal((await post("/api/setup",claim)).status,200);
     assert.equal((await post("/api/setup",{token,password})).status,409);
 
-    await boot("SESSION_SECRET="+session+"\n");
-    assert.equal((await me()).setup_required,undefined);
+    await boot(sessionVar);
+    await checkStatus({},{required:false});
     assert.equal((await post("/api/login",{password})).status,200);
+
+    // An older externally managed Hub stays closed after the password binding
+    // is removed, whether or not the two first-install secrets are present.
+    for (const vars of ["ADMIN_PASSWORD="+password+"\n","",sessionVar+tokenVar]) {
+      await boot(vars,"legacy");
+      await checkStatus({},{required:false});
+      assert.equal((await post("/api/setup",claim)).status,409);
+    }
   } finally {
     await worker?.stop();
     process.chdir(root);
