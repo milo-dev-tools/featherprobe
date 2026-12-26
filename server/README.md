@@ -145,7 +145,7 @@ Worker（或用 `*.workers.dev`），Agent 的 `--server` 地址即该域名。
 注意：
 
 - 密钥可在 Worker 的「设置 → 变量和机密」中选择 Secret 类型，也可用 `wrangler secret put` 设置，不要写进 `wrangler.toml` 或提交 `.dev.vars`（已 gitignore）。
-- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `featherprobe-agent-v0.14.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `FEATHERPROBE_INTERVAL` 仍有效。
+- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `featherprobe-agent-v0.15.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `FEATHERPROBE_INTERVAL` 仍有效。
 - Agent 直接从相应插件的版本标签下载发布件。保留 `public/agent/`、`public/plugins/` 中的本地核验文件和历史记录，`.assetsignore` 将二进制排除在静态资源部署之外。面板不提供二进制下载代理。`public/install.sh` 和仓库根脚本保持同步。
 - 每台服务器的 token 只在创建时明文返回一次，服务端仅存 SHA-256 hash；丢了只能删掉重建。
 - 终端默认逐台关闭，在详情页通过 TOTP 或 Telegram 授权后才能新建；多开上限每台

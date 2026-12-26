@@ -6,7 +6,7 @@
 
 | 组件 | GitHub Release | 最低 Agent 版本或附件说明 |
 | --- | --- | --- |
-| Agent | [0.14.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.14.0) | 两种架构的程序、SSH 采集器、摘要、安装器和公钥 |
+| Agent | [0.15.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.15.0) | 两种架构的程序、SSH 采集器、摘要、安装器和公钥 |
 | 流媒体与 AI | [0.2.1](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-media-v0.2.1) | 0.3.0 |
 | 回程线路检测 | [0.2.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-backtrace-v0.2.0) | 0.7.0 |
 | 硬件测评 | [0.4.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-benchmark-v0.4.0) | 0.13.0 |
@@ -21,7 +21,7 @@
 | 路由跟踪工具 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-trace-v0.1.0) | 0.5.0 |
 | 全国三网质量 | [0.1.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-trinet-v0.1.0) | 0.13.0 |
 
-表中最低版本表示插件所需的协议能力。首次部署请使用本页的 FeatherProbe Agent 0.14.0。可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md) 默认关闭，采集器随 Agent 0.14.0 发布，需单独安装和授权。
+表中最低版本表示插件所需的协议能力。首次部署请使用本页的 FeatherProbe Agent 0.15.0。可选的 [SSH 登录失败统计](../collectors/ssh-summary/README.md) 默认关闭，采集器随 Agent 0.15.0 发布，需单独安装和授权。
 
 ## 下载校验
 
@@ -31,7 +31,7 @@
 
 ## 从测试版重新安装
 
-从旧版 NodePulse 迁移到 FeatherProbe Agent 0.14.0 时，先在服务器详情的「验机与插件」查看旧插件清单，再进入该节点「设置 → 迁移旧版 Agent」复制命令。结束检测和终端会话后，在独立 SSH 或 VPS 控制台执行。迁移会停止旧服务，请勿使用面板自带终端。迁移沿用原节点和插件安装授权。旧插件文件保留，需从商店重新安装。详见[迁移说明](operations.md)。
+从旧版 NodePulse 迁移到 FeatherProbe Agent 0.15.0 时，先在服务器详情的「验机与插件」查看旧插件清单，再进入该节点「设置 → 迁移旧版 Agent」复制命令。结束检测和终端会话后，在独立 SSH 或 VPS 控制台执行。迁移会停止旧服务，请勿使用面板自带终端。迁移沿用原节点和插件安装授权。旧插件文件保留，需从商店重新安装。详见[迁移说明](operations.md)。
 
 ## 恢复测试文件
 

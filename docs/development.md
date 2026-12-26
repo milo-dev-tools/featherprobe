@@ -60,7 +60,7 @@ npm --prefix server run test:usage
 npm --prefix server run test:audit
 ```
 
-在隔离的 Linux 测试机上，用当前源码构建 Agent，验证 WebSocket 握手、自适应上报、指标、终端、重连和内存占用。构建依赖仓库中的 `server/public/uninstall-agent.sh`。已发布的 0.14.0 尚未包含全部新协议。
+在隔离的 Linux 测试机上，用当前源码构建 Agent，验证 WebSocket 握手、自适应上报、指标、终端、重连和内存占用。构建依赖仓库中的 `server/public/uninstall-agent.sh`。自适应上报与系统压力指标需要 Agent 0.15.0 或更高版本。
 
 ```bash
 cargo build --locked --release --manifest-path agent/Cargo.toml

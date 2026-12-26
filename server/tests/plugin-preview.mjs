@@ -224,7 +224,7 @@ if (installDiagnostics) {
     server("au","悉尼 · AU-01","Vultr",12,36,34,.45));
   const scenarios = {
     jp:["更新重试","0.13.0","cdn_tls"],
-    sg:["当前版本","0.14.0"],
+    sg:["当前版本",agentRelease.version],
     hk:["签名校验","0.13.0","signature_invalid"],
     us:["Agent 过旧","0.2.1"],
     de:["受限网络","0.13.0","github_forbidden"],

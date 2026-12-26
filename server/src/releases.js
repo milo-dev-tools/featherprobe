@@ -9,7 +9,7 @@ const root = "https://github.com/" + REPO + "/releases/";
 
 // Only the known old alias needs the transition wrapper on first install.
 // Both files are pinned independently. Never send enrollment values to curl.
-const migrationDigest = "0e0474a41c9c115ba1c570f865582ca9b50a0e76472bc294f95286ac17b68b5a";
+const migrationDigest = "e72c5818baecfa43740f07ddd19c35327451a85d860d44b82de12ff00fa390a0";
 function command(args, panel = null, mode = "enroll") {
   const steps = [
     "(set -eu", 'f=$(mktemp)', 'm=', `trap 'rm -f "$f" "$m"' EXIT`,

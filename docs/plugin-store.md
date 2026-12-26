@@ -58,7 +58,7 @@
 
 ### 已有节点升级并授权
 
-发布新版本后，已有节点的 Agent 仍需管理员手动升级。**先结束该节点的终端会话和检测任务。** 使用原脚本部署的 systemd 节点，可在商店复制升级授权命令到 VPS 执行。该命令从 [Agent 0.14.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.14.0) 的发布标签获取安装脚本，校验通过后传入 `--upgrade --allow-plugin-install`。
+发布新版本后，已有节点的 Agent 仍需管理员手动升级。**先结束该节点的终端会话和检测任务。** 使用原脚本部署的 systemd 节点，可在商店复制升级授权命令到 VPS 执行。该命令从 [Agent 0.15.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.15.0) 的发布标签获取安装脚本，校验通过后传入 `--upgrade --allow-plugin-install`。
 
 升级脚本保留现有连接配置，设置安装授权并重启 Agent，无需重新创建服务器或获取令牌。只传 `--upgrade` 会保留原授权状态，传 `--upgrade --disable-plugin-install` 可在升级时撤销安装授权。重启会结束该进程管理的终端和检测。原来以非 root 身份运行或使用明文 WS 的节点还需要满足上面的运行条件。手动部署可参照 [Agent 说明](../agent/README.md) 配置环境变量，重新启动服务后查看清单。
 

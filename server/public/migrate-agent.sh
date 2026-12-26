@@ -1,5 +1,5 @@
 #!/bin/bash
-# Compatibility wrapper for the pinned FeatherProbe 0.14.0 first installer.
+# Compatibility wrapper for the pinned FeatherProbe 0.15.0 first installer.
 # Run via the panel command. Never evaluate an old EnvironmentFile as shell code.
 set +x
 set -eu
@@ -18,7 +18,7 @@ legacy=/usr/local/bin/nodepulse-agent
 cfg=/etc/nodepulse/agent.env
 conf=/etc/featherprobe/agent.env
 unit=/etc/systemd/system/featherprobe-agent.service
-pin=9dd8a5843eea834764912c12bd4385b889c5fd121ef7e56abd0e2dde09549f7f
+pin=8951908a9e845286890ade82b7302ef40837bcba44b1072503567cf5c135c55e
 
 trusted() {
   [[ ! -L $1 ]] || die "拒绝符号链接 $1"
@@ -163,7 +163,7 @@ case "$mode" in
     esac
     hash=$(awk -F= -v k="SHA256_${arch^^}" '$1==k {print $2}' "$work/install.sh")
     curl -q -fsSL --proto '=https' --proto-redir '=https' --max-redirs 1 --max-time 90 \
-      "https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.14.0/featherprobe-agent-$arch" -o "$work/agent"
+      "https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.15.0/featherprobe-agent-$arch" -o "$work/agent"
     printf '%s  %s\n' "$hash" "$work/agent" | sha256sum -c - >/dev/null || die "二进制校验失败"
     chmod 0700 "$work/agent"
     "$work/agent" --help >/dev/null 2>&1 || die "二进制无法运行"

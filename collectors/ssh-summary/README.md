@@ -11,7 +11,7 @@
 
 商店安装要求面板与 Agent 都支持该功能（Agent 0.11.0 起），节点通过 WSS 连接且已允许面板安装插件。若节点已有本机配置，面板不会接管或覆盖它。动态码和 Telegram 可在面板的登录安全设置中配置。
 
-Agent 从已发布的 [0.14.0 附件](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.14.0)下载采集器，按[内置文件长度和 SHA-256](../../agent/src/plugins/management/install/collector.rs)验证。在可信目录暂存，校验主插件签名和版本后原子安装到 `/usr/local/libexec/featherprobe/.featherprobe-ssh-summary-v1`。面板不能指定路径、下载地址或校验值。安装后程序不常驻。若连接中断，重新上线后以最新清单为准。
+Agent 从已发布的 [0.15.0 附件](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.15.0)下载采集器，按[内置文件长度和 SHA-256](../../agent/src/plugins/management/install/collector.rs)验证。在可信目录暂存，校验主插件签名和版本后原子安装到 `/usr/local/libexec/featherprobe/.featherprobe-ssh-summary-v1`。面板不能指定路径、下载地址或校验值。安装后程序不常驻。若连接中断，重新上线后以最新清单为准。
 
 ## 统计范围
 
@@ -30,7 +30,7 @@ Agent 从已发布的 [0.14.0 附件](https://github.com/milo-dev-tools/featherp
 
 ### 下载并校验
 
-[Agent 0.14.0 发布页](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.14.0)提供 [Linux x86_64](https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.14.0/featherprobe-ssh-summary-x86_64) 和 [Linux ARM64](https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.14.0/featherprobe-ssh-summary-aarch64) 两个附件及各自的 `.sha256` 校验文件。先从可信源码核对[发布清单](../../server/src/release-lock.json)中的版本和摘要，例如 `collectors["featherprobe-ssh-summary-x86_64"].sha256`。仅凭同一次下载的校验文件无法确认来源。
+[Agent 0.15.0 发布页](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.15.0)提供 [Linux x86_64](https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.15.0/featherprobe-ssh-summary-x86_64) 和 [Linux ARM64](https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.15.0/featherprobe-ssh-summary-aarch64) 两个附件及各自的 `.sha256` 校验文件。先从可信源码核对[发布清单](../../server/src/release-lock.json)中的版本和摘要，例如 `collectors["featherprobe-ssh-summary-x86_64"].sha256`。仅凭同一次下载的校验文件无法确认来源。
 
 以下命令用于首次安装。请在目标 VPS 的独立 root 会话执行，使用 Linux 的 curl、sha256sum 和 GNU coreutils。命令核对安装目录和文件摘要，遇到同名文件会停止，不会修改 Agent 配置或重启服务。
 
@@ -63,7 +63,7 @@ test ! -e "$dest"
 test ! -L "$dest"
 tmp=$(mktemp -d "$dir/.ssh-summary.XXXXXXXX")
 trap 'rm -f "$tmp/collector"; rmdir "$tmp"' EXIT
-url=https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.14.0
+url=https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.15.0
 curl -q -fsSL --proto '=https' --proto-redir '=https' --max-redirs 1 \
   --connect-timeout 10 --max-time 90 --max-filesize 1048576 \
   -o "$tmp/collector" "$url/featherprobe-ssh-summary-$arch"
@@ -116,4 +116,4 @@ Dec 22 12:24:14 host sshd[2]: Failed publickey for example
 
 按 Agent 测试要求准备本地插件制品，用 `cargo test --no-run` 构建 Linux 测试程序并传入虚拟机。运行 `FP_OFFLINE_SSH_TEST=ok ./agent-tests --ignored signed_ssh_summary_in_offline_vm` 验证实际采集、结果校验、重复请求、忙碌、重连限频和取消。移除插件、停用插件、移除日志或清除摘要后，分别将期望值换成 `not_installed`、`disabled`、`unavailable` 或 `policy_denied` 再执行。
 
-验证商店流程时，向独立的临时 Linux 虚拟机提供同架构的签名主插件 `/load`、凭据 `/receipt`（依次拼接 `plugin.json.sig` 和 `plugin.json`）、0.14.0 官方采集器 `/payload` 和合成的 `/var/log/auth.log`。使用 `FEATHERPROBE_PLUGIN_INSTALL=1 FP_OFFLINE_SSH_STORE=1 ./agent-tests --ignored signed_ssh_store_in_offline_vm`，覆盖断线、篡改、默认停用、启用后读取、卸载和原有配置保护。测试构建只替换下载流，发布版没有本地载入开关。使用 `/security`、`/security-receipt` 和 `signed_ssh_store_security_in_offline_vm` 可复测安全巡检入口。
+验证商店流程时，向独立的临时 Linux 虚拟机提供同架构的签名主插件 `/load`、凭据 `/receipt`（依次拼接 `plugin.json.sig` 和 `plugin.json`）、0.15.0 官方采集器 `/payload` 和合成的 `/var/log/auth.log`。使用 `FEATHERPROBE_PLUGIN_INSTALL=1 FP_OFFLINE_SSH_STORE=1 ./agent-tests --ignored signed_ssh_store_in_offline_vm`，覆盖断线、篡改、默认停用、启用后读取、卸载和原有配置保护。测试构建只替换下载流，发布版没有本地载入开关。使用 `/security`、`/security-receipt` 和 `signed_ssh_store_security_in_offline_vm` 可复测安全巡检入口。

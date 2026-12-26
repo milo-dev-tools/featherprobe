@@ -4,21 +4,21 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 ## 安装和升级
 
-[Agent 0.14.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.14.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署见[接入第一台 VPS](../README.md#如何接入第一台-vps)。升级、离线安装及权限选项见[维护指南](../docs/operations.md)。版本与下载校验见[校验说明](../docs/github-releases.md)。
+[Agent 0.15.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.15.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署见[接入第一台 VPS](../README.md#如何接入第一台-vps)。升级、离线安装及权限选项见[维护指南](../docs/operations.md)。版本与下载校验见[校验说明](../docs/github-releases.md)。
 
 安装器将程序写入 `/usr/local/bin/featherprobe-agent`，通过 `featherprobe-agent.service` 加载 `/etc/featherprobe/agent.env`。测试节点请按[重新安装说明](../README.md#从测试版重新安装)操作。
 
 ## 卸载
 
-仅移除面板记录会撤销连接凭据，VPS 上的服务和文件仍在。选择彻底卸载时，请先结束终端和检测任务。已发布的 0.14.0 及更早版本需在独立 SSH 或 VPS 控制台执行面板生成的一次性命令。不要在将要停用的 Agent 自带终端中执行。
+仅移除面板记录会撤销连接凭据，VPS 上的服务和文件仍在。选择彻底卸载时，请先结束终端和检测任务。0.14.0 及更早版本需在独立 SSH 或 VPS 控制台执行面板生成的一次性命令。不要在将要停用的 Agent 自带终端中执行。
 
-包含此功能的新构建默认关闭远程卸载。若需启用，请在标准安装的 `/etc/featherprobe/agent.env` 中单独设置一行 `FEATHERPROBE_ALLOW_UNINSTALL=1` 并重启服务。撤销时改为 `0` 并重启。配置文件须由 root 持有且权限为 `0600`。只有采用标准 systemd 服务、以 root 运行、通过 WSS 接入并具备 Bash、curl、flock 和 systemd-run 的节点才会声明 `uninstall_v1`。终端授权和插件管理权限彼此独立，均不能开启远程卸载。
+Agent 0.15.0 起支持远程卸载，默认关闭。若需启用，请在标准安装的 `/etc/featherprobe/agent.env` 中单独设置一行 `FEATHERPROBE_ALLOW_UNINSTALL=1` 并重启服务。撤销时改为 `0` 并重启。配置文件须由 root 持有且权限为 `0600`。只有采用标准 systemd 服务、以 root 运行、通过 WSS 接入并具备 Bash、curl、flock 和 systemd-run 的节点才会声明 `uninstall_v1`。终端授权和插件管理权限彼此独立，均不能开启远程卸载。
 
 每次从面板发起彻底卸载均需二次验证。Agent 只接收任务 ID 和一次性凭据，通过独立的 systemd 临时服务运行构建时内置的[固定脚本](../server/public/uninstall-agent.sh)。脚本在操作前向配置中指定的 HTTPS 面板核实任务，随后清理标准安装及受管文件，并回报结果。若面板未收到成功回执，会保留节点记录。请从独立 SSH 核查本机状态。
 
 ## 插件
 
-0.14.0 支持硬件测评 0.4.0、全国三网质量、TCP 回程线路检测、分地区测速、网络环境诊断和邮件可用性。插件单独安装，使用前请核对[版本要求](../docs/github-releases.md#当前版本)与[检测预算](../docs/plugin-checkup.md#预算和运行)。
+0.15.0 支持硬件测评 0.4.0、全国三网质量、TCP 回程线路检测、分地区测速、网络环境诊断和邮件可用性。插件单独安装，使用前请核对[版本要求](../docs/github-releases.md#当前版本)与[检测预算](../docs/plugin-checkup.md#预算和运行)。
 
 0.10.0 增加硬件测评能力 `plugin_benchmark_v1`。0.9.0 及更早版本不支持此能力。仅通过 WSS 连接且服务用户为 root 时声明。Agent 每次重新校验签名、版本、描述摘要、启用状态、规范化参数、预算和有效期。面板的逐次确认有效 60 秒，请保持节点时钟同步。节点级冷却为 600 秒，进程内使用单调时钟，同时以 `/run/featherprobe-benchmark` 私有空目录的修改时间跨 Agent 重启限频。服务需要该目录的创建和修改权限。
 

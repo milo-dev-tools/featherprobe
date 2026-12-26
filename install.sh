@@ -19,9 +19,9 @@ die() { echo "错误：$*" >&2; exit 1; }
 info() { echo "==> $*"; }
 
 # 由发布工具同步，不读取同站的可变校验文件。
-AGENT_VERSION=0.14.0
-SHA256_X86_64=9bc843ec5a7f5eb5303904697ac14a5de769a39f893d55dc792ec526561ee6d0
-SHA256_AARCH64=edb937822f8a98dda1c086c904a92185f9a50ec1ec70ec837110a582a02811f9
+AGENT_VERSION=0.15.0
+SHA256_X86_64=d9dd91018b2a5a0c0624c9516aa64f49becf2b022acea8fb94d21aaaf3f62602
+SHA256_AARCH64=21f9c70e938efe98dbe0679d745feb1c55bb34640fa0539c3d04a22d343f415c
 
 BIN_DIR=/usr/local/bin
 BIN_PATH="$BIN_DIR/featherprobe-agent"
