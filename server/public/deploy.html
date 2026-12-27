@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src https://raw.githubusercontent.com">
+  <title>部署到 Cloudflare · FeatherProbe 羽毛探针</title>
+  <link rel="icon" href="/mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/deploy.css">
+  <script defer src="/deploy.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <a class="brand" href="https://github.com/milo-dev-tools/featherprobe"><img src="/mark.svg" width="32" height="32" alt="">FeatherProbe</a>
+      <a href="https://github.com/milo-dev-tools/featherprobe/blob/main/docs/cloudflare-github.md" target="_blank" rel="noopener noreferrer">部署指南 ↗</a>
+    </header>
+    <section aria-labelledby="title">
+      <img class="flight" src="/setup-flight-wide.webp" alt="" width="1200" height="400">
+      <div class="body">
+        <div role="status">
+          <h1 id="title">正在检查部署文件</h1>
+          <p id="subtitle">浏览器将从 GitHub 读取三个公开文件，检查通过后自动前往 Cloudflare。</p>
+        </div>
+        <ul aria-label="GitHub 公开文件">
+          <li id="wrangler"><span>部署配置 <code>wrangler.toml</code></span><strong id="wrangler-state">等待检查</strong></li>
+          <li id="package"><span>构建命令 <code>package.json</code></span><strong id="package-state">等待检查</strong></li>
+          <li id="secrets"><span>密钥模板 <code>.dev.vars.example</code></span><strong id="secrets-state">等待检查</strong></li>
+        </ul>
+        <noscript>自动检查需要 JavaScript。你也可以直接打开 Cloudflare。</noscript>
+        <div class="actions">
+          <span id="countdown"></span>
+          <button id="retry" type="button" hidden>重新检查</button>
+          <a id="direct" href="https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe" rel="noreferrer">直接打开 Cloudflare ↗</a>
+        </div>
+      </div>
+    </section>
+    <footer>请在 Cloudflare 填写密钥。本页无需登录，也不会要求你输入密码。</footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,55 @@
+* { box-sizing: border-box }
+body {
+  margin: 0; min-height: 100vh; min-height: 100svh; display: grid; place-items: center;
+  background: radial-gradient(ellipse at 50% 40%, #ebebff, transparent 70%), #f6f8fc;
+  color: #17233d; font: 14px/1.6 system-ui, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+main { width: min(600px, 100%); padding: 32px 20px }
+header, .brand, li, .actions { display: flex; align-items: center; gap: 10px }
+header, li { justify-content: space-between }
+header { margin: 0 2px 18px }
+.brand { color: #17233d; font-size: 20px; font-weight: 700; letter-spacing: -.7px }
+a { text-decoration: none; font-weight: 550; color: #5043ce }
+a:hover { text-decoration: underline }
+:focus-visible { outline: 3px solid #887cf6; outline-offset: 4px }
+section {
+  background: white; border-radius: 22px; border: 1px solid #e2e6f3; overflow: hidden;
+  box-shadow: 0 22px 68px -26px #24367d35, 0 4px 12px -6px #273b7c12;
+}
+.flight { display: block; background: #283785; width: 100%; height: auto }
+.body { padding: 26px 34px 24px }
+h1 { margin: 0; font-size: 24px; letter-spacing: -.5px; line-height: 1.4 }
+p { color: #5b6983; margin: 7px 0 18px }
+ul { margin: 0; padding: 0; list-style: none }
+li { border-bottom: 1px solid #edf0f7; padding: 13px 0; font-weight: 550 }
+code { margin-left: 7px; font: 13px/1.4 ui-monospace, monospace; color: #66728b }
+strong {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 13px;
+  color: #536684; font-weight: 550;
+}
+strong::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+[data-state="busy"] strong { color: #574bd8 }
+[data-state="busy"] strong::before {
+  width: 10px; height: 10px; background: transparent; border: 2px solid #e0dcff;
+  border-top-color: currentColor; animation: spin .85s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) { [data-state="busy"] strong::before { animation: none } }
+[data-state="ok"] strong { color: #087655 }
+[data-state="ok"] strong::before { content: "✓"; width: auto; height: auto; font-weight: 800; background: none }
+[data-state="error"] strong { color: #a04c09 }
+.actions { flex-wrap: wrap; margin-top: 20px; min-height: 36px }
+#countdown { font-variant-numeric: tabular-nums; font-size: 13px; color: #5b6983 }
+#countdown:empty { display: none }
+#direct { margin-left: auto }
+button { border: 0; border-radius: 9px; background: #554be8; font: inherit; font-weight: 600; color: white; padding: 8px 16px; cursor: pointer }
+button:hover { background: #453bc7 }
+footer { text-align: center; margin: 18px 10px 0; color: #65708a; font-size: 13px }
+@media (max-width: 480px) {
+  main { padding: 20px 14px }
+  .body { padding: 20px }
+  h1 { font-size: 21px }
+  code { display: block; margin: 1px 0 0 }
+  .actions { font-size: 13px }
+  button { padding: 8px 12px }
+}

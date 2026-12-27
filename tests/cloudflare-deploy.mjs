@@ -6,6 +6,7 @@ import {appendFileSync, copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync,
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {test} from "node:test";
+import "./deploy-preflight.mjs";
 
 test("Cloudflare template asks only for the two setup secrets and ships no values", () => {
   const bindings = JSON.parse(readFileSync("package.json","utf8")).cloudflare.bindings;
@@ -97,6 +98,18 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
       sessionVar+"SETUP_TOKEN=short\n",sessionVar+"SETUP_TOKEN="+session+"\n"]) {
       await boot(vars);
       await checkStatus({setup_blocked:true},{required:false,setup_blocked:true});
+      if (!vars) {
+        for (const [path, type, content] of [
+          ["/deploy", "text/html", 'id="wrangler"'],
+          ["/deploy.js", "javascript", "raw.githubusercontent.com"],
+          ["/deploy.css", "text/css", ".flight"],
+        ]) {
+          const asset = await fetch(origin + path, {redirect:"error"});
+          assert.equal(asset.status, 200, path);
+          assert.ok(asset.headers.get("content-type").includes(type), path);
+          assert.ok((await asset.text()).includes(content), path);
+        }
+      }
       assert.equal((await post("/api/setup",claim)).status,409);
     }
 
