@@ -2,6 +2,8 @@
 
 第一次用，建议走[快速部署](#快速部署)。已有自己的 GitHub 仓库，可以[直接连接仓库](#直接连接仓库)。已在运行的面板请先看[已有站点如何更新](#已有站点如何更新)。
 
+所有部署方式均自动接入[官方服务](project-console.md)，无需设置 `PROJECT_URL`。登录后面板同步公告、广告、面板版本和插件目录，并检查可用更新。安装统计仍可跳过，节点上的 Agent 和插件不会自动升级。
+
 ## 快速部署
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)
@@ -35,7 +37,7 @@
 | 部署命令 | `npm run deploy` |
 | 非生产分支预览 | 自用面板建议关闭，限制可触发部署的分支和人员 |
 
-点击 **Save and Deploy** 后，按[快速部署](#快速部署)配置运行时密钥并完成初始化。需要官方插件目录、广告和公告时，可选配 [`PROJECT_URL`](project-console.md)，默认关闭。
+点击 **Save and Deploy** 后，按[快速部署](#快速部署)配置运行时密钥并完成初始化。
 
 保留整个仓库。`server/src/plugins.js` 会读取 `plugins/media/` 下的清单，只导入 `server/` 会缺少依赖。根目录的 `package-lock.json` 固定 Wrangler 版本，`.node-version` 指定 Node.js 22。日常部署不需要编译 Rust 或运行 `server/` 内的开发脚本。
 

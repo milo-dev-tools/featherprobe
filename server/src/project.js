@@ -1,20 +1,13 @@
-import {active, domainName, readJson} from "./project-contract.js";
+import {active, readJson} from "./project-contract.js";
 import {downloadImage, imagePath, parseFeed, visibleFeed} from "./project-ads.js";
 
 // Kept in sync with server/package.json by tests/project.mjs.
 export const PANEL_VERSION = "0.1.0";
+// Shared by all deployments. Legacy PROJECT_URL values must neither disable
+// official updates nor redirect a panel's requests to a third party.
+export const PROJECT_ORIGIN = "https://console.featherprobe.com";
 const FEED_TTL = 60_000;
 const RETRY_TTL = 30_000;
-
-function projectOrigin(value) {
-  try {
-    const u = new URL(value);
-    if (u.username || u.password || u.pathname !== "/" || u.search || u.hash) return null;
-    if (u.protocol === "https:" && domainName(u.hostname)) return u.origin;
-    if (u.protocol === "http:" && ["localhost","127.0.0.1","[::1]"].includes(u.hostname) && u.port) return u.origin;
-  } catch { /* invalid configuration */ }
-  return null;
-}
 
 async function fetchJson(url, init) {
   // Older Workers compatibility dates support "manual" but not "error".
@@ -30,14 +23,9 @@ async function fetchJson(url, init) {
 }
 
 export class PanelProject {
-  constructor(_ctx, env) {
-    this.env = env;
-    this.origin = projectOrigin(env.PROJECT_URL);
-  }
-
   async entries(refresh = false) {
     if (!this.loading && (refresh || !this.cache || this.cache.expires <= Date.now())) {
-      this.loading = fetchJson(this.origin + "/api/feed", {method:"GET"})
+      this.loading = fetchJson(PROJECT_ORIGIN + "/api/feed", {method:"GET"})
         .then(parseFeed).catch(() => null)
         .then(entries => {
           const now = Date.now();
@@ -50,8 +38,7 @@ export class PanelProject {
   }
 
   async read(refresh = false, optedIn = false) {
-    const base = {panel:PANEL_VERSION, entries:[], registration:optedIn ? "opted_in" : "off"};
-    if (!this.origin) return {...base, status:this.env.PROJECT_URL ? "invalid" : "off"};
+    const base = {panel:PANEL_VERSION, registration:optedIn ? "opted_in" : "off"};
     const entries = await this.entries(refresh);
     const now = Date.now();
     // A tab reading a shared snapshot should check again when that snapshot
@@ -66,14 +53,14 @@ export class PanelProject {
       "cross-origin-resource-policy":"same-origin"};
     const missing = () => new Response(null, {status:404, headers});
     const path = imagePath(revision);
-    if (!path || !this.origin) return missing();
+    if (!path) return missing();
     const current = () => this.cache?.entries?.some(item => item.kind === "ad" &&
       item.image === path && item.revision === revision && active(item, Date.now()));
     try {
       // The Hub can wake with no in-memory cache. Fetch only the public feed.
       await this.entries();
       if (!current()) return missing();
-      const image = await downloadImage(this.origin, revision);
+      const image = await downloadImage(PROJECT_ORIGIN, revision);
       // A concurrent refresh, withdrawal or deadline can invalidate this request.
       if (!image || !current()) return missing();
       return new Response(image, {headers:{...headers,"content-type":"image/jpeg"}});

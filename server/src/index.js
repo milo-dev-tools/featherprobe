@@ -254,8 +254,8 @@ export class Hub {
     this.archive = new AuditArchive(this);
     this.usage = new CloudflareUsage(this);
     this.usageOAuth = new UsageOAuth(this,this.usage);
-    this.project = new PanelProject(ctx, env);
-    this.projectCatalog = new ProjectCatalog(this.project.origin,items => this.plugins.accept(items));
+    this.project = new PanelProject();
+    this.projectCatalog = new ProjectCatalog(items => this.plugins.accept(items));
     // In-memory latest metrics per server. Lost on hibernation by design:
     // snapshot falls back to the newest SQLite row until the agent's next
     // metrics frame repopulates it. Live sockets retain pending history.

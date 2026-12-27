@@ -54,6 +54,74 @@ test("project listings restrict downloads without changing signed manifests or i
   assert.equal(info().action,"install");
 });
 
+test("catalog polling respects visibility, handles timeouts and ignores the previous login", async () => {
+  const local = await catalog().json(), calls = [], statuses = [];
+  const listener = {addEventListener(){}};
+  let now = Date.now(), timer, visibility, pending, project = {status:"ok",entries:[load]};
+  const ui = vm.createContext({
+    window:listener, document:{hidden:false,getElementById:()=>listener,
+      addEventListener(type,fn) { if (type === "visibilitychange") visibility = fn; },
+      removeEventListener(type,fn) { if (type === "visibilitychange" && visibility === fn) visibility = null; }},
+    state:{loggedIn:true,view:"servers"}, scheduleRender(){},
+    projectUI:{catalogStatus() { statuses.push(vm.runInContext("pluginListingStatus",ui)); }},
+    Date:{now:()=>now},
+    setTimeout(fn,ms) { assert(!timer); return timer = {fn,ms}; },
+    clearTimeout(id) { if (timer === id) timer = null; },
+    async api(path,opts) {
+      calls.push([path,opts?.method ?? "GET"]);
+      if (pending) return pending.promise;
+      if (project instanceof Error) throw project;
+      return {...local,project};
+    },
+  });
+  const run = source => vm.runInContext(source,ui);
+  const tick = ms => {
+    assert.equal(timer?.ms,ms);
+    now += ms;
+    const {fn} = timer;
+    timer = null;
+    return fn();
+  };
+  run(await readFile(new URL("../public/plugins.js",import.meta.url),"utf8"));
+  run("pluginUpdates.start()");
+  await ui.pluginCatalog();
+  assert.equal(timer.ms,300000);
+  ui.document.hidden = true;
+  visibility();
+  assert.equal(timer,null);
+  now += 600000;
+  ui.document.hidden = false;
+  visibility();
+  project = new Error("timeout");
+  await tick(0);
+  assert.deepEqual(statuses,["ok","failed"]);
+  assert.equal(run("pluginListings.size"),1);
+  project = {status:"stale",entries:[load]};
+  await tick(30000);
+  project = {status:"ok",entries:[load,media]};
+  await tick(30000);
+  assert.equal(run("pluginListings.size"),2);
+  assert.equal(calls.length,4);
+  pending = Promise.withResolvers();
+  const oldRequest = tick(300000);
+  run("state.loggedIn=false; pluginUpdates.stop(); catalogRequest=null");
+  assert.equal(visibility,null);
+  const old = pending;
+  pending = null;
+  run("state.loggedIn=true; pluginUpdates.start()");
+  await ui.pluginCatalog();
+  old.resolve({...local,project:{status:"ok",entries:[]}});
+  await oldRequest;
+  assert.equal(run("pluginListings.size"),2);
+  assert.deepEqual(statuses,["ok","failed","stale","ok","ok"]);
+  for (project of [{status:"off",entries:null},undefined]) {
+    await ui.pluginCatalog();
+    assert.equal(statuses.at(-1),"off");
+    assert.equal(timer,null);
+  }
+  assert.ok(calls.every(([path,method]) => path === "/api/plugins" && method === "GET"));
+});
+
 let chromium;
 try { ({chromium} = createRequire(import.meta.url)("playwright-core")); }
 catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }
@@ -77,9 +145,10 @@ test("store shows escaped project copy, respects availability, refreshes and ret
       icon:'"></svg><img src="x">',release_url:"https://example.invalid/",min_agent_version:"0.9.0"};
     const future = {...media,id:"featherprobe-future",category:"tools",icon:"network",name:"新工具",compatible:false,sort_order:5};
     let project = {status:"ok",entries:[{...media,compatible:false},future,custom]};
-    let refreshes = 0;
+    let refreshes = 0, unavailable = true;
     await page.route(origin+"/api/plugins*", async route => {
       if (route.request().url().endsWith("?refresh=1")) refreshes++;
+      if (unavailable) return route.fulfill({status:503,json:{error:"unavailable"}});
       const local = await (await route.fetch()).json();
       if (project.entries?.[0]?.community) {
         const item = project.entries[0];
@@ -92,7 +161,11 @@ test("store shows escaped project copy, respects availability, refreshes and ret
       }
       await route.fulfill({json:{...local,project}});
     });
+    await page.clock.install();
     await page.goto(origin);
+    await page.getByText(/读取商店失败/).waitFor();
+    unavailable = false;
+    await page.clock.fastForward(30100);
     const cards = page.locator("#ps-list article");
     await cards.first().waitFor();
     assert.deepEqual(await cards.locator("h2").allTextContents(),[custom.name,future.name,media.name]);
@@ -104,10 +177,23 @@ test("store shows escaped project copy, respects availability, refreshes and ret
     }
     await page.click("[data-ps=choose]");
     await page.click('[data-install-node="sg"] [data-ps=select-node]');
+    project = {status:"ok",entries:[{...custom,name:"目录自动同步"},future]};
+    await page.fill("#ps-query","负载");
+    await page.clock.fastForward(300100);
+    assert.equal(await page.evaluate(() => pluginListings.size),3);
+    await page.locator("#ps-query").blur();
+    await page.clock.fastForward(30100);
+    await cards.first().getByText("目录自动同步",{exact:true}).waitFor();
+    assert.equal(await page.inputValue("#ps-query"),"负载");
+    await page.fill("#ps-query","");
+    assert.equal(refreshes,0);
     await cards.first().locator("[data-ps=detail]").click();
     await page.getByText("需升级 Agent",{exact:true}).waitFor();
     assert.equal(await page.locator("[data-ps=install]").count(),0);
     await page.click("[data-ps=about]");
+    project = {status:"ok",entries:[]};
+    await page.clock.fastForward(300100);
+    assert.equal(await page.evaluate(() => pluginListings.size),2);
     assert.equal(await page.locator("#ps-dialog a").getAttribute("href"),load.release_url);
     await page.click("[data-ps=close]");
     await page.click("[data-ps=back]");
@@ -126,6 +212,10 @@ test("store shows escaped project copy, respects availability, refreshes and ret
     await page.getByText(/面板内置目录/).waitFor();
     assert.ok(await cards.count() >= 4);
     assert.equal(refreshes,3);
+    project = {status:"failed",reason:"legacy_catalog",entries:null};
+    await page.clock.fastForward(30100);
+    await page.locator(".ps-catalog-notice").filter({hasText:"旧版 NodePulse"}).waitFor();
+    assert.ok(await cards.count() >= 4);
     const ipCard = cards.filter({has:page.locator('[data-id="featherprobe-ipquality"]')});
     assert.equal(await ipCard.locator("h2").innerText(),"IP 质量");
     assert.equal(await ipCard.locator(".ps-card-body p").count(),0);
@@ -187,6 +277,13 @@ test("node actions use the installed signed descriptor while the store offers a 
   assert.equal(ui.installedPlugins(node)[0],old);
   assert(ui.pluginInfo(node,old).ready);
   assert.equal(ui.pluginInfo(node,next).action,"update");
+  assert.equal(ui.pluginUpdate(node,old.id),next);
+  ui.esc = String;
+  ui.pluginArtwork = {render:()=>""};
+  assert(ui.pluginAvatars(node).includes("新版 v"+next.version));
+  vm.runInContext("pluginListings.clear()",ui);
+  assert.equal(ui.pluginUpdate(node,old.id),undefined);
+  assert(!ui.pluginAvatars(node).includes("新版 v"));
   node.hello.plugins[0].descriptor_sha256 = "b".repeat(64);
   assert(!ui.pluginInfo(node,ui.nodePlugin(node,old.id)).ready);
 });

@@ -2440,6 +2440,7 @@ function showLogin(telegramEnabled, expired = false) {
   nodeBriefs.close();
   healthUI.close();
   projectUI.stop();
+  pluginUpdates.stop();
   dashboard.stop();
   clearTimeout(toast._t);
   $("toast").classList.add("hidden");
@@ -2538,6 +2539,7 @@ function showApp() {
   state.loggedIn = true;
   projectUI.load();
   dashboard.start();
+  pluginUpdates.start();
   pluginCatalog().catch(() => toast("插件目录加载失败，可前往插件商店重试"));
   $("login-view").classList.add("hidden");
   $("app-view").classList.remove("hidden");

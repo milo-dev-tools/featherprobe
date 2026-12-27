@@ -44,12 +44,15 @@ async function fixture(t) {
     }
     return {rowsWritten:statement.run(...args).changes};
   }};
-  const env = {AGENT_UPDATES:"off",ADMIN_PASSWORD:randomUUID(),SESSION_SECRET:randomUUID(),ALERT_TG_API_BASE:"https://telegram.invalid"};
+  const env = {ADMIN_PASSWORD:randomUUID(),SESSION_SECRET:randomUUID(),ALERT_TG_API_BASE:"https://telegram.invalid"};
   const creds = {tg_enabled:true,tg_bot_token:"12345:private_test_token",tg_chat_id:"12345",
     webhook_enabled:true,webhook_url:"https://hook.invalid/private_test_path"};
   const sockets = new Map(), pending = [], telegram = [], webhook = [], unexpected = [];
   let wake = null, hub, cookie = "", deliveryStatus = 200;
   t.mock.method(globalThis,"fetch",async (url,init)=>{
+    if ((init.method ?? "GET") === "GET" && (url === "https://console.featherprobe.com/api/plugins" ||
+        url === "https://api.github.com/repos/milo-dev-tools/featherprobe/releases?per_page=20"))
+      return new Response(null,{status:503});
     if (init.method!=="POST" || init.redirect!=="manual" || !init.signal) unexpected.push("unbounded notification");
     if (url===creds.webhook_url) webhook.push(JSON.parse(init.body));
     else if (url===env.ALERT_TG_API_BASE+"/bot"+creds.tg_bot_token+"/sendMessage") telegram.push(JSON.parse(init.body));

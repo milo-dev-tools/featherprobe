@@ -40,7 +40,7 @@ async function until(check,description) {
   assert.fail("Timed out waiting for "+description);
 }
 
-test("Agent 0.14.0 installs and enables a bundled release when PROJECT_URL serves NodePulse signatures",async t=>{
+test("Agent 0.14.0 installs and enables a bundled release when the official catalog serves NodePulse signatures",async t=>{
   const feed = await legacyFeed();
   const trusted = (await storeCatalog()).plugins.find(p=>p.id==="featherprobe-load");
   const {id,version,descriptor_sha256} = trusted;
@@ -57,7 +57,7 @@ test("Agent 0.14.0 installs and enables a bundled release when PROJECT_URL serve
     ws?.terminate();
     try { await worker?.close(); } finally { source.close(); }
   });
-  worker = await startLocalWorker({password,allowedOrigins:[source.base],vars:{PROJECT_URL:source.base}});
+  worker = await startLocalWorker({password,projectFixture:source.base});
   let cookie = "";
   async function api(path,body,status=200) {
     const res = await fetch(worker.base+"/api/"+path,{
@@ -74,7 +74,7 @@ test("Agent 0.14.0 installs and enables a bundled release when PROJECT_URL serve
   const ui = vm.createContext({window:el,document:{...el,getElementById:()=>el},state:{loggedIn:true},
     scheduleRender(){},api:async path=>{
       const directory = await api(path.slice("/api/".length));
-      assert.deepEqual(directory.project,{status:"failed",entries:null});
+      assert.deepEqual(directory.project,{status:"failed",reason:"legacy_catalog",entries:null});
       assert.ok(directory.supported.includes(id));
       assert.ok(directory.plugins.every(p=>p.id.startsWith("featherprobe-")));
       return directory;

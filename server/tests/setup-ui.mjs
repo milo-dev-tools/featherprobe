@@ -199,6 +199,8 @@ scenario("setup requires explicit license consent, reads the local text in place
   async ({page,base,fill,submit,finish}) => {
     const license = page.locator("#setup-license");
     const stats = page.locator("#setup-stats");
+    await page.locator("#setup-sync-hint").waitFor({state:"visible"});
+    assert.match(await page.innerText("#setup-sync-hint"),/自动.*公告.*面板.*插件.*GitHub.*域名.*确认/);
     await page.setViewportSize({width:320,height:700});
     await license.waitFor();
     assert.ok(await page.evaluate(()=>matchMedia("(prefers-color-scheme: dark)").matches));

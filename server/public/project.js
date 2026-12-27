@@ -264,6 +264,20 @@ const projectUI = (() => {
     return [detail,source,time].filter(Boolean).join(" · ");
   }
 
+  function catalogStatus() {
+    const target = $("project-catalog-status");
+    if (!target) return;
+    const status = typeof pluginListingStatus === "undefined" ? "pending" : pluginListingStatus;
+    const label = {
+      pending:"正在同步…",
+      ok:"已同步 " + (pluginListings?.size ?? 0) + " 个插件",
+      failed:"同步失败，将自动重试",
+      stale:"刷新失败，暂用上次验证通过的目录",
+      legacy:"官方目录包含旧版 NodePulse 插件，等待官方迁移",
+    };
+    target.textContent = "插件目录 · " + (label[status] || "未接入，请更新面板 Worker");
+  }
+
   function render() {
     if (!data && !state.agentRelease) return;
     const now = data ? clock() : Date.now();
@@ -285,9 +299,12 @@ const projectUI = (() => {
       return;
     }
     renderKey = key;
-    const status = {pending:"正在获取面板版本…",ok:"面板更新检查完成",failed:"面板更新检查失败，请稍后重试",off:"未配置面板项目服务",invalid:"项目服务地址无效"};
+    const notices = entries.filter(e => e.kind === "notice");
+    const status = {pending:"正在同步公告与面板更新…",ok:"公告与面板更新检查完成 · " + notices.length + " 条公告",failed:"公告与面板更新检查失败，将自动重试"};
     const privacy = {off:"未参与安装统计",opted_in:"首次安装时已选择参与统计，仅尝试发送一次随机标识哈希、安装时间和面板版本。"};
-    $("project-status").textContent = (feed.panel ? "当前面板 v" + feed.panel + " · " : "") + status[feed.status];
+    $("project-status").textContent = (feed.panel ? "当前面板 v" + feed.panel + " · " : "") +
+      (status[feed.status] || "公告服务未接入，请更新面板 Worker");
+    catalogStatus();
     $("project-privacy").textContent = privacy[feed.registration] || "";
     const updates = [];
     const versions = $("project-versions");
@@ -312,7 +329,7 @@ const projectUI = (() => {
       <p role="status" id="agent-check-status">${esc(agentCheckStatus(agent))}</p>
       ${description ? `<p>${esc(description.title)}\n${esc(description.text)}</p>` : ""}
       ${guide}${agent ? external({link:agent.page}, "查看已验证版本") : ""}</article>`;
-    const visible = state.view === "overview" ? [...updates, ...entries.filter(e => e.kind === "notice")] : [];
+    const visible = state.view === "overview" ? [...updates, ...notices] : [];
     messages.innerHTML = visible.filter(e => !dismissed.has(e.revision)).map(e => {
       const update = e.kind === "release";
       return `<article>
@@ -361,6 +378,7 @@ const projectUI = (() => {
       const [feed,release] = await Promise.allSettled([
         api("/api/project" + (refresh ? "?refresh=1" : ""), options),
         manual ? api("/api/agent-release/check", {...options,method:"POST"}) : null,
+        manual ? pluginCatalog(true) : null,
       ]);
       if (controller.signal.aborted || controller !== pending || !state.loggedIn) return;
       if (manual) {
@@ -382,7 +400,12 @@ const projectUI = (() => {
     clearTimeout(expiry);
     render();
     expireLocally();
-    if (manual) toast(agentCheckStatus(state.agentRelease).split(" · ")[0]);
+    if (manual) {
+      const failed = [];
+      if (data.status !== "ok") failed.push("公告与面板更新");
+      if (pluginListingStatus !== "ok") failed.push("插件目录");
+      toast(failed.length ? failed.join("、") + "未同步，请查看各项状态" : agentCheckStatus(state.agentRelease).split(" · ")[0]);
+    }
     if (!document.hidden && canPoll()) {
       const limit = data.status === "failed" ? 30_000 : 60_000;
       const delay = Math.min(limit, data.refreshAfterMs ?? limit, ...deadlines());
@@ -419,7 +442,8 @@ const projectUI = (() => {
     pending = data = renderKey = failedAt = null;
     dismissed.clear();
     news.classList.add("hidden");
+    $("project-catalog-status")?.replaceChildren();
     for (const el of [messages, $("project-status"), $("project-privacy"), $("project-versions")]) el.replaceChildren();
   }
-  return {render, load, stop};
+  return {render, load, stop, catalogStatus};
 })();

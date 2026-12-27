@@ -151,6 +151,7 @@ window.setupUI = (() => {
             <input type="checkbox" id="setup-license" required autocomplete="off" aria-labelledby="setup-license-label" aria-describedby="setup-error">
             <span id="setup-license-label"><label for="setup-license">我已阅读并同意</label><a href="/LICENSE.txt" id="setup-license-open" aria-haspopup="dialog">《${licenseTitle}》${licenseVersion}</a></span>
           </div>
+          <small id="setup-sync-hint">登录后，面板自动从官方同步公告、广告和面板及插件更新信息，并从 GitHub 检查 Agent 版本。请求可能携带面板域名。升级需管理员确认。</small>
           <label class="npz-consent">
             <input type="checkbox" id="setup-stats" autocomplete="off" aria-describedby="setup-stats-hint">
             <span>参与安装统计<span class="npz-optional">（可选）</span></span>

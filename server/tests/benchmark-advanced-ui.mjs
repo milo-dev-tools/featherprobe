@@ -289,7 +289,9 @@ test("local preview verifies disk modes, changing budgets, network consent and m
       await changePlugin("jp",plugin,"update");
     },{plugin,version});
   }
-  assert.deepEqual(updates,[{action:"update",approved_permissions:["network.bulk"]},{action:"update"}]);
+  const target = await page.evaluate(id=>pluginDirectory.get(id),plugin);
+  const update = {action:"update",expected_version:target.version,expected_descriptor_sha256:target.descriptor_sha256};
+  assert.deepEqual(updates,[{...update,approved_permissions:["network.bulk"]},update]);
   assert.equal(dialogs.length,1);
   assert.match(dialogs[0],/network.bulk/);
   assert.deepEqual(errors,[]);

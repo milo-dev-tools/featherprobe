@@ -3,10 +3,12 @@
 import { displayFields, ICON_LIMIT, MEDIA, pluginIconResponse, releasePage, sha256, verifiedRelease } from "./plugin-release.js";
 import { genericManifest, isDigest } from "./plugin-contract.js";
 import { readJson } from "./project-contract.js";
+import { PROJECT_ORIGIN } from "./project.js";
 
 const TTL = 300_000;
 const RETRY = 30_000;
 const MAX_BYTES = 1024 * 1024;
+class LegacyCatalog extends Error {}
 
 // A copy, an Agent hello or an unsigned display override cannot enroll a
 // runtime adapter. Only the objects produced by verifiedRelease have proofs.
@@ -48,11 +50,11 @@ async function verifyEntry(entry) {
   return {manifest,display};
 }
 
-async function fetchCatalog(origin, previous) {
+async function fetchCatalog(previous) {
   // Catalog 3 adds the signed Media 0.2.1 release to the diagnostics catalog.
   const headers = {accept:"application/json","x-featherprobe-catalog":"3"};
   if (previous) headers["if-none-match"] = previous.etag;
-  const res = await fetch(origin + "/api/plugins", {
+  const res = await fetch(PROJECT_ORIGIN + "/api/plugins", {
     method:"GET",headers,redirect:"manual",signal:AbortSignal.timeout(4000),
   });
   // An edge compressing JSON may downgrade the strong validator to W/"…".
@@ -70,6 +72,10 @@ async function fetchCatalog(origin, previous) {
       await sha256(JSON.stringify(data.plugins)) !== data.revision) throw Error("Invalid plugin catalog");
 
   // Keep the last known-good ETag and snapshot intact until every entry passes.
+  // The original product used different signed IDs. Never turn an incompatible
+  // catalog into an empty success, which would withdraw every local listing.
+  if (data.plugins.some(p => typeof p?.id === "string" && p.id.startsWith("nodepulse-")))
+    throw new LegacyCatalog();
   const ids = new Set(), items = [];
   for (const entry of data.plugins) {
     if (typeof entry?.id !== "string" || ids.has(entry.id)) throw Error("Invalid or duplicate plugin id");
@@ -83,24 +89,21 @@ async function fetchCatalog(origin, previous) {
 }
 
 export class ProjectCatalog {
-  // One instance per validated PanelProject origin. Never share an ETag or
-  // previous listing with a replacement instance after configuration changes.
-  #origin;
-  constructor(origin, accept) {
-    this.#origin = origin;
+  // Each Hub owns its verified snapshot and ETag.
+  constructor(accept) {
     this.accept = accept;
   }
 
   async icon(digest, store) {
     const missing = () => new Response(null,{status:404,headers:{"cache-control":"no-store"}});
-    if (!this.#origin || !isDigest(digest)) return missing();
+    if (!isDigest(digest)) return missing();
     // Only a verified community release can authorize a content hash. No
     // browser cookies, report tokens or node details are sent to the console.
     await store.ready();
     const known = [...store.registry.values(),...store.previous.values(),...(this.previous?.items ?? []).map(i=>i.manifest)];
     if (!known.some(m => descriptorProof(m)?.icon_sha256 === digest)) return missing();
     try {
-      const res = await fetch(this.#origin+"/api/plugin-icons/"+digest+".svg",{
+      const res = await fetch(PROJECT_ORIGIN+"/api/plugin-icons/"+digest+".svg",{
         redirect:"manual",signal:AbortSignal.timeout(4000),
       });
       if (res.status !== 200 || !res.body || res.redirected || Number(res.headers.get("content-length")) > ICON_LIMIT ||
@@ -119,21 +122,23 @@ export class ProjectCatalog {
   }
 
   async read(refresh = false) {
-    if (!this.#origin) return {status:"off",items:null};
     if (!this.loading && (refresh || !this.expires || Date.now() >= this.expires)) {
-      this.loading = fetchCatalog(this.#origin,this.previous).then(next => {
+      this.loading = fetchCatalog(this.previous).then(next => {
         if (this.previous !== next) this.accept?.(next.items);
         this.previous = next;
         this.status = "ok";
+        this.legacy = false;
         this.expires = Date.now() + TTL;
-      }).catch(() => {
+      }).catch(error => {
         this.status = this.previous ? "stale" : "failed";
+        this.legacy = error instanceof LegacyCatalog;
         this.expires = Date.now() + RETRY;
       }).finally(() => { this.loading = null; });
     }
     if (this.loading) await this.loading;
     // An empty verified snapshot withdraws all listings. Null alone allows
     // fallback to the panel's bundled catalog.
-    return {status:this.status,items:this.previous?.items ?? null};
+    return {status:this.status,items:this.previous?.items ?? null,
+      ...(this.legacy ? {reason:"legacy_catalog"} : {})};
   }
 }

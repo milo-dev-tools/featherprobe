@@ -93,15 +93,15 @@ test("one shared six-hour check, authenticated manual refresh and cold-start fal
   assert.equal(restored.view().status,"unverified");
 });
 
-test("opt-out supports a manual check, then enabling survives hibernation",async t => {
+test("authenticated checks ignore legacy opt-out and survive hibernation",async t => {
   const f=fixture(t);
   f.hub.env.AGENT_UPDATES="off";
   const manager=f.boot();
   await manager.schedule(true);
-  assert.equal(manager.view().status,"off");
-  assert.equal((await manager.manual(true)).source,"github");
-  assert.equal(f.wake.length,0);
-  delete f.hub.env.AGENT_UPDATES;
+  assert.equal(manager.view().status,"ok");
+  assert.equal(manager.view().source,"github");
+  assert.equal(f.wake.at(-1),Date.now()+sixHours);
+  assert.equal(f.calls.length,3);
   await f.boot().schedule(true);
   assert.equal(f.state.automatic,true);
   t.mock.timers.tick(sixHours);

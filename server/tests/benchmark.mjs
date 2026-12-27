@@ -151,7 +151,7 @@ for (const next of [null,advanced,deep]) test("local Worker install, dispatch, a
   source.listen(0,"127.0.0.1");
   await once(source,"listening");
   const project = "http://127.0.0.1:"+source.address().port;
-  worker = await startLocalWorker({password,allowedOrigins:[project],vars:{PROJECT_URL:project},
+  worker = await startLocalWorker({password,projectFixture:project,
     testPluginPublicKey:KEYS.generic,omitBundledPlugin:plugin});
   let cookie = "";
   async function api(path,body,status=200,session=cookie) {

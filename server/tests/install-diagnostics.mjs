@@ -47,8 +47,8 @@ function fixture(t,{beforeUpdate=false}={}) {
     assert.equal(res.headers.get("cache-control"),"no-store");
     return data;
   }
-  const start=async (action="install",id=load)=>{
-    const pending=await manage(id,{action},202);
+  const start=async (action="install",id=load,expected={})=>{
+    const pending=await manage(id,{action,...expected},202);
     const {plugin,version,request_id}=frames.at(-1);
     assert.equal(plugin,id);
     assert.deepEqual(pending,{request_id,action,status:"pending"});
@@ -88,6 +88,29 @@ test("FeatherProbe installs and updates use the pinned download and retain failu
     const enable=await f.start("enable",id);
     enable.reply({ok:true,plugins:[entry(m)]});
     assert.equal((await enable.read()).status,"succeeded");
+  }
+});
+
+test("downloads bind the confirmed release, including descriptor-free Media, before dispatch",async t=>{
+  const f=fixture(t);
+  for (const id of [load,media]) {
+    const current=f.store.registry.get(id);
+    const expected={expected_version:current.version,expected_descriptor_sha256:current.descriptor_sha256 ?? null};
+    assert.equal(expected.expected_descriptor_sha256===null,id===media);
+    for (const action of ["install","update"]) {
+      f.report(action==="install"?[]:[id===load?snapshot:{...entry(current),version:"0.0.9"}]);
+      const before=f.frames.length;
+      for (const mismatch of [{...expected,expected_version:"0.0.1"},
+        {...expected,expected_descriptor_sha256:id===media?"a".repeat(64):null},
+        {expected_version:current.version},{expected_descriptor_sha256:expected.expected_descriptor_sha256}])
+        assert.equal((await f.manage(id,{action,...mismatch},409)).error,"plugin_version_changed");
+      assert.equal(f.frames.length,before);
+      const job=await f.start(action,id,expected);
+      assert.equal(f.frames.at(-1).version,current.version);
+      assert.equal("expected_version" in f.frames.at(-1),false);
+      job.reply();
+    }
+    assert.equal((await f.manage(id,{action:"disable",...expected},400)).error,"invalid_params");
   }
 });
 

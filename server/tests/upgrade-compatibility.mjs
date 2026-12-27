@@ -50,7 +50,7 @@ test("installed bundled releases keep their reports and only update to the signe
     await worker?.close();
     source.close();
   });
-  worker=await startLocalWorker({password,allowedOrigins:[source.base],vars:{PROJECT_URL:source.base}});
+  worker=await startLocalWorker({password,projectFixture:source.base});
   let cookie="";
   const api=async(path,body,status=200)=>{
     const result=await fetch(worker.base+"/api/"+path,{method:body?"POST":"GET",body:JSON.stringify(body),

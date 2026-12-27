@@ -75,6 +75,7 @@ const pluginStore = (() => {
     <input type="search" id="ps-query" placeholder="搜索${item}" aria-label="搜索${item}" value="${esc(value)}"></label>`;
 
   let products, product, category, query, target, selection, signature, generation = 0;
+  let directory, catalogKey, catalogStatus;
   let dialogServer, collectorTask, collectorError;
 
   function clearCollector() {
@@ -103,6 +104,7 @@ const pluginStore = (() => {
     generation++;
     panel().inert = false;
     products = product = target = dialogServer = signature = null;
+    directory = catalogKey = catalogStatus = null;
     $("ps-dialog")?.close();
     panel().replaceChildren();
   }
@@ -111,7 +113,16 @@ const pluginStore = (() => {
     // Unknown IDs are display-only placeholders. Never turn project metadata
     // into a manifest or use it to provide parameters or download URLs.
     products = pluginListings ? [...pluginListings.keys()].map(id => pluginDirectory.get(id) || {id}) : entries;
+    directory = pluginDirectory;
+    catalogStatus = pluginListingStatus;
+    catalogKey = JSON.stringify([catalogStatus,products.map(p =>
+      [listing(p),p.id,p.version,p.descriptor_sha256,supportedPlugins.has(p.id)])]);
     if (category !== "all" && !products.some(p => type(p) === category)) category = "all";
+  }
+
+  function canRefresh() {
+    return !!directory && !product && !panel().inert && !$("ps-dialog")?.open &&
+      document.activeElement !== $("ps-query");
   }
 
   async function open() {
@@ -133,6 +144,9 @@ const pluginStore = (() => {
     } catch {
       if (key !== generation) return;
       products = null;
+      // Leave the failed view eligible for an automatic retry.
+      directory = pluginDirectory;
+      target = initial?.serverId;
       panel().innerHTML = `<div class="ps-empty" role="alert">读取商店失败 ${button("retry", "重试", "ps-border")}</div>`;
       panel().querySelector("button").onclick = () => { selection = initial; open(); };
     }
@@ -189,11 +203,13 @@ const pluginStore = (() => {
 
   function catalogPage(node) {
     const notice = pluginListingStatus === "stale" ? "同步暂时失败，正在使用上次验证的目录。"
-      : pluginListingStatus === "failed" ? "项目目录暂不可用，正在使用面板内置目录。" : "";
+      : pluginListingStatus === "legacy" ? "官方目录仍含旧版 NodePulse 插件，暂用已验证的插件。无需重装 Agent。"
+      : pluginListingStatus === "failed" && pluginListings ? "目录同步失败，已保留上次的目录。"
+      : pluginListingStatus === "failed" ? "官方目录暂不可用，正在使用面板内置目录。" : "";
     return `<header class="ps-heading"><h1>插件商店</h1>
         <div class="ps-heading-actions">${!node ? '<div id="ps-destination"></div>' : ""}
           <a class="ps-button ps-contribute" href="${pluginCommunityURL}/blob/main/CONTRIBUTING.md" rel="noopener noreferrer" target="_blank">投稿插件${icon("external-link",14)}</a>
-          ${pluginListingStatus ? button("refresh",icon("refresh-cw")+"刷新目录","ps-border") : ""}${guide()}</div></header>
+          ${pluginListingStatus !== "off" ? button("refresh",icon("refresh-cw")+"刷新目录","ps-border") : ""}${guide()}</div></header>
       ${notice ? `<p role="status" class="ps-catalog-notice">${icon("info")}${notice}</p>` : ""}
       ${node ? '<section id="ps-destination" class="ps-target-note" aria-label="目标服务器"></section>' : ""}
       <div class="ps-catalog-tools">
@@ -575,6 +591,12 @@ const pluginStore = (() => {
   }
 
   function sync() {
+    if (!products && directory === pluginDirectory) return;
+    if ((directory !== pluginDirectory || catalogStatus !== pluginListingStatus) && canRefresh()) {
+      const previous = catalogKey;
+      readProducts([...pluginDirectory.values()]);
+      if (previous !== catalogKey) return page();
+    }
     if (!products) return;
     const node = state.servers.get(target);
     const servers = node && !$("ps-picker") ? [node] : [...state.servers.values()];
@@ -643,6 +665,7 @@ const pluginStore = (() => {
   function toCatalog() {
     const id = product?.id;
     product = null;
+    if (directory !== pluginDirectory) readProducts([...pluginDirectory.values()]);
     page();
     const back = [...panel().querySelectorAll("[data-ps=detail]")].find(b => b.dataset.id === id);
     (back || $("ps-query")).focus();
@@ -698,6 +721,13 @@ const pluginStore = (() => {
         break;
       case "install":
       case "update": {
+        // A manual check in settings may have superseded the open detail.
+        const current = pluginDirectory.get(product.id);
+        if (!current || current.version !== product.version || current.descriptor_sha256 !== product.descriptor_sha256 || !pluginListed(product)) {
+          toCatalog();
+          toast("插件版本已变化，请重新查看详情并确认");
+          break;
+        }
         const info = pluginInfo(node,product);
         if (node && node.id === target && !info.unsupported && info.action === action) changePlugin(node.id,product.id,action);
         break;
@@ -890,5 +920,5 @@ const pluginStore = (() => {
     </div>`;
   }
 
-  return {open, close, sync, select(serverId, pluginId, help) { selection = {serverId, pluginId, help}; }};
+  return {open, close, sync, canRefresh, select(serverId, pluginId, help) { selection = {serverId, pluginId, help}; }};
 })();

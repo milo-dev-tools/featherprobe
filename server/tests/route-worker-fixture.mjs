@@ -51,7 +51,7 @@ export async function localPluginWorker(t,draft) {
   source.listen(0,"127.0.0.1");
   await once(source,"listening");
   const project = "http://127.0.0.1:"+source.address().port;
-  worker = await startLocalWorker({password,allowedOrigins:[project],vars:{PROJECT_URL:project},
+  worker = await startLocalWorker({password,projectFixture:project,
     ...(media ? {testMedia:{manifest:entry.manifest,key:KEYS.generic}} :
       {testPluginPublicKey:KEYS.generic,omitBundledPlugin:plugin})});
   let cookie = "";

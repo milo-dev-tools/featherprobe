@@ -52,7 +52,7 @@ const session = {id:"test-session"};
 function fixture(t) {
   let response;
   t.mock.method(globalThis,"fetch",async url => {
-    assert.equal(url,"https://console.invalid/api/plugins");
+    assert.equal(url,"https://console.featherprobe.com/api/plugins");
     return response?.clone() || new Response(null,{status:503});
   });
   const db = new DatabaseSync(":memory:");
@@ -76,7 +76,7 @@ function fixture(t) {
   const restart = async () => {
     hub.plugins = new PluginStore(hub);
     hub.shares = new ReportShares(hub);
-    hub.projectCatalog = new ProjectCatalog("https://console.invalid",items=>hub.plugins.accept(items));
+    hub.projectCatalog = new ProjectCatalog(items=>hub.plugins.accept(items));
     await hub.plugins.ready();
   };
   const listing = async () => catalog(hub.plugins.registry,await hub.projectCatalog.read(),hub.plugins.previous).json();
@@ -249,7 +249,7 @@ test("workerd discovers a newly signed plugin for a connected Agent and keeps lo
   consoleServer.listen(0,"127.0.0.1");
   await once(consoleServer,"listening");
   const project = "http://127.0.0.1:"+consoleServer.address().port;
-  worker = await startLocalWorker({password,allowedOrigins:[project],vars:{PROJECT_URL:project},
+  worker = await startLocalWorker({password,projectFixture:project,
     testPluginPublicKey:KEYS.generic});
   let cookie = "";
   const api = async(path,body,status = 200)=>{

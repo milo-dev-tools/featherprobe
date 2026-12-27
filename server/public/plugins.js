@@ -17,18 +17,69 @@ function previousMediaVersion(current,version) {
   const index = releases.indexOf(version);
   return index >= 0 && index < releases.indexOf(current);
 }
-function pluginCatalog(refresh = false) {
-  if (catalogRequest && !refresh) return catalogRequest;
+// Share the Hub's normal five-minute cache. Only an explicit refresh should
+// bypass it. A hidden tab resumes with one request when the check is overdue.
+const pluginUpdates = (() => {
+  let active = false, timer, due;
+  function allowed() {
+    return active && state.loggedIn && !document.hidden && !pluginMenu &&
+      !document.getElementById("plugin-confirm")?.open &&
+      (state.view === "overview" || state.view === "servers" ||
+        (state.view === "plugins" && pluginStore.canRefresh()));
+  }
+  function plan() {
+    clearTimeout(timer);
+    if (active && due && !document.hidden) timer = setTimeout(check,Math.max(0,due - Date.now()));
+  }
+  function check() {
+    if (!active || !state.loggedIn || document.hidden || catalogRequest) return;
+    if (!allowed()) return schedule(true);
+    return pluginCatalog(false,true).catch(() => {});
+  }
+  function schedule(retry = false) {
+    if (!active) return;
+    due = retry || ["failed","stale","legacy"].includes(pluginListingStatus) ? Date.now() + 30000 :
+      pluginListingStatus === "ok" ? Date.now() + 300000 : 0;
+    plan();
+  }
+  function start() {
+    active = true;
+    document.addEventListener("visibilitychange",plan);
+  }
+  function stop() {
+    active = false;
+    due = 0;
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange",plan);
+  }
+  return {start,stop,schedule,allowed};
+})();
+
+let catalogBackground;
+function pluginCatalog(refresh = false, background = false) {
+  if (catalogRequest && !refresh) {
+    // An interactive open may join a pending background request.
+    if (!background) catalogBackground = false;
+    return catalogRequest;
+  }
+  catalogBackground = background;
+  let deferred = false;
   const request = api(refresh ? "/api/plugins?refresh=1" : "/api/plugins").then(({plugins,supported,project,previous,permission_profiles,previous_permission_profiles}) => {
     if (!Array.isArray(plugins)) throw new Error("invalid_report");
     const list = plugins.filter(p => validPluginID(p?.id) && p.manifest_version === 1 && p.schema_version === 1);
     if (state.loggedIn && request === catalogRequest) {
+      // The user may have opened a detail, confirmation or search meanwhile.
+      if (catalogBackground && !pluginUpdates.allowed()) {
+        deferred = true;
+        return list;
+      }
       const listings = Array.isArray(project?.entries) ? project.entries
         .filter(p => validPluginID(p?.id) && pluginAgentAtLeast(p.version,"0.0.0"))
         .sort((a,b) => Number(b.featured === true) - Number(a.featured === true) ||
           a.sort_order - b.sort_order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) : null;
       pluginListings = listings && new Map(listings.map(p => [p.id,p]));
-      pluginListingStatus = project?.status;
+      // Older Workers omitted the entire project object when disconnected.
+      pluginListingStatus = project?.reason === "legacy_catalog" ? "legacy" : project?.status ?? "off";
       supportedPlugins = new Set(Array.isArray(supported) ? supported : ["featherprobe-media"]);
       pluginDirectory = new Map(list.map(p => [p.id,p]));
       function bindProfile(p,profile) {
@@ -53,7 +104,19 @@ function pluginCatalog(refresh = false) {
       scheduleRender();
     }
     return list;
-  }).finally(() => { if (request === catalogRequest) catalogRequest = null; });
+  }).catch(error => {
+    if (state.loggedIn && request === catalogRequest) {
+      pluginListingStatus = "failed";
+      scheduleRender();
+    }
+    throw error;
+  }).finally(() => {
+    if (request !== catalogRequest) return;
+    catalogRequest = null;
+    if (!state.loggedIn) return;
+    pluginUpdates.schedule(deferred);
+    if (typeof projectUI !== "undefined") projectUI.catalogStatus?.();
+  });
   return catalogRequest = request;
 }
 
@@ -383,7 +446,7 @@ function pluginInfo(node, manifest) {
   else if (badArch) label = "架构不支持";
   else if (mismatch) label = "描述不匹配";
   else if (!entry) label = "未安装";
-  else if (entry.update_available) label = "已安装 · 可更新";
+  else if (entry.update_available && listed) label = "已安装 · 可更新";
   else if (!entry.version) label = "已安装 · 版本未知";
   else if (!current) label = "已安装 · 版本不兼容";
   else label = entry.enabled ? "已安装 · 已启用" : "已安装 · 已停用";
@@ -436,6 +499,7 @@ const mediaErrors = {
   install_disabled:"请升级 Agent 并授予该节点安装权限", unsupported_arch:"此节点的架构暂不支持插件",
   already_installed:"此节点已安装插件", already_current:"插件已是最新版本",
   plugin_not_found:"此插件未上架",
+  plugin_version_changed:"插件版本已变化，请刷新目录并重新确认",
   confirmation_required:"请先核对本次测评的资源用量", confirmation_expired:"确认已过期，本次未运行。请重新核对用量",
   confirmation_invalid:"节点、插件或参数已变化，请重新核对用量", benchmark_unsupported:"请升级 Agent 并确认节点上报硬件测评能力。",
   insufficient_space:"临时磁盘空间不足，请预留至少两倍于临时文件大小的可用空间",
@@ -700,6 +764,8 @@ function pluginInstallFailure(code, detail, agentVersion) {
   if (code === "install_failed") return failure("写入文件","无法完成本地安装",
     "请检查节点可用磁盘空间、目录写权限和只读挂载，然后刷新节点清单确认安装状态。");
   if (code === "unsupported_arch") return failure("安装条件","节点架构不支持","请选择具有对应 Linux 安装包的节点。");
+  if (code === "plugin_version_changed") return failure("版本检查",mediaErrors[code],
+    "本次操作未下发。请返回商店刷新目录，核对目标版本和权限后重新确认。");
   if (code === "unsupported_version") return failure("版本检查","版本不兼容",
     "请刷新目录，核对 Agent 要求和节点已有版本。不能直接覆盖未知版本或降级。");
   return failure("安装条件",mediaFailure({message:code}),"请刷新节点清单，核对版本和安装授权后再试。");
@@ -754,6 +820,10 @@ async function changePlugin(id, pluginId, action) {
   const timeout = setTimeout(() => controller.abort(), download ? 65000 : 15000);
   try {
     const body = action === "uninstall" ? {action, confirm:true} : {action};
+    if (download) {
+      body.expected_version = manifest.version;
+      body.expected_descriptor_sha256 = manifest.descriptor_sha256 ?? null;
+    }
     if (additions.length) body.approved_permissions = additions;
     let job = await api(path, {method:"POST",body:JSON.stringify(body),signal});
     const request = job.request_id;
@@ -803,6 +873,13 @@ async function changePlugin(id, pluginId, action) {
 }
 
 
+function pluginUpdate(server,id) {
+  const latest = pluginDirectory.get(id);
+  if (!latest || !pluginListed(latest)) return;
+  const info = pluginInfo(server,latest);
+  if (info.entry?.update_available && !info.unsupported && !info.badArch && !info.mismatch) return latest;
+}
+
 function pluginAvatars(server, compact = false) {
   const list = displayPlugins(server);
   const legacy = legacyAgent(server);
@@ -816,10 +893,9 @@ function pluginAvatars(server, compact = false) {
         aria-label="${esc(server.name)} · ${title}" title="${title}">${logo}<i></i></button>`;
     }
     const info = pluginInfo(server,p);
-    const latest = pluginDirectory.get(p.id);
-    const update = latest && pluginListed(latest) && pluginInfo(server,latest).entry?.update_available;
+    const update = pluginUpdate(server,p.id);
     const mode = !server.online ? "offline" : update ? "update" : info.ready ? "enabled" : "disabled";
-    const title = esc(pluginName(p) + " · " + info.display);
+    const title = esc(pluginName(p) + " · " + info.display + (update ? " · 新版 v" + update.version : ""));
     return `<button type="button" class="np-avatar" data-mode="${mode}" data-node-plugin="${esc(p.id)}"
       aria-label="${esc(server.name)} · ${title}" title="${title}" aria-expanded="false">${pluginLogo(p, compact ? 28 : 36)}<i></i></button>`;
   }).join("");
@@ -838,8 +914,11 @@ function pluginAvatars(server, compact = false) {
 function renderDrawerPlugins(server) {
   const box = $("d-plugin-panel");
   const wait = server.online && (server.plugins_pending || !server.hello);
+  const installed = installedPlugins(server);
+  const updates = installed.filter(p => pluginUpdate(server,p.id)).length;
   const tip = wait ? "等待 Agent 上报插件清单" : !server.online ? "服务器离线，显示上次上报的插件" :
-    installedPlugins(server).length ? "点击图标，查看报告或管理插件" : "点击加号，从商店安装插件";
+    updates ? `${updates} 个插件有新版，点击图标查看并确认更新` :
+    installed.length ? "点击图标，查看报告或管理插件" : "点击加号，从商店安装插件";
   const html = legacyAgent(server) ? legacyPluginPanel(server) : `<button type="button" id="d-checkup" class="cu-entry">
     ${pluginIcon("badge-check",22)}<span><b>一键验机</b><small>组合检测，生成脱敏报告</small></span>
     ${pluginIcon("chevron-right")}</button>` + nodeBriefs.checklist(server) + '<h3>插件管理</h3>' + pluginAvatars(server) + `<p class="small muted">${tip}</p>`;
@@ -1048,8 +1127,8 @@ function showPluginMenu(button, id, pid) {
       add("copy",enabled?"复制停用命令":"复制启动命令",() => copyPluginCommand(cmd));
     } else add("store","查看授权说明",() => openPluginStore(id,pid,true));
   }
-  const latest = pluginDirectory.get(pid);
-  if (current && latest && pluginListed(latest) && pluginInfo(node,latest).entry?.update_available)
+  const latest = pluginUpdate(node,pid);
+  if (current && latest)
     add("store","查看新版 v"+latest.version,() => openPluginStore(id,pid));
   if (!el.querySelector("button")) add("x","关闭",() => {});
   syncMenuActions(el,id,pid);

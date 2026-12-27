@@ -309,8 +309,10 @@ test("loopback preview requires a fresh, separate thread grant and renders deskt
       await changePlugin("jp",plugin,"update");
     },{plugin,version});
   }
-  assert.deepEqual(updates,[{action:"update",approved_permissions:["network.bulk","cpu.multithread"]},
-    {action:"update",approved_permissions:["cpu.multithread"]},{action:"update",approved_permissions:["cpu.multithread"]}]);
+  const target = await page.evaluate(id=>pluginDirectory.get(id),plugin);
+  const update = {action:"update",expected_version:target.version,expected_descriptor_sha256:target.descriptor_sha256};
+  assert.deepEqual(updates,[{...update,approved_permissions:["network.bulk","cpu.multithread"]},
+    {...update,approved_permissions:["cpu.multithread"]},{...update,approved_permissions:["cpu.multithread"]}]);
   assert.equal(dialogs.length,3);
   assert.ok(dialogs.every(d=>d.includes("cpu.multithread")&&d.includes("单独授权")));
   assert.deepEqual(errors,[]);

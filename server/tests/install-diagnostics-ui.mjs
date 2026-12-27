@@ -23,6 +23,7 @@ test("all download and verification cases have bounded local instructions with n
     download.push(host+"_"+type);
   const verify=["signature_invalid","descriptor_mismatch","size_mismatch","digest_mismatch"];
   const reason=ui.pluginInstallFailure;
+  assert.match(reason("plugin_version_changed").title,/刷新目录并重新确认/);
   for (const key of [...download,...verify]) {
     const code=download.includes(key)?"download_failed":"verification_failed";
     const info=reason(code,key,"0.13.0");
@@ -128,7 +129,8 @@ test("store keeps diagnostics scoped, handles uncertain status, safely retries a
     assert.match(await problem.innerText(),hint);
     assert.match(await problem.innerText(),/保留 v0.1.0，仍处于启用状态/);
     assert.equal(writes.at(-1).path,"/api/servers/"+id+"/plugins/featherprobe-load/manage");
-    assert.deepEqual(writes.at(-1).body,{action:"update"});
+    assert.deepEqual(writes.at(-1).body,{action:"update",expected_version:load.version,
+      expected_descriptor_sha256:load.descriptor_sha256});
     if (id==="hk") await snap("verification",box);
   }
   assert.equal(writes.length,4);

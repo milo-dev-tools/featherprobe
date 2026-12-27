@@ -103,8 +103,8 @@
 .npz-consent a{color:var(--accent);font-weight:550;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 35%,transparent)}
 .npz-consent a:hover{text-decoration-color:currentColor}
 .npz-consent :is(a,input):focus-visible,#setup-license-text:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
-.npz-optional,#setup-stats-hint{color:var(--sub)}
-#setup-stats-hint{font-size:12px;line-height:1.6;margin:0 0 3px 26px;overflow-wrap:anywhere}
+.npz-optional,#setup-sync-hint,#setup-stats-hint{color:var(--sub)}
+#setup-sync-hint,#setup-stats-hint{font-size:12px;line-height:1.6;margin:0 0 3px 26px;overflow-wrap:anywhere}
 #setup-license-dialog{width:min(680px,calc(100% - 28px));padding:0;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--ink);box-shadow:0 18px 70px #14204440}
 #setup-license-dialog::backdrop{background:#0d153575}
 .npz-license-bar{display:flex;align-items:center;justify-content:space-between;padding:8px 12px 8px 22px;border-bottom:1px solid var(--line)}

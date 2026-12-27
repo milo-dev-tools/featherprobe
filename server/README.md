@@ -58,18 +58,18 @@ npm run deploy
 
 本地运行 `npm run test:capsules` 检查页面引用。安装 Chrome 与 `playwright-core` 后还会校验明暗主题的实际渲染颜色。
 
-## 可选的官方服务
+## 官方服务与更新检查
 
 **[面板接入文档](../docs/project-console.md)** · [插件目录接口](../docs/project-console.md#插件目录接入) · [插件 JSON 示例](../docs/project-plugins.example.json)
 
-自建面板默认关闭目录与内容同步。在面板 Worker 中设置 `PROJECT_URL=https://console.featherprobe.com` 后，可同步插件目录、公告、轮播广告和版本信息。升级由管理员决定。该变量与首次安装统计独立，修改它不会触发上报或改变统计地址。
+所有面板均自动从 `https://console.featherprobe.com` 获取公告、轮播广告、面板版本和插件目录。新版忽略旧变量 `PROJECT_URL`。登录后打开「设置 → 面板偏好」，可分别查看「公告与面板更新」和「插件目录」的同步状态。首次安装统计仍由用户单独选择。
 
-在插件商店点击「刷新目录」可立即同步。面板校验发布信息，Agent 在安装前验证签名和文件摘要。目录下架后，已安装的插件仍可在节点上管理和卸载。
+在插件商店点击「刷新目录」可立即检查插件更新。安装或更新需选择目标服务器并确认，Agent 在安装前验证签名和文件摘要。插件下架后，已安装的版本仍可在节点上管理和卸载。
 
 <a name="指标上报间隔心跳"></a>
 ## Agent 版本与流量
 
-首次登录并打开 HTTPS 面板后，Hub 每 6 小时从 GitHub 检查一次 Agent 正式版。无需配置 `PROJECT_URL` 或 GitHub 令牌。设置 Worker 变量 `AGENT_UPDATES=off` 可关闭定时检查，仍可手动检查。面板只用通过[发布校验](../docs/github-releases.md#agent-更新清单)的版本生成命令。
+首次登录并打开 HTTPS 面板后，Hub 每 6 小时从 GitHub 检查一次 Agent 正式版，无需 GitHub 令牌。旧变量 `AGENT_UPDATES=off` 不再关闭定时检查。面板只用通过[发布校验](../docs/github-releases.md#agent-更新清单)的版本生成命令，升级由管理员手动执行。
 
 服务器卡片的「本期流量」约每 30 秒更新。统计复用网卡累计字节和已有指标写入，按节点的购买日每月重置。详见[本期流量](../docs/operations.md#本期流量)。
 

@@ -29,6 +29,6 @@ curl -i -sS https://console.featherprobe.com/api/submissions/123
 
 ## 发布与上架
 
-自动检查、人工审核、发布和上架分开进行。PR 合并或审核通过后，仍需等对应版本进入[公开目录](https://console.featherprobe.com/api/plugins)。作者可在已[接入官方服务](project-console.md)的面板中刷新商店，核对插件详情中的作者、源码提交、PR、版本与权限，按[商店使用说明](plugin-store.md)在自己的测试节点验证。
+自动检查、人工审核、发布和上架分开进行。PR 合并或审核通过后，仍需等对应版本进入[公开目录](https://console.featherprobe.com/api/plugins)。上架后，作者可在「插件商店」点击「刷新目录」，核对插件详情中的作者、源码提交、PR、版本与权限，按[商店使用说明](plugin-store.md)在自己的测试节点验证。
 
 更新插件时递增版本，并重新提交源码 PR。已发布版本及其图标不可就地替换。下架不会自动删除节点上的插件，用户可在服务器页面停用或卸载。

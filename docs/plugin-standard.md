@@ -48,7 +48,7 @@ cargo run --offline --quiet --locked --manifest-path "$p/template/Cargo.toml" --
 
 1. **作者**　在 `plugins/<slug>/` 编写源码、测试与草稿，声明参数、权限、预算、行键和视图。社区作者提交源码，由维护者补齐双架构制品和签名。开发样本与正式目录分离。
 2. **审核者**　检查代码与声明是否一致，测试可执行文件、资源限制和脱敏。拒绝重复 ID、同版本替换、未知权限和未经审核的外部请求。公钥通过独立渠道预置。
-3. **上架条件**　社区插件完成审核、独立构建和签名后，可从[官方发布页](github-releases.md)下载。插件在[公开目录](project-console.md#插件目录接入)上架后，已接入的面板可在商店刷新目录。
+3. **上架条件**　社区插件完成审核、独立构建和签名后，可从[官方发布页](github-releases.md)下载。插件在[公开目录](project-console.md#插件目录接入)上架后，面板会在下次同步时获取新版本信息。管理员也可以在商店点击「刷新目录」。
 4. **运行时**　[Hub](../server/src/plugins.js) 对受信任目录应用[通用校验规则](../server/src/plugin-contract.js)，[Agent](../agent/src/plugins.rs) 按本机验证过的描述执行，[面板](../server/public/plugin-report.js) 按目录渲染。需要复杂业务约束时再写专用适配器，例如 Media 的服务与地址族组合。
 5. **上线验收**　登录后检查 `GET /api/plugins`。目录 `plugins` 与可执行子集 `supported` 分开核对，再验证目标节点的架构、连接能力和清单。依次完成安装、启用、运行、停用、卸载，并检查结果和审计记录。未适配条目不得下发。
 

@@ -9,12 +9,13 @@ import {serveFixture,snapshot,storeCatalog} from "./feed-fixture.mjs";
 
 const sample = await storeCatalog();
 
-test("catalog updates in the panel never replace install permissions or strand installed plugins",async t=>{
+test("a panel with no project variables syncs notices and signed listings without granting install permissions",async t=>{
   let catalog=sample;
-  const c=await serveFixture(path=>path==="/api/plugins"?catalog:null),password=randomUUID();
+  const notice = {kind:"notice",title:"仅有标题的官方公告",text:"",link:"",start:null,end:null,revision:randomUUID()};
+  const c=await serveFixture(path=>path==="/api/plugins"?catalog:path==="/api/feed"?{entries:[notice]}:null),password=randomUUID();
   let hub,ws;
   t.after(async()=>{ws?.terminate(); await hub?.close();await c.close();});
-  hub=await startLocalWorker({password,allowedOrigins:[c.base],vars:{PROJECT_URL:c.base}});
+  hub=await startLocalWorker({password,projectFixture:c.base});
   let cookie="";
   async function api(path, body, status=200) {
     const res=await fetch(hub.base+"/api/"+path,{
@@ -26,8 +27,12 @@ test("catalog updates in the panel never replace install permissions or strand i
     assert.equal(res.status,status,path+": "+(data.error||res.status));return data;
   }
   await api("plugins",null,401);
+  await api("project",null,401);
   await api("login",{password});
-  const first=await api("plugins");
+  const [feed,first] = await Promise.all([api("project"),api("plugins")]);
+  assert.equal(feed.registration,"off");
+  assert.equal(feed.status,"ok");
+  assert.deepEqual(feed.entries.map(item=>item.title),[notice.title]);
   assert.equal(first.project.status,"ok");
   assert.equal(first.project.entries.length,4);
   assert.ok(first.project.entries.every(e=>e.compatible&&!e.descriptor_json));

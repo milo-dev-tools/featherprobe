@@ -199,7 +199,9 @@ test("manual benchmark shows one bound review per run, aborts stale reviews and 
     await page.evaluate(({plugin,action})=>changePlugin("jp",plugin,action),{plugin,action});
   };
   await approve("install",true);
-  assert.deepEqual(manage,[{action:"install"}]);
+  const target = await page.evaluate(id=>pluginDirectory.get(id),plugin);
+  const pin = {expected_version:target.version,expected_descriptor_sha256:target.descriptor_sha256};
+  assert.deepEqual(manage,[{action:"install",...pin}]);
   const previous = {...entry,version:legacy.version,descriptor_sha256:legacy.descriptor_sha256};
   await page.evaluate(async previous=>{
     state.servers.get("jp").hello.plugins.push(previous);
@@ -211,7 +213,7 @@ test("manual benchmark shows one bound review per run, aborts stale reviews and 
   await approve("update",false);
   assert.equal(manage.length,1);
   await approve("update",true);
-  assert.deepEqual(manage[1],{action:"update",approved_permissions:["network.bulk"]});
+  assert.deepEqual(manage[1],{action:"update",...pin,approved_permissions:["network.bulk"]});
   assert.equal(permission.length,3);
   assert.ok(permission.every(text=>text.includes("network.bulk") && text.includes("默认关闭")));
   const open = async () => {

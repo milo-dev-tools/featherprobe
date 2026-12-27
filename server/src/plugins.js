@@ -147,7 +147,8 @@ export function catalog(entries = registry, listing, previous) {
   }));
   return json({
     ...((dynamic || listing && listing.status !== "off") &&
-        {project:{status:listing?.status || "off",entries:listings}}),
+        {project:{status:listing?.status || "off",entries:listings,
+          ...(listing?.reason ? {reason:listing.reason} : {})}}),
     plugins:plugins.map(forPanel), supported:plugins.filter(m => adapters.has(m)).map(m => m.id),
     permission_profiles:Object.fromEntries(plugins.filter(m => adapters.has(m)).map(m => [m.id,permissionProfile(m)])),
     ...(previous?.size && {previous:[...previous.values()].map(forPanel),
@@ -784,15 +785,21 @@ export class PluginStore {
     if (!node) return fail("server_not_found", 404);
     const { record, reject } = this.operation(request, session, node, action, manifest);
     const benchmarkUpdate = action === "update" && benchmarkHasNetwork(manifest);
-    if (!only(body, benchmarkUpdate ? ["action","approved_permissions"] : ["action","confirm"]) ||
-        (installs && body.confirm !== undefined)) return reject("invalid_params");
+    const fields = benchmarkUpdate ? ["action","approved_permissions"] : ["action","confirm"];
+    if (installs) fields.push("expected_version","expected_descriptor_sha256");
+    if (!only(body,fields) || (installs && body.confirm !== undefined)) return reject("invalid_params");
+    // A catalog refresh can replace the release while an administrator is
+    // reviewing it. Older clients omit both fields. Media has no descriptor.
+    const pinned = installs && (Object.hasOwn(body,"expected_version") || Object.hasOwn(body,"expected_descriptor_sha256"));
+    if (pinned && (body.expected_version !== version || body.expected_descriptor_sha256 !== (descriptor_sha256 ?? null)))
+      return reject("plugin_version_changed",409);
     if (action === "uninstall" && body.confirm !== true) return reject("confirmation_required");
     if (body.confirm !== undefined && body.confirm !== true) return reject("invalid_params");
     const listed = listing?.items?.find(p => p.manifest.id === id);
     if (installs && descriptorProof(manifest) && (!listed || listing.status !== "ok"))
       return reject("plugin_not_found", 404);
     if (listing?.items && !listed) return reject("plugin_not_found", 404);
-    if (listed && !sameRelease(manifest,listed.manifest)) return reject("unsupported_version", 409);
+    if (listed && !sameRelease(manifest,listed.manifest)) return reject(pinned ? "plugin_version_changed" : "unsupported_version", 409);
     if (!ws) return reject("offline", 409);
     // Only this version downloads from the old repository directly. Earlier
     // clients still use the panel's pinned bridge. Keep local controls usable.

@@ -40,8 +40,8 @@ test("panel keeps slots independent, validates each slide, and promotes survivor
 
 test("proxy uses only live, declared revisions and refuses redirects, invalid JPEGs and over-limit bodies", async t => {
   const item = picture(), expired = {...picture(),end:1}, plain = ad();
-  const origin = "https://console.example.org";
-  const panel = new PanelProject({}, {PROJECT_URL:origin});
+  const origin = "https://console.featherprobe.com";
+  const panel = new PanelProject({}, {PROJECT_URL:"http://example.org"});
   const calls = [];
   let entries = [ad({slides:[item,expired,plain]})];
   const jpg = (body = jpeg, headers = {}) => new Response(body,{headers:{"content-type":"image/jpeg",...headers}});
@@ -51,8 +51,6 @@ test("proxy uses only live, declared revisions and refuses redirects, invalid JP
     return url.endsWith("/api/feed") ? Response.json({entries}) : respond();
   });
   assert.equal((await panel.image("../feed")).status,404);
-  const invalid = new PanelProject({}, {PROJECT_URL:"http://example.org"});
-  assert.equal((await invalid.image(item.revision)).status,404);
   assert.equal(calls.length,0);
   for (const key of [expired.revision,plain.revision,randomUUID()])
     assert.equal((await panel.image(key)).status,404);
@@ -85,7 +83,7 @@ async function localPair(entries) {
   });
   const password = randomUUID();
   try {
-    const hub = await startLocalWorker({password, allowedOrigins:[c.base],vars:{PROJECT_URL:c.base}});
+    const hub = await startLocalWorker({password, projectFixture:c.base});
     return {hub,password,close:async()=>{try{await hub.close();} finally{c.close();}}};
   } catch(e) { c.close(); throw e; }
 }

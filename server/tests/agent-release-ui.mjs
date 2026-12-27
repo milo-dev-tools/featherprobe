@@ -43,8 +43,8 @@ async function panel(t,origin="https://panel.example.invalid") {
     page:agentRelease.page.replace(current,next),checked_at:now,next_check_at:now+21_600_000,
     upgrade:update(agentRelease.upgrade),authorize:update(agentRelease.authorize),migrate:update(agentRelease.migrate)};
   const replies = {
-    "/api/me":{logged_in:true}, "/api/plugins":await catalog().json(),
-    "/api/servers":{servers,agent_release:bundled}, "/api/project":{status:"off",entries:[]},
+    "/api/me":{logged_in:true}, "/api/plugins":{...await catalog().json(),project:{status:"ok",entries:[]}},
+    "/api/servers":{servers,agent_release:bundled}, "/api/project":{status:"ok",entries:[],registration:"off"},
     "/api/alerts":{alerts:[],active_count:0}, "/api/overview":{now,points:[]},
     "/api/settings/reporting":{seconds:5},
   };
@@ -98,8 +98,15 @@ test("Agent versions stay visible without PROJECT_URL, refresh on request and us
   await page.click("#drawer-close");
   await openSettings();
   assert.match(await page.innerText("#agent-update-count"),/0 台可更新/);
+  assert.match(await page.innerText("#project-status"),/公告与面板更新检查完成.*0 条公告/);
+  assert.match(await page.innerText("#project-catalog-status"),/插件目录.*已同步/);
+  assert.match(await page.innerText("#project-privacy"),/未参与安装统计/);
   assert.deepEqual(writes,[]);
-  await page.click("#project-check");
+  await Promise.all([
+    page.waitForRequest("**/api/project?refresh=1"),
+    page.waitForRequest("**/api/plugins?refresh=1"),
+    page.click("#project-check"),
+  ]);
   await checkStatus.filter({hasText:"已验证"}).waitFor();
   // A delayed snapshot still updates the server list but must not revert the release.
   await staleSnapshot();

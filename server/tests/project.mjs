@@ -33,14 +33,26 @@ test("schedule, overlap, version ordering and retraction", () => {
   assert.throws(() => content({...release,version:"v1.2.0"}));
 });
 
+test("all panels fetch official notices and releases without a deployment variable or statistics consent",async t => {
+  const data = [{...notice, text:"", revision:randomUUID()}, {...release,revision:randomUUID()}];
+  const requests = t.mock.method(globalThis,"fetch",async () => Response.json({entries:data}));
+  for (const obsolete of [{}, {PROJECT_URL:""}, {PROJECT_URL:"off"},
+      {PROJECT_URL:"https://third-party.example.org"}, {PROJECT_URL:"https://example.org/?x=xx"}]) {
+    const panel = new PanelProject({}, obsolete);
+    const result = await panel.read();
+    assert.equal(result.status,"ok");
+    assert.equal(result.registration,"off");
+    assert.deepEqual(result.entries.map(x=>x.kind),["notice","release"]);
+    assert.equal(requests.mock.calls.at(-1).arguments[0],"https://console.featherprobe.com/api/feed");
+  }
+  assert.equal(requests.mock.callCount(),5);
+});
+
 test("feed reads never register a domain, even with obsolete settings, retries or cold starts", async t => {
   const ctx = {};
   const env = {PROJECT_URL:"https://console.example.org", PROJECT_DOMAIN:"Panel.Example.ORG.",
     PROJECT_INSTALL_KEY:randomUUID(), SESSION_SECRET:randomUUID(), ADMIN_PASSWORD:randomUUID()};
   const requests = t.mock.method(globalThis,"fetch", async () => Response.json({entries:[]}));
-  assert.equal((await new PanelProject(ctx,{}).read()).status,"off");
-  assert.equal((await new PanelProject(ctx,{...env,PROJECT_URL:"https://evil.org/?x=xx"}).read()).status,"invalid");
-  assert.equal(requests.mock.callCount(),0);
   const client = new PanelProject(ctx,env);
   assert.equal((await client.read()).registration,"off");
   assert.equal((await client.read(true,true)).registration,"opted_in");
@@ -55,7 +67,7 @@ test("feed reads never register a domain, even with obsolete settings, retries o
   for (const {arguments:[url,init]} of requests.mock.calls) {
     assert.equal(init.redirect,"error");
     assert.equal(init.method,"GET");
-    assert.equal(url,env.PROJECT_URL+"/api/feed");
+    assert.equal(url,"https://console.featherprobe.com/api/feed");
     assert.equal(init.headers,undefined);
     assert.equal(init.body,undefined);
   }
@@ -64,7 +76,7 @@ test("feed reads never register a domain, even with obsolete settings, retries o
 test("empty, single and mixed feeds revalidate and share one expiry", async t => {
   let now = Date.now(), entries = [];
   t.mock.method(Date, "now", () => now);
-  const client = new PanelProject({}, {PROJECT_URL:"https://console.example.org"});
+  const client = new PanelProject();
   const requests = t.mock.method(globalThis, "fetch", async () => Response.json({entries}));
   const banner = {...ad, revision:randomUUID()};
   const message = {...notice, revision:randomUUID()};

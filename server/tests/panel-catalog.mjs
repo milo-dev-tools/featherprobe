@@ -8,7 +8,7 @@ import { KEYS, initialReleases, verifiedRelease, sha256 } from "../src/plugin-re
 import { genericManifest } from "../src/plugin-contract.js";
 import { ProjectCatalog } from "../src/project-catalog.js";
 
-const origin = "https://console.example.org";
+const origin = "https://console.featherprobe.com";
 const media = sample.plugins.find(p => p.id === "featherprobe-media");
 const load = sample.plugins.find(p => p.id === "featherprobe-load");
 const tag = value => '"' + value.revision + '"';
@@ -33,13 +33,12 @@ test("documented catalog exactly matches the four verified bootstrap releases an
   await assert.rejects(verifiedRelease({manifest:{...media.manifest,permissions:[]}}),/适配器/);
 });
 
-test("a fixed public request, five-minute cache, coalesced refresh and origin-local conditional GET",async t => {
+test("a fixed public request, five-minute cache, coalesced refresh and instance-local conditional GET",async t => {
   let now = Date.now();
   t.mock.method(Date,"now",() => now);
   const get = t.mock.method(globalThis,"fetch",async () => reply());
-  assert.deepEqual(await new ProjectCatalog(null).read(true),{status:"off",items:null});
   assert.equal(get.mock.callCount(),0);
-  const client = new ProjectCatalog(origin);
+  const client = new ProjectCatalog();
   const [first,parallel] = await Promise.all([client.read(),client.read(true)]);
   assert.equal(first.status,"ok");
   assert.equal(first.items,parallel.items);
@@ -62,7 +61,7 @@ test("a fixed public request, five-minute cache, coalesced refresh and origin-lo
   get.mock.mockImplementation(async () => unchanged());
   assert.equal((await client.read(true)).status,"ok");
   assert.equal(get.mock.callCount(),3);
-  const other = new ProjectCatalog("https://other.example.org");
+  const other = new ProjectCatalog();
   assert.deepEqual(await other.read(),{status:"failed",items:null});
   assert.deepEqual(get.mock.calls.at(-1).arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"3"});
 });
@@ -71,7 +70,7 @@ test("the catalog accepts only the exact canonical release link",async t => {
   const old = "https://github.com/milo-dev-tools/featherprobe/releases/tag/"+load.id+"-v"+load.version;
   const value = async url => reply(await snapshot([{...load,release_url:url}]));
   const get = t.mock.method(globalThis,"fetch",()=>value(old));
-  const client = new ProjectCatalog(origin);
+  const client = new ProjectCatalog();
   const first = await client.read();
   assert.equal(first.status,"ok");
   assert.equal(first.items[0].display.release_url,"https://github.com/milo-dev-tools/featherprobe/releases/tag/"+load.id+"-v"+load.version);
@@ -89,7 +88,7 @@ test("trusted manifests remain separate from curated presentation and untrusted 
   extra.manifest.artifacts["linux-x86_64"].url = "https://invalid.example.org/fake";
   const edited = await snapshot([extra,renamed]);
   t.mock.method(globalThis,"fetch",async () => reply(edited));
-  const {items,status} = await new ProjectCatalog(origin).read();
+  const {items,status} = await new ProjectCatalog().read();
   assert.equal(status,"ok");
   assert.equal(items.length,2);
   assert.deepEqual(items[0].manifest,genericManifest({
@@ -104,7 +103,7 @@ test("trusted manifests remain separate from curated presentation and untrusted 
 
 test("reject a whole revision if any identity, policy, descriptor or platform signature fails",async t => {
   const get = t.mock.method(globalThis,"fetch",async () => reply());
-  const client = new ProjectCatalog(origin);
+  const client = new ProjectCatalog();
   const trusted = await client.read();
   assert.equal(trusted.status,"ok");
   const modified = load.descriptor_json+" ";
@@ -141,7 +140,7 @@ test("reject a whole revision if any identity, policy, descriptor or platform si
 
 test("unavailable or malformed catalogs permit local fallback only before a verified snapshot",async t => {
   const get = t.mock.method(globalThis,"fetch",async () => new Response(null,{status:405}));
-  const client = new ProjectCatalog(origin);
+  const client = new ProjectCatalog();
   assert.deepEqual(await client.read(),{status:"failed",items:null});
   const fail = [
     () => Response.redirect(origin+"/elsewhere",307), () => { throw new DOMException("timeout","TimeoutError"); },
@@ -170,9 +169,20 @@ test("unavailable or malformed catalogs permit local fallback only before a veri
   assert.equal(get.mock.calls.at(-1).arguments[1].headers["if-none-match"],tag(empty));
 });
 
+test("mixed legacy entries cannot replace a verified catalog or masquerade as a withdrawal",async t => {
+  const mixed = await snapshot([load,{...media,id:"nodepulse-media"}]);
+  const get = t.mock.method(globalThis,"fetch",async () => reply());
+  const client = new ProjectCatalog();
+  const first = await client.read();
+  get.mock.mockImplementation(async () => reply(mixed));
+  assert.deepEqual(await client.read(true),{status:"stale",items:first.items,reason:"legacy_catalog"});
+  get.mock.mockImplementation(async () => unchanged(tag(sample)));
+  assert.deepEqual(await client.read(true),first);
+});
+
 test("compressed responses preserve the revision even with a weak ETag",async t => {
   const get = t.mock.method(globalThis,"fetch",async () => reply(sample,"W/"+tag(sample)));
-  const client = new ProjectCatalog(origin);
+  const client = new ProjectCatalog();
   assert.equal((await client.read()).status,"ok");
   get.mock.mockImplementation(async () => unchanged("W/"+tag(sample)));
   assert.equal((await client.read(true)).status,"ok");

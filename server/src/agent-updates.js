@@ -93,7 +93,6 @@ export class AgentUpdates {
     this.hub = hub;
     this.pin = bundledAgent;
     this.status = "pending";
-    this.enabled = hub.env.AGENT_UPDATES !== "off";
   }
   ready() {
     return this.loading ??= this.restore();
@@ -101,7 +100,7 @@ export class AgentUpdates {
   async restore() {
     const state = this.hub.getSetting(setting, null);
     if (!state) return;
-    this.automatic = this.enabled && state.automatic === true;
+    this.automatic = state.automatic === true;
     if (Number.isSafeInteger(state.manual_at) && state.manual_at <= Date.now()) this.lastManual = state.manual_at;
     if (Number.isSafeInteger(state.checked_at) && state.checked_at <= Date.now() &&
         ["ok","failed","unverified"].includes(state.status)) {
@@ -127,7 +126,7 @@ export class AgentUpdates {
   }
   view() {
     return {...buildAgentRelease(this.pin), source:this.manifest ? "github" : "bundled",
-      status:!this.enabled && !this.checked ? "off" : this.status,
+      status:this.status,
       checked_at:this.checked ?? null, latest_version:this.latest ?? null,
       next_check_at:this.automatic && this.checked ? this.checked + interval : null};
   }
@@ -135,7 +134,6 @@ export class AgentUpdates {
   // Start only on authenticated HTTPS access. Use the Hub's shared earliest
   // deadline, including when an unrelated earlier alarm consumed the wake-up.
   async schedule(start = false) {
-    if (!this.enabled) return;
     await this.ready();
     if (start && !this.automatic) {
       this.automatic = true;
@@ -156,7 +154,7 @@ export class AgentUpdates {
   }
   async manual(https) {
     await this.ready();
-    if (https && this.enabled && !this.automatic) {
+    if (https && !this.automatic) {
       this.automatic = true;
       if (this.checked) {
         this.save();

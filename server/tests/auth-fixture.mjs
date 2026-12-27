@@ -17,8 +17,9 @@ function local(origin) {
 }
 
 export async function startLocalWorker({ password, vars = {}, allowedOrigins = [], mockJson = {}, mockFiles = {}, archive = false, httpsPanel = false,
-  testPluginPublicKey, omitBundledPlugin, testMedia }) {
+  testPluginPublicKey, omitBundledPlugin, testMedia, projectFixture = null }) {
   allowedOrigins.forEach(local);
+  if (projectFixture !== null) local(projectFixture);
   if (testPluginPublicKey !== undefined && !/^[a-f0-9]{64}$/.test(testPluginPublicKey))
     throw Error("Expected hex test public key");
   const tmp = mkdtempSync(join(tmpdir(), "featherprobe-e2e-"));
@@ -91,6 +92,8 @@ bucket_name = "audit-local-fixture"
       const localFetch = globalThis.fetch.bind(globalThis);
       const mockJson = ${JSON.stringify(mockJson)};
       const mockFiles = {${files.map(([url],i) => JSON.stringify(url) + ":file" + i).join(",")}};
+      // Redirect only the known official GET requests to the loopback fixture.
+      const projectFixture = ${JSON.stringify(projectFixture)};
       globalThis.fetch = (input, init) => {
         // Let workerd validate the real request init (including redirect
         // policy) before returning an in-process response. Never send it.
@@ -103,7 +106,17 @@ bucket_name = "audit-local-fixture"
           if (req.method !== "GET" || req.redirect !== "manual") throw Error("Unexpected release request");
           return Promise.resolve(new Response(mockFiles[req.url].slice(0)));
         }
-        if (!${JSON.stringify(allowedOrigins)}.includes(new URL(input.url || input).origin))
+        const url = new URL(input.url || input);
+        if (projectFixture && url.origin === "https://console.featherprobe.com" &&
+            !url.search && !url.hash && (url.pathname === "/api/feed" || url.pathname === "/api/plugins" ||
+            url.pathname.startsWith("/api/ad-images/") || url.pathname.startsWith("/api/plugin-icons/"))) {
+          const req = new Request(input, init);
+          if (req.method !== "GET") throw Error("Unexpected project request");
+          return localFetch(projectFixture + url.pathname, {
+            method:"GET", headers:req.headers, signal:req.signal, redirect:"manual",
+          });
+        }
+        if (!${JSON.stringify(allowedOrigins)}.includes(url.origin))
           throw Error("Non-mock fetch blocked");
         return localFetch(input, { ...init, redirect: "manual" });
       };

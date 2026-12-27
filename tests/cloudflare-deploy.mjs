@@ -2,7 +2,7 @@
 // or connecting to a deployed Worker.
 import assert from "node:assert/strict";
 import {randomBytes} from "node:crypto";
-import {copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {appendFileSync, copyFileSync, cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {test} from "node:test";
@@ -45,6 +45,17 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
   }
   const post = (path,body) => fetch(origin+path,{method:"POST",redirect:"error",
     headers:{origin,"content-type":"application/json"},body:JSON.stringify(body)});
+  async function checkSync(sessionResponse) {
+    assert.equal(sessionResponse.status,200);
+    const cookie = sessionResponse.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
+    const get = async path => (await fetch(origin+path,{headers:{cookie}})).json();
+    const [feed,catalog] = await Promise.all([get("/api/project"),get("/api/plugins")]);
+    assert.equal(feed.registration,"off");
+    assert.equal(feed.status,"ok");
+    assert.deepEqual(feed.entries.map(entry=>entry.title),["部署测试公告"]);
+    assert.equal(catalog.project.status,"ok");
+    assert.equal(catalog.project.entries.length,4);
+  }
   async function checkStatus(flags, setup) {
     for (const [path,expected] of [
       ["/api/me",{logged_in:false,telegram_enabled:false,...flags}],
@@ -60,6 +71,23 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
     copyFileSync("wrangler.toml",join(tmp,"wrangler.toml"));
     for (const path of ["server/wrangler.toml","server/src","server/public","plugins/media"])
       cpSync(path, join(tmp,path), {recursive:true,filter:path=>!["dist","target"].includes(basename(path))});
+    // Simulate the two public endpoints in this temporary copy only. No
+    // network fallback and no deployment variable to locate the fixtures.
+    const signedCatalog = JSON.parse(readFileSync("docs/project-plugins.example.json","utf8"));
+    appendFileSync(join(tmp,"server/src/index.js"),`
+      globalThis.fetch = async (url,init) => {
+        const req = new Request(url,init);
+        if (req.method !== "GET" || req.headers.has("cookie") || req.headers.has("authorization"))
+          throw Error("Unexpected outbound request");
+        if (req.url === "https://console.featherprobe.com/api/feed")
+          return Response.json({entries:[{kind:"notice",title:"部署测试公告",text:"",link:"",start:null,end:null,revision:crypto.randomUUID()}]});
+        if (req.url === "https://console.featherprobe.com/api/plugins") {
+          const catalog = ${JSON.stringify(signedCatalog)};
+          return Response.json(catalog,{headers:{etag:JSON.stringify(catalog.revision)}});
+        }
+        throw Error("Unexpected destination");
+      };
+    `);
     process.chdir(tmp);
     const sessionVar = "SESSION_SECRET="+session+"\n", tokenVar = "SETUP_TOKEN="+token+"\n";
     const claim = {token,password,license_version:"1.0"};
@@ -90,12 +118,12 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
     assert.equal((await fetch(origin+"/api/servers")).status,401);
     assert.equal((await post("/api/setup",{token:secret(),password})).status,403);
     assert.equal((await post("/api/setup",{token,password})).status,400);
-    assert.equal((await post("/api/setup",claim)).status,200);
+    await checkSync(await post("/api/setup",{...claim,installation_stats:false}));
     assert.equal((await post("/api/setup",{token,password})).status,409);
 
-    await boot(sessionVar);
+    await boot(sessionVar+"PROJECT_URL=https://obsolete.example.org\n");
     await checkStatus({},{required:false});
-    assert.equal((await post("/api/login",{password})).status,200);
+    await checkSync(await post("/api/login",{password}));
 
     // An older externally managed Hub stays closed after the password binding
     // is removed, whether or not the two first-install secrets are present.
