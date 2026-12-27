@@ -1,0 +1,90 @@
+/* Server drawer, alarm handoff and local copy preview */
+.brief-checks { margin-block:12px 22px }
+.brief-checks header, #brief-dialog header, #brief-dialog footer {
+  display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap
+}
+.brief-checks h3#brief-check-title { margin:0; font-size:16px }
+.brief-checks p, #brief-hint, #brief-status {
+  color:var(--sub); font-size:13px; line-height:1.6; margin:4px 0 0
+}
+.brief-checks button, .brief-handoff, #brief-close {
+  display:inline-flex; align-items:center; justify-content:center; gap:6px;
+  min-height:44px; padding:8px; font-size:13px; font-weight:550;
+  border:0; background:transparent; color:var(--link); border-radius:9px
+}
+.brief-checks #brief-preview { color:var(--link); background:var(--purple-bg); padding-inline:12px }
+.brief-list { margin-top:14px; border-radius:14px; border:1px solid var(--line) }
+.brief-item {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:12px;
+  align-items:center; padding:16px 12px 16px 16px
+}
+.brief-item + .brief-item { border-top:1px solid var(--edge) }
+.brief-item p { margin-top:3px; font-size:12.5px }
+.brief-item button { gap:2px; max-width:10em }
+.brief-item button:disabled { color:var(--sub) }
+#d-plugin-panel .np-avatars { padding:0; gap:8px }
+#d-plugin-panel .np-avatars button { min-width:44px; min-height:44px }
+#d-plugin-panel .small { color:var(--sub); line-height:1.6 }
+.brief-handoff { margin-left:auto; margin-block:-6px }
+.alert-card-icon { color:var(--gold) }
+.alert-card.critical .alert-card-icon { color:var(--red) }
+.alert-card.recovery .alert-card-icon { color:var(--green) }
+.alert-card:not([tabindex]) { cursor:default; transform:none }
+.alert-card-top h3 { margin:0 }
+.alert-server b { overflow-wrap:anywhere }
+#brief-dialog {
+  width:min(520px,calc(100vw - 28px)); max-height:calc(100dvh - 32px);
+  margin:auto; overflow:auto; overscroll-behavior:contain;
+  padding:18px 24px 24px; border:1px solid var(--line); border-radius:18px;
+  color:var(--ink); background:var(--surface); box-shadow:var(--pop-shadow)
+}
+#brief-dialog::backdrop { background:#151a3270; backdrop-filter:blur(3px) }
+#brief-close { min-width:44px; margin-right:-9px; color:var(--sub) }
+#brief-text {
+  margin:16px 0; padding:16px; font-size:14px; line-height:1.75; font-variant-numeric:tabular-nums;
+  white-space:pre-wrap; overflow-wrap:anywhere; background:var(--light);
+  border:1px solid var(--line); border-radius:12px; user-select:text
+}
+#brief-text:empty { display:none }
+#brief-identity:not([hidden]) {
+  display:flex; align-items:center; gap:8px; min-height:44px; margin:-8px 0 8px;
+  color:var(--ink); font-size:14px; cursor:pointer
+}
+#brief-identity input { width:17px; height:17px; accent-color:var(--primary); margin:0 }
+#brief-dialog footer { flex-wrap:nowrap; margin-top:12px; gap:14px }
+#brief-status { margin:0; overflow-wrap:anywhere }
+#brief-copy { padding-inline:18px; min-height:44px }
+#brief-copy:disabled { opacity:.55 }
+:is(.brief-item button,.brief-handoff,#brief-close):enabled:hover { background:var(--light) }
+:is(.brief-checks button,.brief-handoff,#brief-dialog button):enabled:active { opacity:.72 }
+@media(max-width:540px) {
+  .brief-checks header { gap:4px }
+  .brief-checks h3#brief-check-title { font-size:15px }
+  .brief-checks #brief-preview { padding-inline:9px }
+  .brief-item { padding:14px 4px 14px 12px; gap:8px }
+  .brief-item button { padding-inline:4px; max-width:7em }
+  #brief-dialog { padding:12px 16px 16px }
+  #brief-text { padding:12px }
+  .alert-card-top { gap:6px }
+  .brief-handoff { padding-inline:4px }
+}
+@media(max-width:400px) {
+  .alert-card .alert-card-icon { display:none }
+  .d-tabs .pill { padding-inline:10px; gap:3px }
+  .brief-item .np-logo { display:none }
+  .brief-item { grid-template-columns:minmax(0,1fr) auto }
+}
+#brief-identity[hidden] { display:none }
+.drawer-head > :first-child { min-width:0; overflow-wrap:anywhere }
+.drawer-head-actions { flex:none }
+.health-badge small { white-space:nowrap }
+.alert-message, .alert-meta dt { color:var(--sub) }
+.alert-message:empty { display:none }
+.dark .alert-meta div { background:transparent }
+.dark .alert-card.warning { border-left-color:var(--gold) }
+.dark .alert-card.critical { border-left-color:var(--red) }
+.dark .alert-card.recovery { border-left-color:var(--green) }
+@media(max-width:450px) {
+  .d-tabs { gap:4px }
+  .d-tabs .pill { padding-inline:8px; gap:3px; min-height:44px }
+}

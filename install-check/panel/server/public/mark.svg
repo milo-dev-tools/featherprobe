@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="FeatherProbe 羽毛探针">
+  <defs>
+    <linearGradient id="violet" x1=".12" y1="0" x2=".82" y2="1">
+      <stop stop-color="#8476ff"/>
+      <stop offset=".56" stop-color="#5d4ee6"/>
+      <stop offset="1" stop-color="#392ec1"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="30" fill="url(#violet)"/>
+  <path fill="#fff" d="M27 94C16 73 30 49 60 36C80 27 95 26 107 17C109 30 105 46 98 56C92 62 80 67 70 71C79 70 88 68 95 64Q90 72 85 76C81 75 78 76 76 79Q63 83 54 89Q65 85 76 84C68 92 55 96 45 98C34 100 28 105 23 114Q20 116 21 112C25 98 52 67 91 36C67 51 42 74 27 94Z"/>
+  <circle cx="84" cy="83" r="4.8" fill="#3ff5be"/>
+</svg>

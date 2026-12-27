@@ -1,0 +1,60 @@
+button.score-ring,#d-health {
+  border:0;font-family:inherit;cursor:pointer;appearance:none;
+}
+button.score-ring{padding:0}
+#d-health{line-height:1.15;min-width:65px}
+#d-health small::after{content:" ›";font-weight:700}
+button.score-ring:is(:hover,:focus-visible),#d-health:is(:hover,:focus-visible) {
+  outline:2px solid color-mix(in srgb,currentColor 40%,transparent);outline-offset:3px
+}
+#health-dialog {
+  --health-line:color-mix(in srgb,var(--ink) 10%,transparent);
+  --muted:light-dark(#536079,#b9bdc9);
+  width:min(530px,calc(100vw - 24px));max-width:none;max-height:min(90dvh,860px);
+  margin:auto;overflow:hidden;padding:0;color:var(--ink);border:1px solid var(--health-line);
+  border-radius:24px;box-shadow:0 25px 95px -22px #10163152;
+  background:light-dark(#fff,#222225);font-variant-numeric:tabular-nums;
+}
+#health-dialog[open]{display:flex;flex-direction:column}
+#health-dialog::backdrop{background:rgba(20,27,46,.32);backdrop-filter:blur(8px)}
+#health-dialog header {
+  flex:none;display:flex;gap:14px;align-items:center;padding:20px 24px;
+  background:linear-gradient(115deg,color-mix(in srgb,var(--blue) 7%,transparent),transparent);
+  border-bottom:1px solid var(--health-line);
+}
+#health-dialog .score-ring{width:62px;height:62px}
+#health-dialog .score-ring::before{inset:5px}
+#health-dialog .score-ring b{font-size:22px}
+.health-heading{flex:1;min-width:0}
+#health-title{font-size:19px;line-height:1.4;margin:0 0 4px;letter-spacing:-.02em}
+#health-name{font-size:13px;color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#health-close{
+  flex:none;border:0;border-radius:50%;background:var(--health-line);color:var(--ink);font:inherit;
+  cursor:pointer;width:34px;height:34px;display:grid;place-items:center;
+}
+#health-close:hover{background:var(--pill-neutral-bg)}
+.health-body{overflow:auto;overscroll-behavior:contain;padding:0 24px 16px}
+#health-summary{font-size:12px;color:var(--muted);margin:14px 0 3px}
+.health-row{padding:12px 0;border-bottom:1px solid var(--health-line)}
+.health-row>div{display:flex;align-items:center;gap:8px}
+.health-row>div strong{font-size:14px;font-weight:650}
+.health-row p strong,.health-row p span{display:inline-block}
+.health-row p strong{color:var(--ink);font-weight:600}
+.health-row small{font-size:12px;color:var(--muted)}
+.health-row [data-pill]{margin-left:auto;padding:3px 9px;border-radius:20px;font-size:12px;font-weight:600}
+.health-row p,#health-rules p{font-size:12.5px;line-height:1.6;color:var(--muted);margin:4px 0 0}
+.health-row .health-tip{color:var(--ink);padding-left:9px;border-left:2px solid var(--pill-warning-fg)}
+#health-rules{font-size:13px}
+#health-rules summary{padding:14px 0 2px;cursor:pointer;font-weight:600}
+#health-rules p{margin-top:9px}
+#health-limits{padding:8px 12px;border-radius:12px;background:color-mix(in srgb,var(--ink) 4%,transparent);margin-top:10px}
+#health-limits>div{display:flex;justify-content:space-between;gap:8px;padding:3px 0}
+#health-limits b{font-weight:550}
+@media(max-width:480px){
+  #health-dialog header{padding:16px;gap:11px}
+  .health-body{padding:0 16px 16px}
+  #health-dialog .score-ring{height:54px;width:54px}
+  #health-dialog .score-ring b{font-size:19px}
+  .health-row{padding:10px 0}
+  #d-health{min-width:54px;padding:4px 6px}
+}

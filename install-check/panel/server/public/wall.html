@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow, nosnippet">
+<title>FeatherProbe · 服务器状态墙</title>
+<link rel="icon" href="/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64 128x128 256x256">
+<link rel="icon" href="/mark.svg" type="image/svg+xml" sizes="any">
+<link rel="stylesheet" href="/glass-theme.css?v=20261226n">
+</head>
+<body class="public-wall-body">
+<section class="wall-view" aria-label="公开服务器状态墙">
+  <header class="wall-header">
+    <div class="wall-titleblock">
+      <img class="wall-mark" src="/mark.svg" alt="">
+      <div>
+        <h1>服务器状态墙</h1>
+        <p id="wall-sub">只读监控概览 · 每 20 秒自动刷新</p>
+      </div>
+    </div>
+    <div class="wall-summary" aria-label="服务器汇总">
+      <div class="wall-stat"><b id="wall-total">–</b><span>总数</span></div>
+      <div class="wall-stat ok"><b id="wall-online">–</b><span>在线</span></div>
+      <div class="wall-stat warn"><b id="wall-alert">–</b><span>异常</span></div>
+      <div class="wall-stat danger"><b id="wall-offline">–</b><span>离线</span></div>
+      <div class="wall-stat"><b id="wall-cpu">–</b><span>平均 CPU</span></div>
+      <div class="wall-stat"><b id="wall-mem">–</b><span>平均内存</span></div>
+    </div>
+    <div class="wall-clock">
+      <b id="wall-time">--:--:--</b>
+      <span id="wall-date">等待数据</span>
+    </div>
+  </header>
+  <div id="wall-grid" class="wall-grid" aria-live="polite"></div>
+  <div id="wall-empty" class="wall-empty hidden">
+    <h2>暂无可展示的服务器</h2>
+    <p>服务器接入后，这里会公开展示基础运行状态。</p>
+  </div>
+  <div id="wall-error" class="wall-empty hidden">
+    <h2>状态数据暂时不可用</h2>
+    <p>页面会继续自动重试；如持续失败，请检查服务端公开状态接口。</p>
+  </div>
+</section>
+<script src="/wall.js?v=health1" defer></script>
+</body>
+</html>
