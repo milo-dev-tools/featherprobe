@@ -1,5 +1,0 @@
-{
-  "name": "featherprobe-preview",
-  "private": true,
-  "devDependencies": { "wrangler": "4.176.0" }
-}
