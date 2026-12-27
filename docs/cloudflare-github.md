@@ -8,18 +8,31 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)
 
-1. 登录 Cloudflare，选择自己的账号，按提示连接 GitHub。Cloudflare 会把完整仓库复制到你的 GitHub 账号，并为这份副本配置 Workers Builds。建议将个人副本设为私有。
-2. 选择一个未占用的 Worker 名。保留 `HUB` 绑定和默认部署配置。面板使用一个 SQLite Durable Object 存储数据，静态页面随 Worker 发布。基础部署无需单独创建 D1、KV 或 R2。
-3. 用密码管理器分别生成两串不同的 64 位随机字母和数字，填入下表对应的 **Secret**。也可以在本机运行两次 `openssl rand -hex 32`。务必先保存安装码，部署后需要用到。
-4. 点击 **Deploy**。打开生成的 HTTPS 地址，输入 `SETUP_TOKEN`，设置 15 至 128 个字符的管理员密码。阅读并勾选同意[软件许可协议 1.0](../LICENSE)后保存。[安装统计](project-console.md#安装数量与隐私边界)单独选择，默认不勾选。安全模式可选，建议绑定验证器或 Telegram。完成后可删除 `SETUP_TOKEN`，保留 `SESSION_SECRET`。
-5. [添加第一台 VPS](../README.md#添加服务器)。Agent 和插件从 GitHub Releases 下载，部署面板不会自动安装或升级 VPS 上的程序。
+全程可在浏览器内完成，无需安装命令行工具，也无需单独创建 D1、KV 或 R2。
+
+1. 点击上方按钮并登录 Cloudflare。在「Git 帐户」选择自己的 GitHub 账号，建议勾选「创建专用 Git 存储库」，将副本设为私有。
+2. 填写一个在你的 GitHub 和 Cloudflare 账号中都未使用的项目名称。保留默认构建和部署命令。自用面板建议关闭「启用预览构建」。
+3. 用密码管理器生成两串不同的 64 位随机字母和数字，分别填入 `SESSION_SECRET` 和 `SETUP_TOKEN`。**先保存安装码 `SETUP_TOKEN`**，首次打开面板还要使用它。
+4. 点击「部署」。Cloudflare 会创建仓库副本，写入项目名，配置 Workers Builds、两项运行时密钥和独立的 `HUB` 存储绑定。
+5. 构建成功后打开新 Worker 的 HTTPS 地址。在「设置管理员密码」页面输入安装码，另设 15 至 128 个字符的登录密码。阅读并同意[软件许可协议 1.0](../LICENSE)后保存。[安装统计](project-console.md#安装数量与隐私边界)默认不勾选。安全模式可暂时跳过，开启终端前需绑定验证器或 Telegram。
+6. 进入仪表盘，在「设置 → 面板偏好」检查公告、插件目录和 Agent 发布状态。即使尚未[添加第一台 VPS](../README.md#添加服务器)，也能打开插件商店。初始化成功后可删除 `SETUP_TOKEN`，请保留 `SESSION_SECRET`。
 
 | Worker 运行时密钥 | 用途 |
 | --- | --- |
 | `SESSION_SECRET` | 会话签名密钥。至少 32 个字符，日常更新时保留原值。 |
 | `SETUP_TOKEN` | 一次性安装码。32 至 256 个可见 ASCII 字符，不含空格，必须和会话密钥不同。 |
 
-如果部署页面没有提示填写密钥，可先完成部署。进入新建 Worker 的 **Settings → Variables and Secrets**，补齐 `SESSION_SECRET` 和 `SETUP_TOKEN`，类型均选 **Secret**。保存并部署后，回到面板点击「重新检查配置」。旧版没有此按钮时，请刷新页面。**Builds → Build variables and secrets** 仅供构建使用，Worker 运行时读不到这些值。勿将密钥写进 GitHub、Wrangler 配置或构建命令。
+### 没看到两个密钥输入框怎么办？
+
+如果还停在「克隆存储库」，提示「解析 Wrangler 配置文件时出现问题」，请稍后从[官方仓库首页](https://github.com/milo-dev-tools/featherprobe)重新点击部署按钮。若持续失败，可先在 GitHub 上准备完整的仓库副本，再[直接连接仓库](#直接连接仓库)。请从已连接账号的列表中选取副本，「通过 Git URL 克隆公共存储库」仍会经过模板解析。
+
+如果 Worker 已部署，面板显示「部署配置未完成」，可直接在浏览器补齐密钥。
+
+1. 打开该 Worker 的「设置 → 运行时变量和密钥 → 添加变量」，选择「生产」环境。
+2. 添加上表中的两个变量，两行都勾选「密钥」（Secret）。点击「添加 2 个变量并部署」，确认两个值均显示「值已加密」。
+3. 回到面板点击「重新检查配置」。看到「设置管理员密码」后，按上面的第 5 步继续。旧版没有检查按钮时，请刷新页面。
+
+「构建变量和密钥」仅供构建使用，Worker 运行时读不到这些值。勿将密钥写进 GitHub、Wrangler 配置或构建命令。
 
 新站请勿设置 `ADMIN_PASSWORD`，否则会关闭首次安装向导。已初始化的站点请保留原有密钥和登录方式，无需重新安装。
 
@@ -37,7 +50,7 @@
 | 部署命令 | `npm run deploy` |
 | 非生产分支预览 | 自用面板建议关闭，限制可触发部署的分支和人员 |
 
-点击 **Save and Deploy** 后，按[快速部署](#快速部署)配置运行时密钥并完成初始化。
+点击 **Save and Deploy** 后，按[运行时密钥配置步骤](#没看到两个密钥输入框怎么办)完成初始化。
 
 保留整个仓库。`server/src/plugins.js` 会读取 `plugins/media/` 下的清单，只导入 `server/` 会缺少依赖。根目录的 `package-lock.json` 固定 Wrangler 版本，`.node-version` 指定 Node.js 22。日常部署不需要编译 Rust 或运行 `server/` 内的开发脚本。
 
