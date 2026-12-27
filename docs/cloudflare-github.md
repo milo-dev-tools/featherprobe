@@ -10,7 +10,7 @@
 
 全程可在浏览器内完成，无需安装命令行工具，也无需单独创建 D1、KV 或 R2。
 
-主按钮先打开 `fun.featherprobe.com/deploy`。浏览器从 GitHub Raw 读取公开的 `wrangler.toml`、`package.json` 和 `.dev.vars.example`。读取失败时只重试失败项，等待时间依次为 3、8、20 和 40 秒。检查通过后自动跳转至 Cloudflare。此时尚未创建资源。
+主按钮先打开 `fun.featherprobe.com/deploy`。浏览器从 GitHub Raw 读取公开的 `wrangler.toml`、`package.json` 和 `.dev.vars.example`。遇到 503、超时等临时故障时，约 5 分钟内最多重试 7 轮，只检查尚未成功的文件。倒计时较长时可以点击「立即重试」。文件缺失或内容不符时，页面会停下并提示检查。检查通过后自动跳转至 Cloudflare，此时尚未创建资源。
 
 检查页不收集密码或令牌，向 GitHub 请求文件时不带 Cookie。访问检查页和下载文件时，对应服务会处理连接 IP。你也可以随时选择「直接打开 Cloudflare」。
 

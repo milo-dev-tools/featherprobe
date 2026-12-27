@@ -32,7 +32,7 @@ function openPage(reply = valid) {
   location.replace = href => redirects.push(href);
   const context = {
     document:{getElementById:key => nodes.get(key) ?? null},
-    location, AbortController, URL, URLSearchParams,
+    location, AbortController, URL, URLSearchParams, Date:{now:() => now},
     addEventListener:events.addEventListener.bind(events),
     setTimeout(fn,ms) {
       timers.set(++id, {at:now+ms,fn});
@@ -43,7 +43,7 @@ function openPage(reply = valid) {
       const request = new Request(input,init);
       const name = request.url.slice(source.length);
       requests.push({name,at:now,request});
-      return reply(name,request.signal);
+      return reply(name,request.signal,now);
     },
   };
   context.window = context;
@@ -51,15 +51,16 @@ function openPage(reply = valid) {
   return {
     redirects, requests, events, retry:nodes.get("retry"),
     times:name => requests.filter(r => r.name === name).map(r => r.at),
-    async finish() {
+    async finish(onTick) {
       await flush();
       for (let n=0;timers.size;n++) {
-        assert.ok(n < 200, "preflight timers did not stop");
+        assert.ok(n < 400, "preflight timers did not stop");
         const [key,timer] = [...timers].sort((a,b) => a[1].at-b[1].at)[0];
         timers.delete(key);
         now = timer.at;
         timer.fn();
         await flush();
+        onTick?.(now);
       }
       for (const {request} of requests) {
         assert.ok(files.some(name => request.url === source + name),request.url);
@@ -103,12 +104,37 @@ test("only failed requests retry, using bounded delays, and the user can restart
   await page.finish();
   assert.deepEqual(page.redirects,[]);
   assert.deepEqual(page.times("wrangler.toml"),[0]);
-  for (const name of files.slice(1)) assert.deepEqual(page.times(name),[0,3000,11000,31000,71000]);
+  for (const name of files.slice(1)) assert.deepEqual(page.times(name),[0,3000,11000,31000,71000,121000,191000,306000]);
   assert.equal(page.retry.hidden,false);
   assert.equal(page.retry.disabled,false);
   recovered = true;
   page.retry.dispatchEvent(new Event("click"));
   await page.finish();
+  assert.deepEqual(page.redirects,[destination]);
+});
+
+test("a five-minute cached outage can recover without a second click", async () => {
+  const page = openPage((name,signal,time) => name === "package.json" && time < 300000
+    ? new Response("",{status:503}) : valid(name));
+  await page.finish();
+  assert.deepEqual(page.times("wrangler.toml"),[0]);
+  assert.equal(page.times("package.json").at(-1),306000);
+  assert.deepEqual(page.redirects,[destination]);
+});
+
+test("retry now keeps successful files and cancels the scheduled retry", async () => {
+  let available = false;
+  const page = openPage(name => !available && name === ".dev.vars.example"
+    ? new Response("",{status:503}) : valid(name));
+  await page.finish(ms => {
+    if (ms !== 12000) return;
+    assert.equal(page.retry.hidden,false);
+    available = true;
+    page.retry.dispatchEvent(new Event("click"));
+    page.retry.dispatchEvent(new Event("click"));
+  });
+  assert.deepEqual(page.times(".dev.vars.example"),[0,3000,11000,12000]);
+  assert.deepEqual(page.times("package.json"),[0]);
   assert.deepEqual(page.redirects,[destination]);
 });
 
@@ -160,6 +186,6 @@ for (const [reason,name,body,status=200] of [
     const page = openPage(file => file === name ? new Response(body,{status}) : valid(file));
     await page.finish();
     assert.deepEqual(page.redirects,[]);
-    assert.ok(page.times(name).length > 0);
+    assert.deepEqual(page.times(name),[0]);
   });
 }
