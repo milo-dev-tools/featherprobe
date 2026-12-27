@@ -6,9 +6,13 @@
 
 ## 快速部署
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://fun.featherprobe.com/deploy)　[跳过检查，直达 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)
 
 全程可在浏览器内完成，无需安装命令行工具，也无需单独创建 D1、KV 或 R2。
+
+主按钮先打开 `fun.featherprobe.com/deploy`。浏览器从 GitHub Raw 读取公开的 `wrangler.toml`、`package.json` 和 `.dev.vars.example`。读取失败时只重试失败项，等待时间依次为 3、8、20 和 40 秒。检查通过后自动跳转至 Cloudflare。此时尚未创建资源。
+
+检查页不收集密码或令牌，向 GitHub 请求文件时不带 Cookie。访问检查页和下载文件时，对应服务会处理连接 IP。你也可以随时选择「直接打开 Cloudflare」。
 
 1. 点击上方按钮并登录 Cloudflare。在「Git 帐户」选择自己的 GitHub 账号，建议勾选「创建专用 Git 存储库」，将副本设为私有。
 2. 填写一个在你的 GitHub 和 Cloudflare 账号中都未使用的项目名称。保留默认构建和部署命令。自用面板建议关闭「启用预览构建」。
@@ -24,7 +28,10 @@
 
 ### 没看到两个密钥输入框怎么办？
 
-如果还停在「克隆存储库」，提示「解析 Wrangler 配置文件时出现问题」，请稍后从[官方仓库首页](https://github.com/milo-dev-tools/featherprobe)重新点击部署按钮。若持续失败，可先在 GitHub 上准备完整的仓库副本，再[直接连接仓库](#直接连接仓库)。请从已连接账号的列表中选取副本，「通过 Git URL 克隆公共存储库」仍会经过模板解析。
+如果还停在「克隆存储库」，提示「解析 Wrangler 配置文件时出现问题」，可能是 GitHub 文件下载失败。Cloudflare 会再次读取公开文件，检查页不能清除控制台缓存的错误响应。
+
+- **检查页显示 HTTP 503，或刚才已经报过错**　先等自动重试结束。若仍失败，建议约 5 分钟后重新打开[部署检查页](https://fun.featherprobe.com/deploy)。测试中浏览器曾将 503 缓存 5 分钟，刷新页面仍会读到旧错误。
+- **持续失败**　可先在 GitHub 上准备完整的仓库副本，再[直接连接仓库](#直接连接仓库)。请从已连接账号的列表中选取副本。「通过 Git URL 克隆公共存储库」仍会经过模板解析。
 
 如果 Worker 已部署，面板显示「部署配置未完成」，可直接在浏览器补齐密钥。
 

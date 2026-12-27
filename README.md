@@ -4,7 +4,7 @@
 
 **官网** [www.featherprobe.com](https://www.featherprobe.com) · [软件许可协议](LICENSE)
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)　[连接自己的 GitHub 仓库](docs/cloudflare-github.md#直接连接仓库)
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://fun.featherprobe.com/deploy)　[直达 Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe) · [连接自己的 GitHub 仓库](docs/cloudflare-github.md#直接连接仓库)
 
 **自托管的 Linux VPS 验机与监控面板。** 新机到手查 IP 和回程线路，日常看多台机器的负载和流量，出故障时把告警摘要发给服务商。
 
@@ -85,7 +85,7 @@ npm ci
 
 **方式一　通过 GitHub 快速部署，无需本地开发环境**
 
-1. 点击 [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)，连接 GitHub，选择未占用的 Worker 名。Cloudflare 会在你的 GitHub 账号下创建仓库副本。
+1. 点击 [Deploy to Cloudflare](https://fun.featherprobe.com/deploy)。浏览器检查三个公开文件后会自动打开 Cloudflare。也可以[跳过检查直接部署](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)。在 Cloudflare 连接 GitHub，选择未占用的项目名，建议勾选「创建专用 Git 存储库」。
 2. 用密码管理器生成两串不同的 64 位随机字母和数字，分别填入 `SESSION_SECRET` 和 `SETUP_TOKEN`，保存安装码后点击部署。
 3. 打开部署生成的 HTTPS 地址，输入 `SETUP_TOKEN`，设置管理员密码，阅读并勾选同意[软件许可协议 1.0](LICENSE)后保存。首次设置完成后可移除安装码，保留 `SESSION_SECRET`。
 

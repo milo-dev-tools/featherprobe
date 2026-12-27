@@ -6,7 +6,7 @@
 
 ## 部署面板
 
-1. 准备自己的 Cloudflare 和 GitHub 账号，点击 [Deploy to Cloudflare](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)。确认部署账号和 Worker 名称。保留默认的 `HUB` 绑定，它负责保存面板数据。基础监控无需另建 R2 存储桶。
+1. 准备自己的 Cloudflare 和 GitHub 账号，点击 [Deploy to Cloudflare](https://fun.featherprobe.com/deploy)。浏览器会先检查公开配置文件，再进入 Cloudflare。也可以[跳过检查直接部署](https://deploy.workers.cloudflare.com/?url=https://github.com/milo-dev-tools/featherprobe)。确认部署账号和 Worker 名称。保留默认的 `HUB` 绑定，它负责保存面板数据。基础监控无需另建 R2 存储桶。
 2. 用密码管理器分别生成两串不同的 64 位随机字母和数字。将 `SETUP_TOKEN` 用作首次安装码，`SESSION_SECRET` 用作会话密钥。两项都要妥善保管。
 3. 部署完成后，打开自己的 HTTPS 面板。填写安装码，设置 15 至 128 个字符的管理员口令，阅读并同意软件许可协议后保存。安装统计可单独选择，跳过不影响安装。
 4. 首次安装成功后可移除 `SETUP_TOKEN`。保留 `SESSION_SECRET`，更换它会使现有会话失效，并影响已保存的 OAuth 凭据。
