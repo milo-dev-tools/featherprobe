@@ -87,7 +87,8 @@ Linux Agent ── 出站 WSS ──► Worker + Hub ◄── WSS ── 浏览
 
 - Agent 连接 `/ws/agent`，以 `Authorization: Bearer <token>` 和 `X-Server-Id` 鉴权。首条 `hello` 包含主机名、操作系统、内核、CPU 和存活终端。Worker 根据 `request.cf` 和 `CF-Connecting-IP` 记录网络位置、运营商和出口 IP。
 - Agent 按[实际间隔](../server/README.md#指标上报间隔心跳)发送 `metrics`，包括 CPU、内存、磁盘、网络速率和累计量、负载、运行时间、TCP 连接数、进程数及 `latency_ms`。`iowait_pct` 和 `steal_pct` 来自 CPU 计数差，`cpu_psi`、`mem_psi`、`io_psi` 是 Linux PSI 的 `some avg10`。这五项都是 0 至 100 的百分比，无法采集时省略。
-- 登录后的节点快照和每次历史采样的 `metrics` 消息带有顶层 `traffic`。其中 `rx_bytes`、`tx_bytes`、`total_bytes` 为本期字节数，`observed_since`、`updated_at` 为毫秒时间戳，`start_date`、`next_date` 为北京时间日期，`partial` 标记不完整数据。字段缺省时沿用当前摘要，`null` 表示没有本期有效读数。公开状态墙不提供该字段。[流量周期](operations.md#本期流量)
+- Agent 0.17.0 起支持按网卡上报，`net_interfaces` 最多包含 32 组 `[网卡名,累计接收字节,累计发送字节]`。`net_default_interface` 是可选的 IPv4 默认路由提示。`net_interfaces_truncated` 表示列表不全。Hub 在历史采样时取选中网卡的计数，详情中的 `interfaces` 仅含名称。原有 `net_rx_total` 和 `net_tx_total` 仍统计全部非回环网卡。
+- 登录后的节点快照和每次历史采样的 `metrics` 消息带有顶层 `traffic`。其中 `rx_bytes`、`tx_bytes`、`total_bytes` 为本期字节数，`observed_since`、`updated_at` 为毫秒时间戳，`start_date`、`next_date` 按节点结算时区计算，`partial` 标记不完整数据。字段缺省时沿用当前摘要，`null` 表示没有本期有效读数。保存统计设置时，Hub 推送 `traffic_updated`，仅正在查看对应节点详情的浏览器附带 `daily_traffic`。公开状态墙不提供流量明细。[流量周期](operations.md#本期流量)
 - `POST /api/agent-release/check` 需登录，与 `GET /api/servers` 和浏览器快照共用 `agent_release`。检查完成时推送同名 WebSocket 消息。手动检查在 30 秒内复用结果。运行 `npm run test:releases` 验证发布流程，运行 `npm run test:usage` 验证流量统计。
 - [健康分](operations.md#健康分怎么算)共用 `server/public/health.js`。登录后的节点快照包含 `health_history`。每次 30 秒历史采样后，`metrics` 消息可在顶层附带更新的 `health_history`，包含 `observed_ms`、`offline_ms`、`outages` 和 `jitter_ms`。其余帧复用上次摘要。公开状态墙只增加 `health_score`。在 `server/` 下运行 `npm run test:health`，安装 Chrome 和 `playwright-core` 后可同时运行浏览器测试。
 - 浏览器带会话 Cookie 连接 `/ws/browser`。初始 `snapshot` 包含终端注册表，随后接收实时指标、上下线及告警事件。

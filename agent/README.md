@@ -4,7 +4,7 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 ## 安装和升级
 
-[Agent 0.16.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.16.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署见[接入第一台 VPS](../README.md#如何接入第一台-vps)。升级、离线安装及权限选项见[维护指南](../docs/operations.md)。版本与下载校验见[校验说明](../docs/github-releases.md)。
+[Agent 0.17.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.17.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署见[接入第一台 VPS](../README.md#如何接入第一台-vps)。升级、离线安装及权限选项见[维护指南](../docs/operations.md)。版本与下载校验见[校验说明](../docs/github-releases.md)。
 
 安装器将程序写入 `/usr/local/bin/featherprobe-agent`，通过 `featherprobe-agent.service` 加载 `/etc/featherprobe/agent.env`。测试节点请按[重新安装说明](../README.md#从测试版重新安装)操作。
 
@@ -18,11 +18,11 @@ Agent 0.15.0 起支持远程卸载，默认关闭。若需启用，请在标准�
 
 ## 插件
 
-Agent 0.16.0 支持[分地区测速 0.2.0](../plugins/regionspeed/README.md) 的社区下载。每次限一个社区地区，使用 IPv4，同一台 Agent 仍只运行一个任务。任务结束后可重新确认并立即测速，仍受每日配额限制。普通地点继续执行独立的 600 秒启动间隔。
+Agent 0.16.0 起支持[分地区测速 0.2.0](../plugins/regionspeed/README.md) 的社区下载。每次限一个社区地区，使用 IPv4，同一台 Agent 仍只运行一个任务。任务结束后可重新确认并立即测速，仍受每日配额限制。普通地点继续执行独立的 600 秒启动间隔。
 
 为防止确认被重复使用，Agent 需要在 `/run/featherprobe-regionspeed-community` 创建并锁定 root 私有目录。每次启动社区测速时，Agent 会清理已满 60 秒的运行编号摘要，最多保留 64 条记录。重启 Agent 不会清除这些记录。
 
-0.16.0 支持硬件测评 0.4.0、全国三网质量、TCP 回程线路检测、分地区测速、网络环境诊断和邮件可用性。插件单独安装，使用前请核对[版本要求](../docs/github-releases.md#当前版本)与[检测预算](../docs/plugin-checkup.md#预算和运行)。
+当前版本支持硬件测评 0.4.0、全国三网质量、TCP 回程线路检测、分地区测速、网络环境诊断和邮件可用性。插件单独安装，使用前请核对[版本要求](../docs/github-releases.md#当前版本)与[检测预算](../docs/plugin-checkup.md#预算和运行)。
 
 0.10.0 增加硬件测评能力 `plugin_benchmark_v1`。0.9.0 及更早版本不支持此能力。仅通过 WSS 连接且服务用户为 root 时声明。Agent 每次重新校验签名、版本、描述摘要、启用状态、规范化参数、预算和有效期。面板的逐次确认有效 60 秒，请保持节点时钟同步。节点级冷却为 600 秒，进程内使用单调时钟，同时以 `/run/featherprobe-benchmark` 私有空目录的修改时间跨 Agent 重启限频。服务需要该目录的创建和修改权限。
 
@@ -168,6 +168,16 @@ TLS+WebSocket（ws 明文目标同样走隧道）：
   uptime（`/proc/uptime`）、`tcp_conn` 为 `/proc/net/tcp{,6}` 中 ESTABLISHED
   （状态 `01`）连接数、`process_count` 为 `/proc` 下数字目录数。IPv4 和 IPv6
   连接表共用 8 KiB 缓冲区，逐块读取，每次上报均重新统计。
+- Agent 0.17.0 起支持[选择单张网卡统计流量](../docs/operations.md#近-7-天流量)。读取成功时，
+  每帧 `metrics` 附带 `net_interfaces`，每项为 `[网卡名, 累计接收字节, 累计发送字节]`。
+  有 Docker 网桥、虚拟网卡或隧道时，同一次传输可能经过多个接口。对账时请按服务商的
+  计费方式选择实际出口。选择网卡不改变原有的全机速率和累计收发字段。
+- 网卡列表最多 32 项。名称仅支持 1 至 15 个 ASCII 字母、数字、下划线、点或连字符，
+  排除 `lo`、`.` 和 `..`。列表放不下或遇到不支持的名称时会上报
+  `net_interfaces_truncated: true`，汇总值仍包含所有非 `lo` 接口。读取失败时省略列表。
+  Agent 每 30 秒最多检查一次 `/proc/net/route`。若可用 IPv4 默认路由中最低 metric
+  只对应一张可选网卡，优先保留它并用 `net_default_interface` 提示。此提示不保证
+  对应服务商计费网卡。网卡明细不包含 IP、网关或 MAC 地址。
 - 健康分采样使用同一组 `/proc/stat` 计数差，`cpu_pct`、`iowait_pct`、`steal_pct`
   分别表示 CPU 使用率、I/O 等待和虚拟机 CPU 被抢占的时间百分比。没有有效差值、计数
   倒退或读取失败时省略这三项，已有 CPU 异常会等到下一次有效采样再判断是否恢复。

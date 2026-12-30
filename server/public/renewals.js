@@ -187,6 +187,7 @@ window.renewalUI = (() => {
   function edit(id) {
     if (!state.servers.has(id)) return;
     openDetail(id, "settings");
+    window.openNodeSection?.("renewal");
     date.focus({preventScroll:true});
     el("d-renewal").scrollIntoView({block:"nearest"});
   }
@@ -338,14 +339,22 @@ window.renewalUI = (() => {
     submit({...fields, renewal_previous:editor.original || null}, date.value || null);
   };
 
-  confirmRenewal.onclick = () => {
+  confirmRenewal.onclick = async () => {
     if (!editor || confirmRenewal.disabled || !editor.plan) return;
-    const next = advanceDue(editor.plan,editor.original);
+    const target = editor;
+    const server = state.servers.get(target.id);
+    if (!server) return;
+    const {name} = server;
+    const next = advanceDue(target.plan,target.original);
     if (!next) { error.textContent = "日期超出范围，请手动修改。"; return; }
-    const name = state.servers.get(editor.id)?.name;
-    if (window.confirm(`确认「${name}」已在服务商处续费？\n到期日将从 ${editor.original} 顺延至 ${next}。\n此操作只更新提醒，不会扣款。`)) {
-      submit({renewal_confirm:editor.original}, next);
-    }
+    if (!await window.confirmAction({
+      title:"已在服务商处续费？", subject:name, confirmLabel:"确认已续费",
+      message:`到期日将从 ${target.original} 顺延至 ${next}。\n此操作只更新提醒，不会扣款。`,
+    })) return;
+    const latest = state.servers.get(target.id);
+    if (target !== editor || confirmRenewal.disabled || !state.loggedIn || state.detailId !== target.id ||
+        state.detailTab !== "settings" || !latest || latest.name !== name || signature(latest) !== target.key) return;
+    submit({renewal_confirm:target.original}, next);
   };
 
   async function submit(body, value) {

@@ -231,11 +231,11 @@ test("CF usage requires explicit informed consent for direct and relay flows, su
   await page.click('[data-usage-day="yesterday"]');
   await visible('#usage-stamp:text("全天")');
   assert.equal(days.at(-1),"yesterday");
-  page.once("dialog",d=>d.dismiss());
   await page.click("#usage-disconnect");
+  await page.click("#action-confirm-cancel");
   assert.equal(posts.at(-1)[0],"select");
-  page.once("dialog",d=>d.accept());
   await page.click("#usage-disconnect");
+  await page.click("#action-confirm-accept");
   await visible("#usage-start");
   assert.deepEqual(posts.at(-1),["disconnect","POST",{}]);
   assert.match(await page.innerText("#usage-feedback"),/撤销/);

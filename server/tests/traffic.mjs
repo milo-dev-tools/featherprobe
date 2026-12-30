@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { recordTraffic, trafficCycle, trafficPoint, trafficSummary } from "../src/traffic.js";
+import { recordTraffic, trafficCycle, trafficDays, trafficPoint, trafficSummary } from "../src/traffic.js";
 
 const time = date => Date.parse(date + "T00:00:00+08:00");
 const start = time("2026-03-01");
@@ -97,4 +97,114 @@ test("daily storage is bounded independently of seven-day metric retention", () 
   assert.equal(state.days[0][0], start + 68 * day);
   state = recordTraffic(state, point(start + 200 * day, 800, 900));
   assert.equal(state.days.length, 1);
+});
+
+test("the seven Beijing calendar days include today and distinguish missing intervals from measured zeroes", () => {
+  const jan = time("2027-01-01");
+  const empty = trafficDays(null, jan);
+  assert.deepEqual(empty.map(d => d.date), [
+    "2027-01-01", "2026-12-31", "2026-12-30", "2026-12-29", "2026-12-28", "2026-12-27", "2026-12-26",
+  ]);
+  for (const {date, ...reading} of empty)
+    assert.deepEqual(reading, { rx_bytes: null, tx_bytes: null, total_bytes: null, partial: false });
+  let state = recordTraffic(null, point(jan + 1_000, 400, 60));
+  assert.deepEqual(trafficDays(state, jan + 1_000), empty);
+  state = recordTraffic(state, point(jan + 31_000, 400, 60));
+  assert.deepEqual(trafficDays(state, jan + 31_000)[0],
+    { date: "2027-01-01", rx_bytes: 0, tx_bytes: 0, total_bytes: 0, partial: true });
+  assert.ok(trafficDays(state, jan + 7 * day).every(d => d.total_bytes === null));
+});
+
+test("a purchase-day reset leaves yesterday visible, including the midnight split, even after eviction", () => {
+  let state = recordTraffic(null, point(start - day, 100, 50));
+  state = recordTraffic(state, point(start - 10_000, 140, 70));
+  assert.equal(trafficDays(state, start - 10_000)[0].partial, false);
+  assert.equal(trafficSummary(state, null, start), null);
+  const offline = trafficDays(state, start);
+  assert.equal(offline[0].total_bytes, null);
+  assert.equal(offline[1].total_bytes, 60);
+  assert.equal(offline[1].partial, true);
+  state = recordTraffic(state, point(start + 20_000, 170, 85));
+  const days = trafficDays(JSON.parse(JSON.stringify(state)), start + 20_000);
+  assert.deepEqual(days.slice(0, 2), [
+    { date: "2026-03-01", rx_bytes: 20, tx_bytes: 10, total_bytes: 30, partial: false },
+    { date: "2026-02-28", rx_bytes: 50, tx_bytes: 25, total_bytes: 75, partial: false },
+  ]);
+  assert.equal(trafficSummary(state, "2025-01-01", start + 20_000).total_bytes, 30);
+  assert.equal(trafficSummary(state, "2025-01-18", start + 20_000).total_bytes, 105);
+  assert.equal(trafficDays(state, start + 140_001)[0].partial, true);
+  assert.equal(trafficDays(state, start + 140_001)[1].partial, false);
+});
+
+test("a long gap stays in the billing cycle without polluting either day or filling intervening dates", () => {
+  let state = recordTraffic(null, point(start - day, 100, 50));
+  state = recordTraffic(state, point(start - 60_000, 200, 80));
+  state = recordTraffic(state, point(start + day + 10_000, 9200, 580));
+  state = recordTraffic(state, point(start + day + 40_000, 9212, 588));
+  const now = state.point[0];
+  const days = trafficDays(JSON.parse(JSON.stringify(state)), now);
+  assert.deepEqual(days.slice(0, 3), [
+    { date: "2026-03-02", rx_bytes: 12, tx_bytes: 8, total_bytes: 20, partial: true },
+    { date: "2026-03-01", rx_bytes: null, tx_bytes: null, total_bytes: null, partial: false },
+    { date: "2026-02-28", rx_bytes: 100, tx_bytes: 30, total_bytes: 130, partial: true },
+  ]);
+  assert.equal(trafficSummary(state, "2025-01-18", now).total_bytes, 9_650);
+  assert.equal(trafficSummary(state, null, now).total_bytes, 20);
+});
+
+test("a reboot across midnight marks both days partial and later resets do not spoil a complete prior day", () => {
+  let state = recordTraffic(null, point(start - day, 100, 50, 600));
+  state = recordTraffic(state, point(start - 20_000, 300, 80, 86980));
+  const rebooted = recordTraffic(state, point(start + 20_000, 120, 60, 30));
+  assert.deepEqual(trafficDays(rebooted, start + 20_000).slice(0, 2).map(d => [d.total_bytes, d.partial]),
+    [[120, true], [290, true]]);
+  state = recordTraffic(state, point(start + 20_000, 330, 90, 87020));
+  state = recordTraffic(state, point(start + 50_000, 30, 100, 87050));
+  assert.deepEqual(trafficDays(state, start + 50_000).slice(0, 2).map(d => [d.total_bytes, d.partial]),
+    [[30, true], [250, false]]);
+});
+
+test("legacy history retains ordinary days, but an old unquantifiable cross-day delta is hidden", () => {
+  const state = { point: point(start + 120_000, 5000, 400), days: [
+    [start - 2 * day, 100, 20, start - 2 * day, false],
+    [start - day, 4500, 200, start - day, false],
+    [start, 18, 6, start + 90_000, true],
+  ] };
+  assert.deepEqual(trafficDays(state, state.point[0]).slice(0, 3).map(d => [d.total_bytes, d.partial]),
+    [[24, true], [null, false], [120, false]]);
+  assert.equal(trafficSummary(state, "2025-01-18", state.point[0]).total_bytes, 4844);
+  state.days[2][3] = start;
+  assert.equal(trafficDays(state, state.point[0])[1].total_bytes, 4700,
+    "a legacy reset after midnight should not hide yesterday");
+});
+
+test("billing periods, day labels and midnight splits use the same fixed offset", () => {
+  for (const offset of [-720, -210, 0, 345, 480, 840]) {
+    const reset = Date.UTC(2028, 1, 29) - offset * 60_000;
+    const plan = "2025-01-31";
+    let state = recordTraffic(null,point(reset - 60_000,100,160),offset);
+    assert.equal(trafficSummary(state,plan,reset-1,offset).start_date,"2028-01-31");
+    assert.equal(trafficSummary(state,plan,reset,offset),null);
+    state = recordTraffic(state,point(reset - 20_000,120,170),offset);
+    state = recordTraffic(state,point(reset + 10_000,180,200),offset);
+    const period = trafficSummary(state,plan,reset + 10_000,offset);
+    assert.equal(period.total_bytes,30);
+    assert.equal(period.observed_since,reset);
+    assert.equal(period.next_date,"2028-03-31");
+    assert.deepEqual(trafficDays(state,reset + 10_000,offset).slice(0,2).map(d=>[d.date,d.total_bytes]),
+      [["2028-02-29",30],["2028-02-28",90]]);
+  }
+});
+
+test("a paused ledger cannot inherit a new device's counters or imply a measured zero", () => {
+  let s = recordTraffic(null, point(start, 10, 5));
+  s = recordTraffic(s, point(start + 120_000, 1e6, 2e6),480,true);
+  assert.equal(trafficDays(s,s.point[0])[0].total_bytes,null);
+  s = recordTraffic(s, point(start + 150_000, 1e6+5, 2e6+1));
+  s = recordTraffic(s, point(start + day + 30_000, 3e6, 4e6),480,true);
+  const daily = trafficDays(s,s.point[0]);
+  assert.equal(daily[1].total_bytes,6);
+  assert.equal(daily[1].partial,true);
+  assert.equal(daily[0].total_bytes,null);
+  assert.equal(trafficSummary(s,null,s.point[0]).total_bytes,6);
 });

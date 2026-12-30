@@ -1,0 +1,144 @@
+/* Keep the glass blur on the stationary overlay, outside the scrolling form. */
+#settings-modal {
+  --pref-section-gap: 30px;
+  --pill-idle-bg: transparent;
+  --pill-idle-fg: var(--sub);
+  --pill-selected-bg: var(--link);
+  --pill-accent-bg: var(--light);
+  --pill-accent-fg: var(--link);
+}
+#settings-modal :is(.settings-card, .btn, input, select, th) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#settings-modal .settings-card {
+  background: var(--glass-pop);
+  border-radius: 22px;
+}
+#settings-modal:not([data-setup]) .settings-card {
+  width: min(992px, 100%);
+  height: min(704px, 92dvh);
+}
+#settings-modal .pref-body {
+  min-height: 0;
+  scrollbar-gutter: stable;
+  scroll-padding-block: 24px;
+  padding: 34px clamp(32px, 4vw, 48px) 40px;
+  font-variant-numeric: tabular-nums;
+}
+#settings-modal .pref-close { z-index: 1; }
+#settings-modal :is(.pref-page > h2, .usage-tools h2) {
+  font-size: 23px;
+  line-height: 32px;
+}
+#settings-modal .pref-page > h2 { margin-bottom: var(--pref-section-gap); }
+#settings-modal h3 { font-size: 16px; }
+#settings-modal .pref-page :is(.pref-help, .pref-row p, .pref-rule p, .pref-link, .pref-info) {
+  font-size: 14px;
+  line-height: 1.7;
+}
+#settings-modal .pref-rule {
+  margin-top: var(--pref-section-gap);
+  padding-top: var(--pref-section-gap);
+}
+#settings-modal .pref-page label:not(.report-picker label, .pref-switch) {
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+#settings-modal :is(#tg-notify-form, #tg-bot-fields, #totp-off-area, #alert-form .pref-rule) > label:not(.pref-switch) {
+  margin-block: 20px;
+}
+#settings-modal .pref-switch { color: var(--ink); line-height: 1.6; }
+#settings-modal .pref-switch input:checked { background: var(--link); }
+#settings-modal .pref-page :is(input:not([type=checkbox], [type=radio]), select) {
+  min-height: 44px;
+  border-radius: 12px;
+  margin-top: 9px;
+}
+#settings-modal .pref-page .btn { min-height: 42px; font-size: 14px; }
+#settings-modal .settings-grid { gap: 18px 24px; margin-block: 22px; }
+#settings-modal .settings-actions { margin-top: 24px; gap: 12px; }
+#settings-modal .report-editor { gap: 14px; margin-block: 20px 12px; }
+#settings-modal .report-picker span { min-height: 38px; }
+#settings-modal .project-heading { flex-wrap: wrap; }
+#settings-modal #project-versions article { padding: 18px 20px; margin-top: 18px; }
+#settings-modal #project-versions .project-picker { margin-block: 16px 8px; gap: 12px; }
+#settings-modal #project-versions .project-picker select { margin-top: 0; }
+#settings-modal .usage-methods { margin-top: 22px; gap: 18px; }
+#settings-modal .usage-tools { padding-right: 0; }
+#settings-modal .usage-meta { margin-bottom: 24px; }
+#settings-modal .tg-bot { background: var(--light); border-color: var(--line); }
+#settings-modal .pref-buttons { gap: 10px; }
+#settings-modal .pref-flag:not(.is-on) { color: var(--sub); }
+#settings-modal :is(#agent-update-count, .pref-badge) {
+  background: transparent;
+  padding: 0;
+  color: var(--sub);
+}
+#settings-modal :is(#agent-update-count, .pref-badge)::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--weak);
+}
+#settings-modal .pref-badge.is-on::before { background: var(--green); }
+#settings-modal #agent-update-count[data-pill=info]::before { background: var(--link); }
+
+@media (min-width: 761px) {
+  #settings-modal:not([data-setup]) .settings-card {
+    grid-template-columns: clamp(184px, 21vw, 218px) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  #settings-modal .pref-rail { padding: 34px 18px 24px; gap: 30px; overflow-y: auto; }
+  #settings-modal #pref-tabs { gap: 8px; }
+  #settings-modal .pref-rail button { min-height: 46px; gap: 14px; }
+  /* Scrolling content must clear the close button even when the title scrolls away. */
+  #settings-modal .pref-close { right: 16px; top: 28px; }
+  #settings-modal .pref-body { padding-right: 64px; }
+  #settings-modal .pref-row { gap: 20px; padding-block: 30px; }
+}
+@media (min-width: 761px) and (max-height: 510px) {
+  #settings-modal .pref-rail { padding: 12px; gap: 8px; }
+  #settings-modal #pref-tabs { gap: 3px; }
+  #settings-modal .pref-rail button { min-height: 36px; }
+}
+@media (max-width: 760px) {
+  #settings-modal { --pref-section-gap: 24px; }
+  #settings-modal:not([data-setup]) .settings-card { height: 100%; max-height: 840px; }
+  #settings-modal .pref-body { padding: 24px clamp(18px, 5vw, 32px) 32px; }
+  #settings-modal :is(.pref-page > h2, .usage-tools h2) { font-size: 20px; line-height: 28px; }
+  #settings-modal .usage-tools { flex-wrap: wrap; }
+  #settings-modal .pref-page .btn { min-height: 44px; }
+  #settings-modal .report-picker span { min-height: 44px; }
+  /* Setup hides the navigation rail that normally holds the mobile close button. */
+  #settings-modal[data-setup] .pref-body { margin-top: 56px; padding-top: 14px; }
+  #settings-modal[data-setup] .pref-page > h2 { position: absolute; top: 18px; margin: 0; }
+}
+@media (max-width: 570px) {
+  #settings-modal { padding: 6px; }
+  #settings-modal .settings-card { border-radius: 16px; }
+  #settings-modal .pref-rail { padding-inline: 8px; }
+  #settings-modal #pref-heading { padding-left: 10px; }
+  #settings-modal #pref-tabs { grid-template-columns: 1.24fr repeat(4, minmax(0, 1fr)); }
+  #settings-modal #pref-tabs button { font-size: clamp(12px, 3.5vw, 14px); padding: 0; }
+  #settings-modal .pref-row { padding-block: 24px; gap: 16px; }
+  #settings-modal .report-editor .btn { width: 100%; }
+  #settings-modal #project-versions article { padding: 16px; }
+  #settings-modal .pref-info { grid-template-columns: auto minmax(0, 1fr); }
+}
+@media (max-width: 380px) {
+  #settings-modal .usage-tools h2 { flex-basis: 100%; }
+  #settings-modal .pref-info { grid-template-columns: 1fr; row-gap: 4px; }
+  #settings-modal .pref-info dt:not(:first-child) { margin-top: 14px; }
+  #settings-modal .pref-info dd { text-align: left; }
+}
+@media (min-width: 571px) and (max-width: 760px) and (max-height: 480px) {
+  #settings-modal .pref-rail { padding: 8px 138px 8px 12px; }
+  #settings-modal :is(#pref-heading, #pref-tabs svg) { display: none; }
+  #settings-modal :is(.pref-signout, .pref-close) { top: 8px; }
+}

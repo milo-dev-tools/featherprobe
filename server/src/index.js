@@ -45,6 +45,7 @@ import { PanelProject } from "./project.js";
 import { ProjectCatalog } from "./project-catalog.js";
 import { syncMetricDemand, updateMetricView } from "./metric-demand.js";
 import { MetricHistory } from "./metric-history.js";
+import { trafficSettings, validateSettings } from "./traffic-meter.js";
 import { HealthHistory } from "./health-history.js";
 import { CloudflareUsage } from "./usage.js";
 import { UsageOAuth, usageReturn } from "./usage-oauth.js";
@@ -368,17 +369,22 @@ export class Hub {
       .find((ws) => ws.readyState === 1) || null;
   }
 
-  broadcastToBrowsers(obj, excludeWs = null) {
+  broadcastToBrowsers(obj, excludeWs = null, detailFields = null) {
     const browsers = this.ctx.getWebSockets("browser");
     if (!browsers.length) return;
     const text = JSON.stringify(obj);
+    let detailText;
     for (const ws of browsers) {
       if (ws === excludeWs) continue;
-      if (!(ws.deserializeAttachment()?.expires > Date.now())) {
+      const att = ws.deserializeAttachment();
+      if (!(att?.expires > Date.now())) {
         try { ws.close(4001, "session expired"); } catch { /* already closed */ }
         continue;
       }
-      try { ws.send(text); } catch { /* socket going away */ }
+      // Build the larger frame at most once, only for this node's viewers.
+      const detailed = detailFields && att.visible && att.detail === obj.server_id;
+      if (detailed) detailText ??= JSON.stringify({ ...obj, ...detailFields() });
+      try { ws.send(detailed ? detailText : text); } catch { /* socket going away */ }
     }
   }
 
@@ -680,10 +686,11 @@ export class Hub {
       return this.handleReissueInstall(reissue[1],request,url,session);
     }
 
-    const m = path.match(/^\/api\/servers\/([^/]+)(\/history)?$/);
+    const m = path.match(/^\/api\/servers\/([^/]+)(\/history|\/traffic)?$/);
     if (m) {
       const id = decodeURIComponent(m[1]);
       if (m[2] === "/history" && method === "GET") return this.handleHistory(id, url);
+      if (m[2] === "/traffic" && method === "PUT") return this.handlePutTraffic(id, request, session);
       if (!m[2] && method === "PATCH") return this.handlePatchServer(id, request, session);
       if (!m[2] && method === "DELETE") return this.handleDeleteServer(id, request, session);
     }
@@ -1408,11 +1415,48 @@ export class Hub {
     return json(this.metrics.overview(Date.now()));
   }
 
+  async handlePutTraffic(id, request, session) {
+    const body = await readPluginBody(request);
+    if (!this.auth.active(session.id)) return json({error:"unauthorized"}, 401);
+    const row = this.serverRow(id);
+    if (!row) return json({error:"server not found"}, 404);
+    const current = this.metrics.trafficStateFor(row);
+    const target = {server_id:id, server_name:row.name};
+    const ctx = this.audit.context(request, session);
+    const error = validateSettings(body, current);
+    if (error) {
+      this.audit.record(ctx, "operation", "server.traffic", "failed", {...target, detail:{reason:error}});
+      return json({error}, error === "traffic_interface_unavailable" ? 409 : 400);
+    }
+    const prev = trafficSettings(current);
+    const changed = prev.offset_minutes !== body.offset_minutes || prev.interface !== body.interface;
+    const now = Date.now();
+    if (changed) {
+      this.metrics.changeTraffic(id, current, body, now);
+      const description = s => (s.interface ?? "全部网卡") + " · UTC " +
+        (s.offset_minutes >= 0 ? "+" : "") + s.offset_minutes / 60;
+      this.audit.record(ctx, "operation", "server.traffic", "success", {...target,
+        detail:{from:description(prev), to:description(body)}});
+    }
+    const fresh = changed ? this.serverRow(id) : row;
+    const traffic = this.metrics.traffic(fresh, now);
+    const daily_traffic = this.metrics.dailyTraffic(fresh, now);
+    if (changed) this.broadcastToBrowsers({type:"traffic_updated", server_id:id, traffic},
+      null, () => ({daily_traffic}));
+    return json({traffic, daily_traffic});
+  }
+
   handleHistory(id, url) {
     const row = this.serverRow(id);
     if (!row) return json({ error: "server not found" }, 404);
+    const now = Date.now();
+    const daily = url.searchParams.get("traffic") === "daily" && this.metrics.dailyTraffic(row, now);
+    // A date change or retry needs just the counters, not the chart samples.
+    if (daily && !url.searchParams.has("hours")) return json({ server_id: id, daily_traffic: daily });
     const hours = Math.min(168, Math.max(1, num(url.searchParams.get("hours"), 24)));
-    return json(this.metrics.history(row, hours, Date.now()));
+    const result = this.metrics.history(row, hours, now);
+    if (daily) result.daily_traffic = daily;
+    return json(result);
   }
 
   // -- Agent WebSocket ---------------------------------------------------------
@@ -2019,7 +2063,8 @@ export class Hub {
     const sampled = this.metrics.store(serverId, receivedAt, data, ws, msg);
     const health_history = sampled ? this.health.sampled(serverId, receivedAt, data.latency_ms) : undefined;
     const traffic = sampled ? this.metrics.trafficFor(serverId, receivedAt) : undefined;
-    this.broadcastToBrowsers({ type: "metrics", server_id: serverId, data, health_history, traffic });
+    this.broadcastToBrowsers({ type: "metrics", server_id: serverId, data, health_history, traffic },
+      null, sampled ? () => ({ daily_traffic: this.metrics.dailyTraffic({ id: serverId }, receivedAt) }) : null);
     this.checkMetricAlerts(serverId, data);
   }
 

@@ -62,8 +62,14 @@ async function replay(req) {
         const frame = alarm ? hot : normal;
         frame.net_rx_total = 900000 + s * frame.net_rx_bps;
         frame.net_tx_total = 500000 + s * frame.net_tx_bps;
+        frame.net_interfaces = [["eth0", frame.net_rx_total - 100, frame.net_tx_total - 50], ["docker0",100,50]];
+        frame.net_default_interface = "eth0";
         frame.uptime_sec = s + 100;
         this.onAgentMetrics(id, frame, mode === "baseline" ? null : ws);
+        if (s === 0 && focused) {
+          this.metrics.changeTraffic(id, this.metrics.trafficStateFor(this.serverRow(id)),
+            {interface:"eth0",offset_minutes:0}, now);
+        }
         stats.frames++;
       }
     }

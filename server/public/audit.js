@@ -21,7 +21,7 @@ window.auditUI = (() => {
     "server.reissue_install":"重新生成安装命令", "server.uninstall":"彻底卸载 Agent",
     "server.renewal":"修改续费提醒", "server.renewal_notify":"发送续费提醒",
     "server.renewal_confirm":"确认已续费", "server.renewal_roll":"自动顺延提醒日期",
-    "server.group":"调整服务器分组", "reporting.default":"修改默认上报间隔",
+    "server.group":"调整服务器分组", "server.traffic":"修改流量统计设置", "reporting.default":"修改默认上报间隔",
     "reporting.node":"修改节点上报间隔", "reporting.applied":"确认上报间隔",
     "alerts.update":"修改告警设置", "alerts.test":"测试告警通知",
     "terminal.enable":"开启终端权限", "terminal.disable":"关闭终端权限",

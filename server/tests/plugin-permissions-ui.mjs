@@ -40,6 +40,55 @@ test("permission badges require version-bound profiles and never authorize the o
   assert.equal(ui.pluginInfo(null,load).unsupported,true);
 });
 
+test("plugin consent discloses network access and expires when the node or requested action changes",async () => {
+  const listener = {addEventListener(){}};
+  const node = {id:"jp",name:"东京",online:true,hello:{arch:"aarch64",agent_version:"0.16.0",
+    plugins:[],plugins_reported_at:1,capabilities:["plugins_v1","plugin_generic_v1","plugin_manage_v1",
+      "plugin_install_v1","plugin_benchmark_v1","plugin_regionspeed_pool_v1"]}};
+  const state = {loggedIn:true,servers:new Map([[node.id,node]])};
+  const prompts = [], requests = [], notices = [];
+  const ui = vm.createContext({
+    window:{...listener,async confirmAction(options) { prompts.push(options); return false; }},
+    document:{...listener,getElementById:()=>listener},state,loginGeneration:1,scheduleRender(){},
+    api:async path => { requests.push(path); return fixture; },toast:text=>notices.push(text),
+  });
+  vm.runInContext(await readFile(new URL("../public/plugins.js",import.meta.url),"utf8"),ui);
+  await ui.pluginCatalog();
+  for (const [slug,warning] of [
+    ["regionspeed",/network\.bulk.*合计上限[\s\S]*调度服务和社区测速点均可见节点出口 IP/],
+    ["ipquality",/第三方服务发送本机公网 IP/],
+    ["mailcheck",/SMTP 欢迎语.*不登录、不发信.*ipify.*公共 DNS.*ipto.*可见出口 IP/],
+    ["netdiag",/ipify 和 RIPEstat.*Cloudflare 和 Google.*STUN.*可见节点出口 IP/],
+  ]) {
+    const plugin = fixture.plugins.find(p=>p.id==="featherprobe-"+slug);
+    const {id,version,schema_version,descriptor_sha256} = plugin;
+    node.hello.plugins = [{id,version,schema_version,descriptor_sha256,enabled:false}];
+    await ui.changePlugin(node.id,id,"enable");
+    const prompt = prompts.pop();
+    assert.ok(prompt.title.includes(plugin.name) && prompt.subject.includes(node.name));
+    assert.match(prompt.message,warning);
+    assert.equal(prompt.confirmLabel,"确认启动");
+  }
+  const changes = [
+    current => { current.name = "大阪"; },
+    current => { current.hello.arch = "x86_64"; },
+    current => { current.hello.plugins[0].enabled = true; },
+    current => { current.hello.capabilities = []; },
+  ];
+  for (const mutate of changes) {
+    const current = structuredClone(node);
+    state.servers.set(node.id,current);
+    const consent = Promise.withResolvers();
+    ui.window.confirmAction = () => consent.promise;
+    const change = ui.changePlugin(node.id,current.hello.plugins[0].id,"enable");
+    mutate(current);
+    consent.resolve(true);
+    await change;
+  }
+  assert.equal(notices.length,changes.length);
+  assert.deepEqual(requests,["/api/plugins"]);
+});
+
 let chromium;
 try { ({chromium} = createRequire(import.meta.url)("playwright-core")); }
 catch(e) { if (e.code !== "MODULE_NOT_FOUND") throw e; }

@@ -21,7 +21,7 @@ try {
 <link rel="stylesheet" href="/capsules.css">
 <link rel="stylesheet" href="/plugin-icons.css">
 <link rel="stylesheet" href="/style.css">
-<link rel="stylesheet" href="/workspace.css?v=20261226-usage1">
+<link rel="stylesheet" href="/workspace.css?v=20261230-daily2">
 <link rel="stylesheet" href="/plugins.css">
 <link rel="stylesheet" href="/briefs.css">
 <link rel="stylesheet" href="/plugin-store.css">
@@ -38,6 +38,8 @@ try {
 <!-- Glass 主题覆盖层（可整体移除回退到默认扁平主题） -->
 <link rel="stylesheet" href="/glass-theme.css?v=20261226n">
 <link rel="stylesheet" href="/health.css">
+<link rel="stylesheet" href="/node-panel.css?v=1">
+<link rel="stylesheet" href="/preferences-layout.css?v=1">
 </head>
 <body>
 <div class="orbs" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span><span class="orb o4"></span></div>
@@ -397,8 +399,66 @@ try {
     <button class="pill" role="tab" aria-selected="false" data-detail-tab="settings">设置</button>
   </nav>
 
+  <div id="drawer-scroll">
   <section class="d-panel" data-detail-panel="overview">
     <div class="d-metrics" id="d-metrics"></div>
+    <details class="d-metric daily-traffic" id="daily-traffic">
+      <summary><strong>近 7 天流量</strong><span id="daily-yesterday"></span></summary>
+      <div id="daily-message" role="status">正在读取流量…</div>
+      <button class="btn hidden" type="button" id="daily-retry">重新加载</button>
+      <div id="daily-body" class="hidden">
+        <div class="daily-head">
+          <span><span id="daily-scope"></span><span id="daily-updated"></span></span>
+          <div class="daily-tools">
+            <button type="button" id="daily-toggle" aria-controls="daily-settings" aria-expanded="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-sliders-horizontal"/></svg>统计设置
+            </button>
+            <select aria-label="每日流量单位" id="daily-unit" aria-describedby="daily-units">
+              <option value="GiB">GiB（1024）</option>
+              <option value="GB">GB（1000）</option>
+            </select>
+          </div>
+        </div>
+        <div id="daily-paused" role="status"></div>
+        <div id="daily-settings" class="hidden">
+          <div class="daily-controls">
+            <label>统计网卡<select id="daily-interface" aria-describedby="daily-interfaces-note"></select></label>
+            <label>结算时区<select id="daily-offset" aria-describedby="daily-offset-note"></select></label>
+            <button type="button" id="daily-save" class="btn primary" disabled>保存设置</button>
+          </div>
+          <div id="daily-interfaces-note"></div>
+          <div id="daily-offset-note">按固定时区零点结算，不跟随夏令时。仅影响本节点每日和本期流量，续费提醒与实时速率不变。</div>
+          <div>新设置从首次采样开始统计。切回全部网卡与北京时间，可查看原有记录。</div>
+          <div id="daily-save-status" role="status"></div>
+        </div>
+        <table aria-label="每日流量">
+          <thead><tr>
+            <th scope="col">日期</th><th scope="col" class="daily-chart">流量分布</th>
+            <th scope="col"><span class="traffic-down">↓ 下行</span></th>
+            <th scope="col"><span class="traffic-up">↑ 上行</span></th>
+            <th scope="col">合计</th>
+          </tr></thead>
+          <tbody id="daily-rows"></tbody>
+        </table>
+        <div class="daily-note" id="daily-note"></div>
+        <div class="daily-compare">
+          <strong>和服务商对账</strong>
+          <div id="daily-units">1 GiB = 2³⁰ 字节，1 GB = 10⁹ 字节。请按服务商实际换算方式选择单位。</div>
+          <div class="daily-fields">
+            <select id="daily-date" aria-label="对账日期"></select>
+            <select id="daily-direction" aria-label="计费方向">
+              <option value="total_bytes">双向合计</option>
+              <option value="tx_bytes">仅上行</option>
+              <option value="rx_bytes">仅下行</option>
+            </select>
+            <div><input id="daily-bill" type="text" inputmode="decimal" autocomplete="off"
+              maxlength="24" placeholder="服务商显示的用量" aria-label="服务商显示的用量">
+              <span id="daily-bill-unit"></span></div>
+          </div>
+          <output id="daily-difference" for="daily-date daily-direction daily-bill daily-unit"></output>
+        </div>
+      </div>
+    </details>
     <div class="chart-head">
       <h3>趋势（24 小时）</h3>
       <div class="legend"><span class="lg cpu">CPU</span><span class="lg mem">内存</span><span class="lg net">网络</span></div>
@@ -408,8 +468,10 @@ try {
       <div id="d-chart-empty" class="chart-empty hidden">暂无历史数据（指标每 30 秒入库一条）</div>
       <div id="d-chart-tooltip" class="chart-tooltip hidden"></div>
     </div>
-    <h3>系统信息</h3>
-    <dl class="sysinfo" id="d-sysinfo"></dl>
+    <details class="node-section" id="d-system">
+      <summary><svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-server"/></svg>系统信息<span id="d-system-summary"></span></summary>
+      <dl class="sysinfo" id="d-sysinfo"></dl>
+    </details>
     <div class="d-overview-actions">
       <button class="btn" id="d-plugins" data-detail-goto="plugins">验机与插件</button>
       <button class="btn" id="d-share-btn">生成分享卡</button>
@@ -452,38 +514,24 @@ try {
   </section>
 
   <section class="d-panel hidden" data-detail-panel="settings">
-    <h3>基本信息</h3>
-    <label>服务器名称
-      <span class="group-edit">
-        <input id="d-rename" type="text" maxlength="64" placeholder="服务器名称">
-        <button class="btn" id="d-rename-save">保存名称</button>
-      </span>
-    </label>
-    <label>分组
-      <span class="group-edit">
-        <input id="d-group" type="text" list="group-list" placeholder="未分组（输入新分组名可新建）" maxlength="64">
-        <button class="btn" id="d-group-save">保存分组</button>
-      </span>
-    </label>
-
-    <section id="d-renewal" aria-labelledby="d-renewal-title">
-      <h3 id="d-renewal-title">续费提醒 <span id="d-renewal-status" class="hidden"></span></h3>
-      <div class="renewal-fields" id="d-renewal-fields"></div>
-      <div id="d-renewal-extend" class="hidden">
-        <span>从原到期日顺延</span>
-        <button type="button" data-months="1">1 个月</button>
-        <button type="button" data-months="3">3 个月</button>
-        <button type="button" data-months="12">1 年</button>
+    <div class="node-basic">
+      <div class="node-basic-head">
+        <h3>基本信息</h3>
+        <button class="btn ghost" id="d-share-btn-settings"><svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-arrow-up-from-line"/></svg>生成分享卡</button>
       </div>
-      <p class="muted small" id="d-renewal-hint"></p>
-      <p role="alert" class="error" id="d-renewal-error"></p>
-      <div class="renewal-controls">
-        <button type="button" id="d-renewal-clear" class="btn ghost hidden">清除</button>
-        <button type="button" id="d-renewal-confirm" class="btn primary hidden">已续费</button>
-        <button type="button" id="d-renewal-save" class="btn" disabled>保存提醒</button>
-      </div>
-    </section>
-
+      <label>服务器名称
+        <span class="group-edit">
+          <input id="d-rename" type="text" maxlength="64" placeholder="服务器名称">
+          <button class="btn" id="d-rename-save">保存名称</button>
+        </span>
+      </label>
+      <label>分组
+        <span class="group-edit">
+          <input id="d-group" type="text" list="group-list" placeholder="未分组，输入可新建" maxlength="64">
+          <button class="btn" id="d-group-save">保存分组</button>
+        </span>
+      </label>
+    </div>
     <section id="d-reissue" class="hidden" aria-labelledby="d-reissue-title">
       <h3 id="d-reissue-title">首次接入</h3>
       <p class="muted small">仅用于从未接入的节点。若 VPS 留有同一面板的 NodePulse 配置，请先核实原节点已删除，再按安装提示输入 YES 切换服务。请勿用于其他在用节点。</p>
@@ -501,75 +549,112 @@ try {
       </div>
       <p class="error small" id="d-reissue-error" role="alert"></p>
     </section>
-
-    <h3 id="d-report-title">指标采样间隔</h3>
-    <div class="report-editor">
-      <fieldset id="d-report" class="report-picker" aria-labelledby="d-report-title" aria-describedby="d-report-status"></fieldset>
-      <button type="button" class="btn" id="d-report-save" disabled>保存间隔</button>
+    <div class="node-options">
+    <details class="node-section" data-node-section="renewal">
+      <summary><svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-clock-3"/></svg>续费提醒<span id="d-next-renewal"></span></summary>
+      <section id="d-renewal" aria-label="续费提醒">
+        <span id="d-renewal-status" class="hidden"></span>
+        <div class="renewal-fields" id="d-renewal-fields"></div>
+        <div id="d-renewal-extend" class="hidden">
+          <span>从原到期日顺延</span>
+          <button type="button" data-months="1">1 个月</button>
+          <button type="button" data-months="3">3 个月</button>
+          <button type="button" data-months="12">1 年</button>
+        </div>
+        <p class="muted small" id="d-renewal-hint"></p>
+        <p role="alert" class="error" id="d-renewal-error"></p>
+        <div class="renewal-controls">
+          <button type="button" id="d-renewal-clear" class="btn ghost hidden">清除</button>
+          <button type="button" id="d-renewal-confirm" class="btn primary hidden">已续费</button>
+          <button type="button" id="d-renewal-save" class="btn" disabled>保存提醒</button>
+        </div>
+      </section>
+    </details>
+    <details class="node-section" data-node-section="sampling">
+      <summary><svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-sliders-horizontal"/></svg><span id="d-report-title">指标采样间隔</span><span id="d-sampling-summary"></span></summary>
+      <div class="report-editor">
+        <fieldset id="d-report" class="report-picker" aria-labelledby="d-report-title" aria-describedby="d-report-status"></fieldset>
+        <button type="button" class="btn" id="d-report-save" disabled>保存间隔</button>
+      </div>
+      <p class="muted small" role="status" id="d-report-status"></p>
+    </details>
+    <details class="node-section" data-node-section="agent">
+      <summary><svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-package"/></svg><span id="d-agent-title">Agent 版本管理</span><span id="d-agent-state" data-pill="neutral" role="status">等待上报</span></summary>
+      <section id="d-report-upgrade" tabindex="-1" aria-labelledby="d-agent-title">
+        <dl class="agent-versions">
+          <div><dt>节点上报</dt><dd id="d-agent-installed">—</dd></div>
+          <div><dt>已验证版本</dt><dd id="d-agent-verified">—</dd></div>
+        </dl>
+        <p id="d-upgrade-info" class="muted small"></p>
+        <div id="d-migration-info" class="hidden">
+          <h3>迁移旧版 Agent</h3>
+          <p class="muted small">请先结束检测任务和终端会话。迁移会停止旧服务，请用独立 SSH 连接或 VPS 控制台，以 root 身份执行。<strong>请勿在面板自带终端执行。</strong></p>
+          <p id="d-migration-keep" class="muted small">下方命令仅适用于本节点，保留原节点 ID、上报间隔和插件安装授权。节点重新上线后，请从商店重新安装所需插件。</p>
+          <p id="d-migration-fallback" class="muted small">当前无法生成保留节点 ID 的迁移命令。请通过 HTTPS 打开面板并刷新。若选择重新接入，请在「添加服务器」生成首次安装命令，按需授权并重新安装插件。重新接入会创建新节点。</p>
+        </div>
+        <div id="d-report-copy" class="cmd-row hidden"><code id="d-report-command" tabindex="0"></code><button type="button" class="btn" data-copy="d-report-command">复制升级命令</button></div>
+      </section>
+    </details>
+    <details class="node-section" data-node-section="access">
+      <summary><svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-shield-check"/></svg>终端权限<span id="d-access-summary"></span></summary>
+      <div class="term-controls">
+        <label class="switch-wrap">
+          <input type="checkbox" id="d-term-toggle-settings" class="d-term-toggle">
+          <span class="switch"></span>
+          <span>允许使用终端</span>
+        </label>
+        <button class="btn" data-detail-goto="terminal">查看终端</button>
+      </div>
+      <p class="muted small">开启时可选择授权 12 或 24 小时，使用验证器或 Telegram 确认。关闭权限会结束该服务器全部终端会话。</p>
+    </details>
+    <details class="node-section" data-node-section="removal">
+      <summary><svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-trash-2"/></svg>移除与卸载<span id="d-removal-summary"></span></summary>
+      <section id="d-removal" aria-label="移除与卸载">
+        <div class="danger-zone">
+          <div>
+            <b>从面板移除</b>
+            <p class="muted small">删除节点、历史指标和插件报告，撤销分享。保留 VPS 上的服务、配置和插件。</p>
+          </div>
+          <button type="button" class="btn" id="d-delete-btn">仅移除节点</button>
+        </div>
+        <div class="danger-zone">
+          <div>
+            <b>卸载 Agent 并移除节点</b>
+            <p class="muted small" id="d-uninstall-method"></p>
+          </div>
+          <button type="button" class="btn danger" id="d-uninstall-btn" aria-haspopup="dialog">彻底卸载</button>
+        </div>
+        <div id="d-uninstall-progress" class="hidden">
+          <p role="status" id="d-uninstall-status"></p>
+          <div class="hidden" id="d-uninstall-manual">
+            <p>请在独立 SSH 或 VPS 控制台以 root 身份执行，按提示输入 <strong id="d-uninstall-id"></strong>。请勿在面板自带终端执行。</p>
+            <p>命令含一次性凭据，仅在此处显示，切换页面后清除。请勿转发。</p>
+            <div class="cmd-row"><code id="d-uninstall-command"></code><button class="btn" type="button" data-copy="d-uninstall-command">复制</button></div>
+          </div>
+          <button type="button" class="btn hidden" id="d-uninstall-cancel">撤销未执行的命令</button>
+        </div>
+        <p id="d-uninstall-error" class="error" role="alert"></p>
+      </section>
+    </details>
     </div>
-    <p class="muted small" role="status" id="d-report-status"></p>
-    <section id="d-report-upgrade" tabindex="-1" aria-labelledby="d-agent-title">
-      <div class="project-heading">
-        <h3 id="d-agent-title">Agent 版本管理</h3>
-        <span id="d-agent-state" data-pill="neutral" role="status">等待上报</span>
-      </div>
-      <dl class="agent-versions">
-        <div><dt>节点上报</dt><dd id="d-agent-installed">—</dd></div>
-        <div><dt>已验证版本</dt><dd id="d-agent-verified">—</dd></div>
-      </dl>
-      <p id="d-upgrade-info" class="muted small"></p>
-      <div id="d-migration-info" class="hidden">
-        <h3>迁移旧版 Agent</h3>
-        <p class="muted small">请先结束检测任务和终端会话。迁移会停止旧服务，请用独立 SSH 连接或 VPS 控制台，以 root 身份执行。<strong>请勿在面板自带终端执行。</strong></p>
-        <p id="d-migration-keep" class="muted small">下方命令仅适用于本节点，保留原节点 ID、上报间隔和插件安装授权。节点重新上线后，请从商店重新安装所需插件。</p>
-        <p id="d-migration-fallback" class="muted small">当前无法生成保留节点 ID 的迁移命令。请通过 HTTPS 打开面板并刷新。若选择重新接入，请在「添加服务器」生成首次安装命令，按需授权并重新安装插件。重新接入会创建新节点。</p>
-      </div>
-      <div id="d-report-copy" class="cmd-row hidden"><code id="d-report-command" tabindex="0"></code><button type="button" class="btn" data-copy="d-report-command">复制升级命令</button></div>
-    </section>
-
-    <h3>终端权限</h3>
-    <div class="term-controls">
-      <label class="switch-wrap">
-        <input type="checkbox" id="d-term-toggle-settings" class="d-term-toggle">
-        <span class="switch"></span>
-        <span>允许终端（逐台开启，默认关闭）</span>
-      </label>
-      <button class="btn" data-detail-goto="terminal">去终端标签</button>
-    </div>
-    <p class="muted small">开启时可选择授权 12 或 24 小时，使用验证器或 Telegram 确认。关闭权限会结束该服务器全部终端会话。</p>
-
-    <h3>分享</h3>
-    <button class="btn" id="d-share-btn-settings">生成分享卡</button>
-
-    <section id="d-removal" aria-labelledby="d-removal-title">
-      <h3 id="d-removal-title">移除与卸载</h3>
-      <div class="danger-zone">
-        <div>
-          <b>从面板移除</b>
-          <p class="muted small">删除节点、历史指标和插件报告，撤销分享。保留 VPS 上的服务、配置和插件。</p>
-        </div>
-        <button type="button" class="btn" id="d-delete-btn">仅移除节点</button>
-      </div>
-      <div class="danger-zone">
-        <div>
-          <b>卸载 Agent 并移除节点</b>
-          <p class="muted small" id="d-uninstall-method"></p>
-        </div>
-        <button type="button" class="btn danger" id="d-uninstall-btn" aria-haspopup="dialog">彻底卸载</button>
-      </div>
-      <div id="d-uninstall-progress" class="hidden">
-        <p role="status" id="d-uninstall-status"></p>
-        <div class="hidden" id="d-uninstall-manual">
-          <p>请在独立 SSH 或 VPS 控制台以 root 身份执行，按提示输入 <strong id="d-uninstall-id"></strong>。请勿在面板自带终端执行。</p>
-          <p>命令含一次性凭据，仅在此处显示，切换页面后清除。请勿转发。</p>
-          <div class="cmd-row"><code id="d-uninstall-command"></code><button class="btn" type="button" data-copy="d-uninstall-command">复制</button></div>
-        </div>
-        <button type="button" class="btn hidden" id="d-uninstall-cancel">撤销未执行的命令</button>
-      </div>
-      <p id="d-uninstall-error" class="error" role="alert"></p>
-    </section>
   </section>
+  </div>
 </aside>
+
+<dialog id="action-confirm" aria-labelledby="action-confirm-title" aria-describedby="action-confirm-subject action-confirm-message">
+  <div class="confirm-body">
+    <div class="confirm-heading">
+      <svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-circle-alert"/></svg>
+      <h2 id="action-confirm-title"></h2>
+    </div>
+    <p id="action-confirm-subject" dir="auto"></p>
+    <p id="action-confirm-message"></p>
+  </div>
+  <div class="confirm-actions">
+    <button type="button" class="btn" id="action-confirm-cancel" autofocus>取消</button>
+    <button type="button" class="btn primary" id="action-confirm-accept"></button>
+  </div>
+</dialog>
 
 <!-- Add server modal -->
 <div id="add-modal" class="modal hidden">
@@ -889,7 +974,7 @@ try {
         <div class="pref-rule">
           <h3>面板信息</h3>
           <dl class="pref-info">
-            <dt>Agent 发布版本</dt><dd><a id="agent-release-page" href="https://github.com/milo-dev-tools/featherprobe/releases" target="_blank" rel="noopener noreferrer">GitHub · v<span id="bundled-agent-version">0.16.0</span> ↗</a></dd>
+            <dt>Agent 发布版本</dt><dd><a id="agent-release-page" href="https://github.com/milo-dev-tools/featherprobe/releases" target="_blank" rel="noopener noreferrer">GitHub · v<span id="bundled-agent-version">0.17.0</span> ↗</a></dd>
             <dt>Telegram</dt><dd><a href="https://t.me/featherprobe" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">官方讨论群 <span aria-hidden="true">↗</span></a></dd>
             <dt>支持项目</dt><dd><a href="https://console.featherprobe.com/sponsor" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">赞助 FeatherProbe 官方 ↗</a></dd>
             <dt>历史指标</dt><dd>每 30 秒记录一次，保留 7 天</dd>
@@ -1082,9 +1167,10 @@ try {
     </details>
   </div>
 </dialog>
+<script src="/action-confirm.js?v=1"></script>
 <script src="/plugin-icons.js"></script>
 <script src="/briefs.js"></script>
-<script src="/plugins.js?v=region-multi1"></script>
+<script src="/plugins.js?v=node-panel1"></script>
 <script src="/plugin-store.js?v=region-multi1"></script>
 <script src="/plugin-report.js?v=region-multi2"></script>
 <script src="/report-sharing.js"></script>
@@ -1094,16 +1180,17 @@ try {
 <script src="/checkup.js?v=region-multi1"></script>
 <script src="/plugin-runner.js?v=region-multi2"></script>
 <script src="/telegram.js?v=20261226o"></script>
-<script src="/uninstall.js?v=20261226-claim1"></script>
-<script src="/audit.js"></script>
+<script src="/uninstall.js?v=node-panel1"></script>
+<script src="/audit.js?v=2"></script>
 <script src="/project.js?v=sync1"></script>
 <script src="/install-stats.js?v=consent1"></script>
 <script src="/setup.js?v=sync1"></script>
 <script src="/vendor/earth.js"></script>
 <script src="/globe.js"></script>
 <script src="/dashboard.js"></script>
-<script type="module" src="/renewals.js?v=20261226-usage1"></script>
+<script type="module" src="/renewals.js?v=node-panel1"></script>
 <script type="module" src="/health-ui.js"></script>
-<script defer src="/app.js?v=sync1"></script>
+<script defer src="/daily-traffic.js?v=2"></script>
+<script defer src="/app.js?v=node-panel1"></script>
 </body>
 </html>

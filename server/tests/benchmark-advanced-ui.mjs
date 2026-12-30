@@ -278,21 +278,23 @@ test("local preview verifies disk modes, changing budgets, network consent and m
   await page.getByText(/随机 · 缓冲 I\/O/).waitFor();
   assert.match(await disk.innerText(),/tmpfs[\s\S]*不计入综合分/);
   await screenshot("tmpfs");
-  const dialogs = [];
-  page.on("dialog",async dialog=>{dialogs.push(dialog.message());await dialog.accept();});
+  const dialog = page.locator("#action-confirm[open]");
   for (const version of ["0.1.0","0.2.0"]) {
-    await page.evaluate(async ({plugin,version})=>{
+    const change = page.evaluate(async ({plugin,version})=>{
       const hello = state.servers.get("jp").hello;
       hello.agent_version = "0.13.0";
       hello.plugins = hello.plugins.filter(p=>p.id!==plugin);
       hello.plugins.push({id:plugin,version,schema_version:1,enabled:true,descriptor_sha256:"a".repeat(64)});
       await changePlugin("jp",plugin,"update");
     },{plugin,version});
+    if (version === "0.1.0") {
+      assert.match(await dialog.innerText(),/network.bulk/);
+      await dialog.locator("#action-confirm-accept").click();
+    }
+    await change;
   }
   const target = await page.evaluate(id=>pluginDirectory.get(id),plugin);
   const update = {action:"update",expected_version:target.version,expected_descriptor_sha256:target.descriptor_sha256};
   assert.deepEqual(updates,[{...update,approved_permissions:["network.bulk"]},update]);
-  assert.equal(dialogs.length,1);
-  assert.match(dialogs[0],/network.bulk/);
   assert.deepEqual(errors,[]);
 });

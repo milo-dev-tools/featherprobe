@@ -69,7 +69,11 @@ async function panel(t,origin="https://panel.example.invalid") {
   });
   await page.goto(origin+"/?view=servers");
   await page.waitForFunction(n=>state.servers.size===n && state.ws?.readyState===1,servers.length);
-  const select = id=>page.evaluate(id=>openDetail("srv_"+id,"settings"),id);
+  const select = async id=>{
+    await page.evaluate(id=>openDetail("srv_"+id,"settings"),id);
+    if (!await page.isVisible("#d-report-upgrade"))
+      await page.click('[data-node-section="agent"] summary');
+  };
   const notify = (status,n)=>socket.send(JSON.stringify({type:"agent_release",agent_release:{
     ...verified,status,checked_at:now+n,latest_version:status==="unverified"?candidate:status==="ok"?next:null,
   }}));

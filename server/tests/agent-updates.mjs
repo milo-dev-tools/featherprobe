@@ -4,8 +4,8 @@ import {test} from "node:test";
 import {verifyAgentManifest, AGENT_REPO} from "../src/agent-manifest.js";
 import {AgentUpdates} from "../src/agent-updates.js";
 import {bundledAgent, buildAgentRelease, installCommand} from "../src/releases.js";
-import manifest from "./fixtures/agent-release-0.16.0.json" with {type:"json"};
-import previous from "./fixtures/agent-release-0.15.0.json" with {type:"json"};
+import manifest from "./fixtures/agent-release-0.17.0.json" with {type:"json"};
+import previous from "./fixtures/agent-release-0.16.0.json" with {type:"json"};
 import {startLocalWorker} from "./auth-fixture.mjs";
 
 const list = "https://api.github.com/repos/"+AGENT_REPO+"/releases?per_page=20";
@@ -57,7 +57,7 @@ test("the published signature binds every field, including architecture and repo
     await assert.rejects(verifyAgentManifest({...manifest,...edit}));
 });
 
-test("a valid signed 0.15.0 cache cannot downgrade the bundled Agent after a panel update",async t=>{
+test("a valid signed 0.16.0 cache cannot downgrade the bundled Agent after a panel update",async t=>{
   await verifyAgentManifest(previous);
   const f=fixture(t);
   f.state={manifest:previous,status:"ok",checked_at:Date.now(),latest_version:previous.version};

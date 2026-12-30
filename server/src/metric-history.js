@@ -1,4 +1,5 @@
-import { purchaseDate, recordTraffic, trafficPoint, trafficSummary } from "./traffic.js";
+import { purchaseDate } from "./traffic.js";
+import { dailyMeter, meterSample, meterSummary, switchMeter, updateMeter } from "./traffic-meter.js";
 
 // Keep one 30s point on the live socket between SQLite writes. This state
 // survives hibernation. Read it alongside the durable tail and drain it on
@@ -48,6 +49,11 @@ export class MetricHistory {
   constructor(hub) {
     this.hub = hub;
     this.last = new Map();
+    hub.sql.exec(`CREATE TABLE IF NOT EXISTS traffic_profiles (
+      server_id TEXT NOT NULL, nic TEXT NOT NULL, offset_minutes INTEGER NOT NULL,
+      last_ts INTEGER NOT NULL, ledger TEXT NOT NULL,
+      PRIMARY KEY(server_id, nic, offset_minutes)
+    )`);
     for (const column of ["servers ADD COLUMN metric_tail TEXT", "servers ADD COLUMN traffic_state TEXT",
       "metrics ADD COLUMN prior_samples TEXT"]) {
       try {
@@ -62,23 +68,36 @@ export class MetricHistory {
     return this.hub.agentSocket(id)?.deserializeAttachment()?.metric_point;
   }
 
+  trafficStateFor(row) {
+    const cached = this.last.get(row.id);
+    if (cached) return cached.traffic;
+    const att = this.hub.agentSocket(row.id)?.deserializeAttachment();
+    return updateMeter(trafficState(row), att?.traffic_point);
+  }
+
   // publicServer receives the fresh row on every renewal edit. Refresh the
   // cached calendar then, without looking it up on incoming metrics frames.
   traffic(row, now = Date.now()) {
     const cached = this.last.get(row.id);
     const purchase = purchaseDate(row);
-    if (cached) {
-      cached.purchase = purchase;
-      return trafficSummary(cached.traffic, purchase, now);
-    }
-    const att = this.hub.agentSocket(row.id)?.deserializeAttachment();
-    const state = recordTraffic(trafficState(row), att?.traffic_point);
-    return trafficSummary(state, purchase, now);
+    if (cached) cached.purchase = purchase;
+    return meterSummary(this.trafficStateFor(row), purchase, now);
+  }
+
+  dailyTraffic(row, now) {
+    return dailyMeter(this.trafficStateFor(row), now);
   }
 
   trafficFor(id, now = Date.now()) {
     const cached = this.last.get(id);
-    return trafficSummary(cached?.traffic, cached?.purchase, now);
+    return meterSummary(cached?.traffic, cached?.purchase, now);
+  }
+
+  changeTraffic(id, state, settings, now) {
+    const next = this.hub.ctx.storage.transactionSync(() =>
+      switchMeter(this.hub.sql, id, state, settings, now));
+    const cached = this.last.get(id);
+    if (cached) cached.traffic = next;
   }
 
   latest(row) {
@@ -93,6 +112,7 @@ export class MetricHistory {
   }
 
   remove(id) {
+    this.hub.sql.exec("DELETE FROM traffic_profiles WHERE server_id = ?", id);
     this.hub.sql.exec("DELETE FROM metrics WHERE server_id = ?", id);
     this.last.delete(id);
     this.overviewCache = null;
@@ -107,7 +127,7 @@ export class MetricHistory {
     const cached = this.last.get(id);
     const baseline = cached ? cached.traffic : att.traffic_point &&
       trafficState(this.hub.sql.exec("SELECT traffic_state FROM servers WHERE id = ?", id).toArray()[0]);
-    const traffic = recordTraffic(baseline, att.traffic_point);
+    const traffic = updateMeter(baseline, att.traffic_point);
     this.hub.sql.exec(
       "UPDATE servers SET last_seen = MAX(COALESCE(last_seen,0), ?), " +
       "traffic_state = COALESCE(?, traffic_state), " +
@@ -132,7 +152,7 @@ export class MetricHistory {
         ? JSON.parse(row.metric_tail).at(-1)[0]
         : (sql.exec("SELECT MAX(ts) AS ts FROM metrics WHERE server_id = ? AND ts <= ?", id, now).toArray()[0]
             ?.ts ?? 0));
-      cached = { ts, traffic: recordTraffic(trafficState(row), att?.traffic_point), purchase: purchaseDate(row) };
+      cached = { ts, traffic: updateMeter(trafficState(row), att?.traffic_point), purchase: purchaseDate(row) };
       this.last.set(id, cached);
     }
     // A slightly faster network must not discard every other idle sample.
@@ -142,8 +162,8 @@ export class MetricHistory {
     if (last && now < deadline - grace) return;
 
     const point = pack(now, data);
-    const counters = trafficPoint(now, raw);
-    const traffic = recordTraffic(cached.traffic, counters);
+    const counters = meterSample(now, raw, cached.traffic);
+    const traffic = updateMeter(cached.traffic, counters);
     const next = { ts: now, traffic, purchase: cached.purchase };
     const rotateBlock = Math.floor(last / BLOCK) !== Math.floor(now / BLOCK);
     if (att) {
@@ -220,6 +240,7 @@ export class MetricHistory {
 
     this.nextPurge ??= this.hub.getSetting("next_metrics_purge", 0);
     if (now >= this.nextPurge) {
+      sql.exec("DELETE FROM traffic_profiles WHERE last_ts < ?", now - 32 * DAY);
       sql.exec("DELETE FROM metrics WHERE server_id IN (SELECT id FROM servers) AND ts < ?", now - RETENTION);
       // A disconnected node may never rotate its final block.
       sql.exec(

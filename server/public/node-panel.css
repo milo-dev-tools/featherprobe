@@ -1,0 +1,256 @@
+/* Scrolling a long list shouldn't re-blur and move every card under the pointer. */
+#nodes-panel #grid .card.v2 {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition-property: box-shadow, border-color;
+}
+#nodes-panel #grid .card.v2:hover { transform: none }
+#nodes-panel #grid .card-traffic { padding-block: 12px 9px; gap: 6px; flex-wrap: wrap }
+#nodes-panel #grid .np-card-tools { padding-top: 0; row-gap: 6px }
+#nodes-panel #grid .card-plugins { margin-left: auto }
+#nodes-panel #grid .np-card-tools > span { white-space: nowrap }
+#nodes-panel #grid .card-foot {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  padding-block: 12px;
+  gap: 8px;
+}
+#nodes-panel #grid .card-foot div { gap: 4px }
+#nodes-panel #grid .card-foot span { font-size: 11px }
+#nodes-panel #grid .card-meta { gap: 9px }
+#nodes-panel #grid .grid { grid-template-columns: repeat(auto-fill, minmax(min(328px, 100%), 1fr)); gap: 20px }
+
+/* Keep the glass and the navigation stationary. Only the content scrolls. */
+#drawer {
+  --node-pad: clamp(18px, 2.4vw, 32px);
+  width: min(800px, calc(100vw - 24px));
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+}
+#drawer .drawer-head {
+  align-items: center;
+  padding: 24px var(--node-pad) 0;
+}
+#drawer .drawer-head > :first-child { min-width: 0 }
+#drawer .drawer-head-actions { flex: none; gap: 16px }
+#d-name, #d-sub { overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#d-name { font-size: 21px; line-height: 1.4 }
+#d-sub { margin: 5px 0 0; font-variant-numeric: tabular-nums; line-height: 1.55 }
+#drawer .d-tabs {
+  margin: 16px var(--node-pad) 0;
+  padding: 0;
+  gap: clamp(16px, 2.25vw, 34px);
+  flex-wrap: nowrap;
+  background: none;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+#drawer .d-tabs .pill {
+  flex: none;
+  padding: 12px 1px;
+  font-size: 14px;
+  border-radius: 0;
+  border: 0;
+  border-bottom: 2px solid transparent !important;
+  color: var(--sub);
+  background: none;
+  box-shadow: none;
+}
+#drawer .d-tabs .pill.active { border-bottom-color: currentColor !important; color: var(--link) }
+#drawer .d-tabs .pill:focus-visible { outline-offset: -3px }
+#drawer-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  scroll-padding-block: 16px;
+  padding: 0 var(--node-pad);
+}
+#drawer .d-panel { min-width: 0; padding: 22px 0 max(30px, env(safe-area-inset-bottom)) }
+#drawer .d-panel > :first-child { margin-top: 0 }
+#drawer :is(.d-metric,.chart,.node-basic,.node-options,#d-system) {
+  border-radius: 16px;
+  background: var(--glass-inset);
+  border: 1px solid var(--edge);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .06);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#drawer .d-metrics { gap: 12px; grid-template-columns: repeat(3,minmax(0,1fr)) }
+#drawer .d-metric { padding: 15px 16px }
+#drawer .d-metric:not(.d-traffic) { display: flex; flex-direction: column }
+#drawer .d-metric .k { order: -1; font-size: 12px; line-height: 1.45; margin-bottom: 5px }
+#drawer .d-metric .v { font-size: 16px; line-height: 1.4; white-space: normal; overflow-wrap: anywhere }
+#drawer .d-viz { height: 34px; margin: auto 0 0; padding-top: 12px; display: flex; align-items: center }
+#drawer .d-viz .d-meter { width: 100% }
+#drawer .d-spark { height: 26px }
+#drawer .node-facts {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  padding: 6px 0;
+  gap: 12px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.node-facts > div { padding: 0 16px; display: flex; flex-wrap: wrap; gap: 5px 12px; align-items: baseline }
+.node-facts > div + div { border-left: 1px solid var(--line) }
+.node-facts strong { font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums }
+#drawer .d-traffic { margin-top: 4px; gap: 10px }
+#drawer .daily-traffic { margin: 10px 0 0; padding: 0 16px }
+#drawer .daily-traffic > summary { min-height: 52px; font-size: 14px }
+#drawer .daily-traffic[open] { padding-bottom: 16px }
+#drawer .chart-head { margin: 25px 0 12px; flex-wrap: wrap; gap: 8px }
+#drawer .chart-head h3 { margin: 0; font-size: 15px }
+#drawer #d-system { margin-top: 20px; padding: 0 16px }
+#drawer #d-sysinfo { margin: 0 0 18px; line-height: 1.6; row-gap: 10px; overflow-wrap: anywhere }
+#drawer .d-overview-actions { margin-top: 20px; flex-wrap: wrap }
+#drawer .d-overview-actions .btn { flex: 1 1 max-content }
+
+/* A short summary keeps each setting discoverable without showing every form. */
+.node-basic, .node-options { padding: 0 20px }
+.node-basic { display: grid; gap: 16px; padding-block: 16px 20px }
+.node-basic-head { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+#drawer .node-basic-head h3 { margin: 0; font-size: 16px }
+#drawer .node-basic-head .btn { display: inline-flex; align-items: center; gap: 6px; color: var(--link) }
+#drawer .node-basic > label {
+  display: grid;
+  grid-template-columns: 84px minmax(0,1fr);
+  align-items: center;
+  margin: 0;
+}
+#drawer .node-basic .group-edit { margin: 0; gap: 12px; min-width: 0 }
+#drawer .group-edit input { min-width: 0; width: 100%; min-height: 40px; padding: 0 12px }
+#drawer .group-edit button { flex: none; min-height: 40px }
+.node-options { margin-top: 18px }
+.node-section { min-width: 0; scroll-margin-block: 10px }
+.node-section + .node-section { border-top: 1px solid var(--line) }
+.node-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding-block: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  list-style: none;
+}
+.node-section > summary::-webkit-details-marker { display: none }
+.node-section > summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border: solid var(--sub);
+  border-width: 0 1.5px 1.5px 0;
+  flex: none;
+  margin: 0 4px 4px 2px;
+  transform: rotate(45deg);
+}
+.node-section[open] > summary::after { margin-block: 4px 0; transform: rotate(225deg) }
+.node-section > summary .ui-icon, #d-share-btn-settings .ui-icon, .confirm-heading .ui-icon {
+  flex: none; width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8;
+  stroke-linecap: round; stroke-linejoin: round; fill: none;
+}
+#d-share-btn-settings .ui-icon { width: 15px; height: 15px }
+.node-section > summary .ui-icon { color: var(--sub) }
+.node-section > summary > span:last-child:not([data-pill]) { color: var(--sub); font-weight: 450 }
+.node-section > summary > span:last-child {
+  margin-left: auto; font-size: 13px;
+  min-width: 0; text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+}
+#drawer .node-section > summary:is(:hover,:focus-visible) { color: var(--link) }
+#drawer [data-node-section=removal] > summary, #drawer [data-node-section=removal] > summary .ui-icon { color: var(--red) }
+#drawer [data-node-section][open] { padding-bottom: 18px }
+#drawer .node-section p { line-height: 1.65; margin: 9px 0 0 }
+#drawer #d-renewal-status:not(.hidden) { margin-bottom: 12px }
+#drawer :is(#d-report-upgrade,#d-removal) { padding: 0; margin: 0; border: none; background: none }
+#drawer #d-report-upgrade .agent-versions { margin-top: 0 }
+#drawer .node-section .term-controls { gap: 14px; flex-wrap: wrap; justify-content: space-between }
+#drawer .node-section .danger-zone { padding: 10px 0 }
+#drawer .node-section .danger-zone:first-child { padding-top: 0 }
+#drawer .node-section .danger-zone p { margin-top: 4px }
+#drawer .node-section .danger-zone:last-of-type { padding-bottom: 0 }
+#drawer .node-section .error:empty { display: none }
+
+/* A single top-layer confirmation for settings, installation and plugin changes. */
+#action-confirm {
+  width: min(432px, calc(100vw - 32px));
+  max-width: none;
+  max-height: min(80dvh, 680px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--glass-pop);
+  -webkit-backdrop-filter: blur(28px) saturate(1.3);
+  backdrop-filter: blur(28px) saturate(1.3);
+  box-shadow: 0 24px 85px rgba(0,0,0,.2), inset 0 1px 0 rgba(255,255,255,.12);
+}
+#action-confirm[open] { display: flex; flex-direction: column }
+#action-confirm::backdrop { background: rgb(10 14 23 / .36) }
+.confirm-body { min-height: 0; overflow: auto; padding: 24px; overscroll-behavior: contain }
+.confirm-heading { display: flex; align-items: center; gap: 10px }
+.confirm-heading .ui-icon { color: var(--link); width: 23px; height: 23px }
+#action-confirm-title { font-size: 18px; line-height: 1.4; margin: 0; overflow-wrap: anywhere }
+#action-confirm-subject, #action-confirm-message {
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.7;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+#action-confirm-subject { padding: 10px 12px; background: var(--glass-inset); border-radius: 10px; font-weight: 600 }
+#action-confirm-subject:empty { display: none }
+#action-confirm-message { color: color-mix(in srgb, var(--ink) 75%, var(--sub)) }
+.confirm-actions { display: flex; flex-wrap: wrap; gap: 12px; padding: 0 24px 22px }
+#action-confirm .btn { flex: 1 0 auto; min-height: 42px; font-weight: 600; font-size: 14px }
+#action-confirm.is-danger .ui-icon { color: var(--red) }
+#action-confirm.is-danger #action-confirm-accept { color: white; background: #c82c30; box-shadow: none }
+#action-confirm.is-danger #action-confirm-accept:hover { background: #ad2027 }
+body:has(#action-confirm[open]) { overflow: hidden }
+
+@media (max-width: 700px) {
+  #nodes-panel #grid .grid { gap: 14px }
+  #drawer { inset: 6px 0 0; width: auto; --node-pad: 15px }
+  #drawer .drawer-head { padding-top: 17px; gap: 8px }
+  #drawer .drawer-head-actions { gap: 8px }
+  #d-name { font-size: 18px }
+  #d-sub { font-size: 12px }
+  #drawer .d-tabs { margin-top: 10px; gap: 14px; justify-content: space-between }
+  #drawer .d-tabs .pill { padding: 10px 0; gap: 3px; font-size: 13px }
+  #drawer .d-tabs .d-tab-badge { padding: 0 }
+  #drawer .d-panel { padding-top: 15px }
+  #drawer .d-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px }
+  #drawer .d-metric { padding: 12px }
+  #drawer .d-metric .v { font-size: clamp(13px,3.6vw,16px) }
+  #drawer .node-facts { gap: 0; grid-template-columns: 1fr 1.2fr .9fr }
+  #drawer .node-facts > div { flex-direction: column; padding: 0 8px }
+  #drawer .node-facts strong { font-size: 13px; overflow-wrap: anywhere }
+  #drawer .daily-traffic { padding: 0 10px }
+  #drawer .daily-traffic[open] { padding-bottom: 12px }
+  .node-basic, .node-options { padding-inline: 14px }
+  #drawer .node-basic > label { display: block }
+  #drawer .node-basic .group-edit { margin-top: 6px; gap: 8px }
+  #drawer .node-section > summary { gap: 9px; min-height: 55px }
+  .confirm-body { padding: 20px }
+  .confirm-actions { padding: 0 18px 18px }
+}
+@media (max-width: 380px) {
+  #drawer .node-facts { font-size: 11px }
+  #drawer .node-facts > div { padding-inline: 5px }
+  #drawer .d-tabs { gap: 9px }
+  #drawer .d-tabs .pill { font-size: 12px }
+  #drawer .d-tabs .d-tab-badge { display: none }
+}
+@media (max-height: 460px) {
+  #drawer .drawer-head { padding-top: 8px }
+  #drawer .d-tabs { margin-top: 0 }
+  #drawer .d-tabs .pill { padding-block: 7px }
+  #d-sub { display: none }
+}

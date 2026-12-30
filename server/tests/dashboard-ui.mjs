@@ -270,18 +270,19 @@ test("dashboard uses live Agent locations and history, handles globe controls an
     await page.fill("#add-name","First VPS");
     await page.click("#add-create");
     await page.waitForSelector("#install-cmd");
-    const decisions = [];
-    page.on("dialog", async dialog => {
-      decisions.push(dialog.type());
-      if (decisions.length < 3) await dialog.dismiss();
-      else await dialog.accept();
-    });
+    const confirm = page.locator("#action-confirm");
     await page.keyboard.press("Escape");
+    await confirm.waitFor();
+    assert.match(await confirm.innerText(),/安装令牌仅显示这一次/);
+    assert.equal(await page.evaluate(()=>document.activeElement.id),"action-confirm-cancel");
+    await page.keyboard.press("Escape");
+    await confirm.waitFor({state:"hidden"});
     assert.ok(await page.isVisible("#install-cmd"));
     await page.mouse.click(5,5);
+    await page.click("#action-confirm-cancel");
     assert.ok(await page.isVisible("#install-cmd"));
     await page.click('#add-step2 [data-close]');
-    assert.deepEqual(decisions,["confirm","confirm","confirm"]);
+    await page.click("#action-confirm-accept");
     assert.equal(await page.textContent("#install-cmd"),"");
     assert.equal(await page.textContent("#manual-cmd"),"");
     assert.deepEqual(errors,[]);

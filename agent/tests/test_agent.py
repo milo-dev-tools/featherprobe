@@ -415,6 +415,22 @@ def main():
                       "process_count"]:
             check(f"metrics.{field} present", field in m, repr(m.get(field)))
         check("mem_total > 0", m["mem_total"] > 0, str(m["mem_total"]))
+        interfaces = m.get("net_interfaces")
+        check("metrics.net_interfaces has bounded counter tuples",
+              isinstance(interfaces, list) and len(interfaces) <= 32 and all(
+                  isinstance(row, list) and len(row) == 3
+                  and isinstance(row[0], str) and row[0] not in ("lo", ".", "..")
+                  and re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", row[0])
+                  and all(type(n) is int and n >= 0 for n in row[1:])
+                  for row in interfaces))
+        if isinstance(interfaces, list):
+            if not m.get("net_interfaces_truncated"):
+                check("per-interface counters reconcile with totals",
+                      sum(row[1] for row in interfaces) == m["net_rx_total"] and
+                      sum(row[2] for row in interfaces) == m["net_tx_total"])
+            if "net_default_interface" in m:
+                check("IPv4 default hint is selectable",
+                      any(row[0] == m["net_default_interface"] for row in interfaces))
         for field in ["cpu_pct", "iowait_pct", "steal_pct"]:
             check(f"metrics.{field} is a percentage",
                   type(m.get(field)) in (int, float) and 0 <= m[field] <= 100, repr(m.get(field)))

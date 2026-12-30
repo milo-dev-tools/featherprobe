@@ -23,7 +23,7 @@ const pluginUpdates = (() => {
   let active = false, timer, due;
   function allowed() {
     return active && state.loggedIn && !document.hidden && !pluginMenu &&
-      !document.getElementById("plugin-confirm")?.open &&
+      !document.getElementById("plugin-confirm")?.open && !document.getElementById("action-confirm")?.open &&
       (state.view === "overview" || state.view === "servers" ||
         (state.view === "plugins" && pluginStore.canRefresh()));
   }
@@ -797,29 +797,46 @@ async function changePlugin(id, pluginId, action) {
   const info = pluginInfo(node,manifest);
   if (!node?.online || pluginChanges.get(key)?.pending) return;
   if (download ? info.action !== action : !info.managed || !info.current) return;
+  if (action === "enable" && info.ready) return;
   const verb = mediaVerbs[action];
   const speedTest = benchmarkPlugin(manifest) && manifest.version !== "0.1.0";
   const threaded = speedTest && manifest.version === "0.4.0";
-  if (regionSpeedPlugin(manifest) && ["install","enable","update"].includes(action) &&
-      !window.confirm(`确认在 ${node.name} 上${verb}「分地区测速」？\n\n`+
-        "网络测速（network.bulk）会消耗流量，测试点可见节点出口 IP。每次测速前须单独确认合计上限，安装或启用不会自动测速。"+
-        (manifest.version === "0.2.0" ? "\n\n"+regionSpeedPoolNotice : ""))) return;
   const additions = [];
   if (speedTest && action === "update") {
     if (info.entry?.version === "0.1.0") additions.push("network.bulk");
     if (threaded) additions.push("cpu.multithread");
   }
-  if (speedTest && (additions.length || action === "install" || action === "enable") &&
-      !window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n权限　${pluginPermissionText(manifest)}\n\n`+
-        (threaded ? "多线程测评（cpu.multithread）默认关闭。启用后最多同时使用 4 个线程，每次需单独授权。\n\n" : "")+
-        "网络测速（network.bulk）默认关闭。仅在勾选并单次确认后消耗流量，speed.cloudflare.com 可见节点出口 IP。安装或更新不会自动执行测评。")) return;
-  if (manifest.standard_version === "1.1" && manifest.permissions.some(p => ["network.https","network.icmp","network.tcp_connect","network.tcp_route"].includes(p)) &&
+  let message;
+  if (regionSpeedPlugin(manifest) && (download || action === "enable")) {
+    message = "网络测速（network.bulk）会消耗流量，测试点可见节点出口 IP。每次测速前须单独确认合计上限，安装或启用不会自动测速。" +
+      (manifest.version === "0.2.0" ? "\n\n" + regionSpeedPoolNotice : "");
+  } else if (speedTest && (additions.length || action === "install" || action === "enable")) {
+    message = `权限　${pluginPermissionText(manifest)}\n\n` +
+      (threaded ? "多线程测评（cpu.multithread）默认关闭。启用后最多同时使用 4 个线程，每次需单独授权。\n\n" : "") +
+      "网络测速（network.bulk）默认关闭。仅在勾选并单次确认后消耗流量，speed.cloudflare.com 可见节点出口 IP。安装或更新不会自动执行测评。";
+  } else if (manifest.standard_version === "1.1" && manifest.permissions.some(p => ["network.https","network.icmp","network.tcp_connect","network.tcp_route"].includes(p)) &&
       (action === "enable" || (action === "update" && info.entry.enabled))) {
     const ipQuality = manifest.id === "featherprobe-ipquality";
     const description = ipQuality ? "" : manifest.metadata.description + "\n\n";
     const notice = mailcheckPlugin(manifest) ? mailcheckNotice : netdiagPlugin(manifest) ? netdiagNotice :
       ipQuality ? "检测时会向第三方服务发送本机公网 IP。" : "运行时会从此节点向外部服务发起请求。";
-    if (!window.confirm(`确认在 ${node.name} 上${verb}「${pluginName(manifest)}」？\n\n${description}权限　${pluginPermissionText(manifest)}\n${notice}`)) return;
+    message = `${description}权限　${pluginPermissionText(manifest)}\n\n${notice}`;
+  }
+  if (message) {
+    const snapshot = (server,status) => JSON.stringify([server.name, server.hello?.arch, server.hello?.agent_version, status]);
+    const generation = loginGeneration, before = snapshot(node,info);
+    const accepted = await window.confirmAction({
+      title:`${verb}「${pluginName(manifest)}」？`, subject:`节点　${node.name}`, message, confirmLabel:"确认" + verb,
+    });
+    if (!accepted || !state.loggedIn || generation !== loginGeneration) return;
+    // The inventory, release or management permissions can change while the dialog is open.
+    const latest = state.servers.get(id);
+    const release = download ? pluginDirectory.get(pluginId) : nodePlugin(latest,pluginId);
+    if (!latest?.online || release !== manifest || pluginChanges.get(key)?.pending ||
+        snapshot(latest,pluginInfo(latest,release)) !== before) {
+      toast("节点或插件状态已变化，请核对后重试");
+      return;
+    }
   }
   const path = `/api/servers/${encodeURIComponent(id)}/plugins/${encodeURIComponent(pluginId)}/manage`;
   const notify = () => { syncPluginViews(); nodePlugins.onChange(id); };
@@ -965,7 +982,7 @@ function openPluginRunner(serverId, pluginId, forward = false, runId = null, pre
       key: ++runnerSequence, generation: loginGeneration,
       fromStore: state.view === "plugins" && !state.detailId,
       view: list ? state.view : "servers", y: list ? window.scrollY : 0,
-      drawer: !!state.detailId || !list, drawerY: state.detailId ? $("drawer").scrollTop : 0,
+      drawer: !!state.detailId || !list, drawerY: state.detailId ? $("drawer-scroll").scrollTop : 0,
       initialServer: serverId, initialPlugin: pluginId,
     };
     try { history.pushState({ npRunner:runnerVisit.key }, ""); }
@@ -1005,7 +1022,7 @@ function restorePluginOrigin(visit, toServers) {
   requestAnimationFrame(() => {
     if (state.view !== view || !state.loggedIn) return;
     window.scrollTo(0,visit.y);
-    if (drawer) $("drawer").scrollTop = visit.initialServer === serverId ? visit.drawerY : 0;
+    if (drawer) $("drawer-scroll").scrollTop = visit.initialServer === serverId ? visit.drawerY : 0;
     const root = drawer ? $("d-plugin-panel") : $("grid");
     const anchor = [...root.querySelectorAll("[data-plugin-server]")].find(el => el.dataset.pluginServer === serverId);
     const button = [...(anchor?.querySelectorAll("[data-node-plugin]") || [])].find(el => el.dataset.nodePlugin === pluginId);

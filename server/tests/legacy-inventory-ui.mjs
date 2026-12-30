@@ -161,10 +161,11 @@ test("reissuing is opt-in and only exposes an unused node's command within its o
     await page.addInitScript(()=>{
       Object.defineProperty(navigator,"clipboard",{value:{writeText:window.testCopy}});
     });
-    page.on("dialog",async dialog=>{
-      prompts.push(dialog.message());
-      await (approve ? dialog.accept() : dialog.dismiss());
-    });
+    async function requestCommand() {
+      await generate.click();
+      prompts.push(await page.innerText("#action-confirm"));
+      await page.click(approve ? "#action-confirm-accept" : "#action-confirm-cancel");
+    }
     await page.route(origin+"/api/servers/srv_unused/reissue-install",async route=>{
       const req=route.request();
       assert.equal(req.method(),"POST");
@@ -191,11 +192,11 @@ test("reissuing is opt-in and only exposes an unused node's command within its o
       });
     }),false);
     await select(fresh.id);
-    await generate.click();
+    await requestCommand();
     assert.equal(requests.length,0);
     assert.match(prompts[0],/未接入节点.*[\s\S]*srv_unused[\s\S]*旧令牌和旧安装命令将立即失效[\s\S]*保密/);
     approve=true;
-    await generate.click();
+    await requestCommand();
     await cmd.waitFor();
     assert.deepEqual(requests,[{allow_plugin_install:false}]);
     assert.match(await cmd.textContent(),/fp_fixture_only/);
@@ -211,7 +212,7 @@ test("reissuing is opt-in and only exposes an unused node's command within its o
     assert(!await plugins.isChecked());
     await select(fresh.id);
     await plugins.check();
-    await generate.click();
+    await requestCommand();
     await cmd.waitFor();
     assert.deepEqual(requests.at(-1),{allow_plugin_install:true});
     await page.click("#drawer-close");
@@ -219,20 +220,20 @@ test("reissuing is opt-in and only exposes an unused node's command within its o
     await select(fresh.id);
     assert(!await plugins.isChecked());
     fail=true;
-    await generate.click();
+    await requestCommand();
     await page.getByText(/安装令牌已变更/).waitFor();
     assert.equal(await cmd.textContent(),"");
     fail=false;
     let release;
     hold=new Promise(resolve=>{release=resolve;});
-    await generate.click();
+    await requestCommand();
     assert(await generate.isDisabled());
     await select(other.id);
     await select(fresh.id);
     release();
     hold=null;
     assert.equal(await cmd.textContent(),"");
-    await generate.click();
+    await requestCommand();
     await cmd.waitFor();
     await page.evaluate(()=>handleWsMessage({type:"server_online",server_id:"srv_unused",plugins_pending:true}));
     assert(await section.isHidden());

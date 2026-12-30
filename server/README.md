@@ -42,6 +42,7 @@ npm run deploy
 ## 仪表盘
 
 - 运行 `npm run preview:atlas` 打开本地演示，包含 16 台模拟服务器、10 个地区和示例广告。数据仅用于预览。使用 `npm run dev` 才会连接本地 Hub。
+- [流量对账演示](http://127.0.0.1:17858/?demo=traffic)为每个网卡和时区组合预置一周模拟数据，方便切换比较。真实节点首次启用新组合后才开始积累数据。
 - 演示启动后可直接体验[验机清单](http://127.0.0.1:17858/?demo=inspection)和[告警交接](http://127.0.0.1:17858/?demo=handoff)。两条演示链接仅对本地模拟面板有效。`npm run test:dashboard` 会在安装 Chrome 和 `playwright-core` 后测试仪表盘和两种摘要。
 - 在线服务器的平均 CPU、平均内存和上下行速率由实时快照计算。已登录接口 `GET /api/overview` 将现有 24 小时样本按分钟汇总，Hub 最多缓存 5 分钟。流量按每条速率样本覆盖 30 秒估算，缺失时段不补算，不能作为运营商账单。图表可切换 1、6 或 24 小时。
 - 地球使用 Agent 连接的出口网络位置，将 [Cloudflare 位置字段](https://developers.cloudflare.com/workers/runtime-apis/request/) 中的经纬度取到小数点后一位。仅有国家或地区时使用该地区的代表点，未知位置可从位置列表查看。旧节点下次重连时更新位置。地图数据随面板加载，无需向第三方地图服务发送 IP。
@@ -71,7 +72,11 @@ npm run deploy
 
 首次登录并打开 HTTPS 面板后，Hub 每 6 小时从 GitHub 检查一次 Agent 正式版，无需 GitHub 令牌。旧变量 `AGENT_UPDATES=off` 不再关闭定时检查。面板只用通过[发布校验](../docs/github-releases.md#agent-更新清单)的版本生成命令，升级由管理员手动执行。
 
-服务器卡片的「本期流量」约每 30 秒更新。统计复用网卡累计字节和已有指标写入，按节点的购买日每月重置。详见[本期流量](../docs/operations.md#本期流量)。
+服务器卡片的「本期流量」约每 30 秒更新。统计复用网卡累计字节和已有指标写入，按节点的购买日每月重置。服务器概览支持[查看近 7 天流量和对账](../docs/operations.md#近-7-天流量)。
+
+登录后，`GET /api/servers/:id/history?hours=24&traffic=daily` 在趋势数据旁返回 `daily_traffic`。省略 `hours` 时只读取日明细。对象中的 `now`、`updated_at` 分别是 Hub 当前时间和最近有效读数的毫秒时间戳。没有读数时 `updated_at` 为 `null`。`days` 按节点结算时区从今天往前列出 7 天，包含 `date`、`rx_bytes`、`tx_bytes`、`total_bytes` 和 `partial`，缺测时字节数为 `null`。仅可见且订阅该节点详情的浏览器会随采样帧收到日明细。普通列表与公开墙不含日明细。
+
+在「近 7 天流量 → 统计设置」保存时，面板通过 `PUT /api/servers/:id/traffic` 提交网卡名 `interface`（全部非回环网卡用 `null`）及固定 UTC 偏移 `offset_minutes`（默认 480）。变更写入操作日志，响应包含 `traffic` 和 `daily_traffic`。选择单张网卡需要 Agent 0.17.0 或更高版本上报网卡列表。旧版仍可按全部网卡统计，并可设置结算时区。服务商用量只在浏览器中对比。
 
 ## 指标采样和自适应上报
 
@@ -155,7 +160,7 @@ Worker（或用 `*.workers.dev`），Agent 的 `--server` 地址即该域名。
 注意：
 
 - 密钥可在 Worker 的「设置 → 变量和机密」中选择 Secret 类型，也可用 `wrangler secret put` 设置，不要写进 `wrangler.toml` 或提交 `.dev.vars`（已 gitignore）。
-- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `featherprobe-agent-v0.16.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `FEATHERPROBE_INTERVAL` 仍有效。
+- 「添加服务器」生成的命令通过 HTTPS 从 [GitHub Releases](https://github.com/milo-dev-tools/featherprobe/releases) 获取 `featherprobe-agent-v0.17.0/install.sh`。命令先使用面板内置的 SHA-256 验证脚本，脚本再核对本机架构对应的程序摘要。`--interval` 使用节点当前目标值，手动启动时可用 `FEATHERPROBE_INTERVAL`，原有 `FEATHERPROBE_INTERVAL` 仍有效。
 - Agent 直接从相应插件的版本标签下载发布件。保留 `public/agent/`、`public/plugins/` 中的本地核验文件和历史记录，`.assetsignore` 将二进制排除在静态资源部署之外。面板不提供二进制下载代理。`public/install.sh` 和仓库根脚本保持同步。
 - 每台服务器的 token 只在创建时明文返回一次，服务端仅存 SHA-256 hash；丢了只能删掉重建。
 - 终端默认逐台关闭，在详情页通过 TOTP 或 Telegram 授权后才能新建；多开上限每台

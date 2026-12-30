@@ -59,6 +59,7 @@ window.serverRemoval = (() => {
     closeAuth();
     forget();
     text("d-uninstall-error","");
+    text("d-removal-summary","");
     text("d-uninstall-status","");
     show("d-uninstall-progress",false);
     cancel.disabled = false;
@@ -70,6 +71,10 @@ window.serverRemoval = (() => {
     const busy = inflight(j);
     const restricted = location.protocol !== "https:";
     const manual = j?.mode === "manual" && j.status === "pending";
+    text("d-removal-summary",screen.removing ? "移除中" : manual ? "待执行命令"
+      : j?.status === "pending" ? "等待 Agent 确认" : j?.status === "accepted" ? "卸载中"
+      : j?.status === "expired" ? "任务已过期"
+      : j?.status === "failed" && j.reason !== "cancelled" ? "卸载未完成" : "");
     const method = restricted ? reason.https_required
       : node.can_reissue_install ? "此节点从未接入。若未在 VPS 上安装，请直接选择仅移除节点。"
       : modeFor(node) === "remote" ? "经二次验证后远程清理。收到成功回执后再移除节点。"
@@ -145,7 +150,14 @@ window.serverRemoval = (() => {
   cancel.onclick = async () => {
     const node = current(), target = screen, j = node?.uninstall_job;
     if (j?.mode !== "manual" || j.status !== "pending" || cancel.disabled) return;
-    if (!confirm("撤销「" + node.name + "」未执行的卸载命令？复制的命令也将失效。已开始的卸载无法撤销。")) return;
+    const {name} = node;
+    if (!await window.confirmAction({
+      title:"撤销未执行的卸载命令？", subject:name, confirmLabel:"撤销命令", danger:true,
+      message:"复制的命令也将失效。已开始的卸载无法撤销。",
+    })) return;
+    const latest = current(), job = latest?.uninstall_job;
+    if (target !== screen || cancel.disabled || !job || latest.name !== name || job.job !== j.job ||
+        job.mode !== "manual" || job.status !== "pending") return;
     cancel.disabled = true;
     try {
       await api(url(node.id),{method:"DELETE",signal:target.controller.signal,body:JSON.stringify({job:j.job})});
@@ -263,8 +275,15 @@ window.serverRemoval = (() => {
   el("uninstall-telegram").onclick = () => submit(true);
   remove.onclick = async () => {
     const node = current(), target = screen;
-    if (!node || remove.disabled || !confirm("仅移除节点「" + node.name + "」？\n" + node.id +
-        "\n\n节点、历史指标和插件报告将永久删除，分享链接和安装令牌立即失效。保留告警记录和审计日志。\n\nVPS 上的 Agent 仍可能持续重连，服务、配置与插件不会删除。需要清理 VPS 请取消并选择「彻底卸载」。")) return;
+    if (!node || remove.disabled) return;
+    const {name} = node;
+    if (!await window.confirmAction({
+      title:"仅移除节点？", subject:`${name} · ${node.id}`, confirmLabel:"仅移除节点", danger:true,
+      message:"节点、历史指标和插件报告将永久删除，分享链接和安装令牌立即失效。保留告警记录和审计日志。\n\n" +
+        "VPS 上的 Agent 仍可能持续重连，服务、配置与插件不会删除。需要清理 VPS 请取消并选择「彻底卸载」。",
+    })) return;
+    const latest = current();
+    if (target !== screen || remove.disabled || !latest || latest.name !== name || inflight(latest.uninstall_job)) return;
     target.removing = true;
     sync();
     try {

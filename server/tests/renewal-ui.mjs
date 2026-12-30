@@ -45,6 +45,7 @@ test("renewal editor, countdown, month-end and clearing in the signed-in panel",
   assert.equal(await page.locator("#grid .renewal-chip").count(),3);
   await page.click(`[data-renewal-id="${soon.id}"]`);
   const input = page.locator("#d-renewal-date");
+  await input.waitFor();
   assert.equal(await input.inputValue(),dateAt(3));
   assert.match(await page.innerText("#d-renewal-hint"),/启用 Telegram/);
   await input.fill(dateAt(30));
@@ -70,8 +71,8 @@ test("renewal editor, countdown, month-end and clearing in the signed-in panel",
   await page.fill("#add-renewal-date",dateAt(0));
   await page.click("#add-create");
   await page.locator("#add-step2").waitFor();
-  page.once("dialog", d => d.accept());
   await page.click('#add-step2 [data-close="add-modal"]');
+  await page.click("#action-confirm-accept");
   await notice.waitFor();
   assert.match(await notice.innerText(),/今天到期/);
   await page.reload();

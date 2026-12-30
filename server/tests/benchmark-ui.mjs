@@ -192,11 +192,12 @@ test("manual benchmark shows one bound review per run, aborts stale reviews and 
     return route.fulfill({json:{action:body.action,status:"succeeded",request_id:"test"}});
   });
   const approve = async (action,accept) => {
-    page.once("dialog",dialog => {
-      permission.push(dialog.message());
-      return accept ? dialog.accept() : dialog.dismiss();
-    });
-    await page.evaluate(({plugin,action})=>changePlugin("jp",plugin,action),{plugin,action});
+    const dialog = page.locator("#action-confirm[open]");
+    const change = page.evaluate(({plugin,action})=>changePlugin("jp",plugin,action),{plugin,action});
+    permission.push(await dialog.innerText());
+    assert.match(permission.at(-1),/硬件测评[\s\S]*JP-01/);
+    await dialog.locator(accept ? "#action-confirm-accept" : "#action-confirm-cancel").click();
+    await change;
   };
   await approve("install",true);
   const target = await page.evaluate(id=>pluginDirectory.get(id),plugin);

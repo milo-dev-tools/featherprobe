@@ -176,6 +176,8 @@ async function main() {
     mem_used: 2_000_000_000, mem_total: 8_000_000_000, swap_used: 0, swap_total: 2_000_000_000,
     disk_used: 20_000_000_000, disk_total: 80_000_000_000,
     net_rx_bps: 123456, net_tx_bps: 65432, net_rx_total: 10_000_000, net_tx_total: 5_000_000,
+    net_interfaces: [["ens3",9_000_000,4_000_000],["docker0",1_000_000,1_000_000]],
+    net_default_interface: "ens3",
     load1: 0.8, load5: 0.6, load15: 0.5, uptime_sec: 86400, tcp_conn: 37, process_count: 120,
   };
   agent.sendJson(metrics);
@@ -187,7 +189,7 @@ async function main() {
   ok(pushed.json.traffic?.total_bytes === 0 && pushed.json.traffic.purchase_day === null,
     "first Agent counters establish a natural-month baseline without billing pre-install traffic");
   const wall = await (await fetch(BASE+"/api/public/wall")).json();
-  ok(!JSON.stringify(wall).match(/"traffic"|"purchase_day"|"net_(rx|tx)_total"/),
+  ok(!JSON.stringify(wall).match(/"traffic"|"daily_traffic"|"purchase_day"|"net_(rx|tx)_total"|ens3|docker0/),
     "private usage and billing dates are absent from the public wall");
   ok(pushed.json.data.latency_ms === null, "metrics without latency_ms -> null (old agents)");
 
@@ -397,6 +399,7 @@ async function main() {
     (m) => m.json?.type === "server_offline" && m.json.server_id === serverId,
     "server_offline after abrupt agent drop");
   ok(true, "abrupt agent drop -> server_offline push");
+  browser2.sendJson({ type: "metric_view", visible: true, detail: serverId });
   browser2.sendJson({ type: "term_attach", session_id: s1, server_id: serverId, cols: 100, rows: 30 });
   const waiting = await browser2.waitFor(
     (m) => m.json?.type === "term_waiting" && m.json.session_id === s1, "term_waiting");
@@ -468,14 +471,32 @@ async function main() {
 
   // History API has the downsampled point; server list shows online + latest.
   const history = await (await fetch(
-    `${BASE}/api/servers/${serverId}/history?hours=24`, { headers: auth })).json();
+    `${BASE}/api/servers/${serverId}/history?hours=24&traffic=daily`, { headers: auth })).json();
   ok(history.points.length >= 1 && history.points[0].cpu_pct === 42.5,
     `history API returns stored point(s): ${history.points.length} point(s), first cpu_pct=${history.points[0]?.cpu_pct}`);
+  ok(!pushed.json.daily_traffic && fresh.json.daily_traffic?.days.length === 7,
+    "only the selected node includes its seven daily traffic rows in sampled frames");
+  if (history.daily_traffic.days[0].date === fresh.json.daily_traffic.days[0].date)
+    ok(history.daily_traffic.days[0].total_bytes === fresh.json.daily_traffic.days[0].total_bytes,
+      "the drawer and subscribed socket see the same daily total after reconnect");
   const list = await (await fetch(`${BASE}/api/servers`, { headers: auth })).json();
   const listed = list.servers.find((s) => s.id === serverId);
   ok(listed.online === true && listed.hello?.hostname === "e2e-host" && listed.latest?.cpu_pct === 46,
     "GET /api/servers shows online, hello and latest metrics");
   ok(!("token" in listed) && !("token_hash" in listed), "server list never exposes token or its hash");
+  ok(history.daily_traffic.default_interface === "ens3" && history.daily_traffic.interfaces.includes("docker0")
+    && !JSON.stringify(listed).includes("docker0"), "only the private detail contains the interface list");
+  const setTraffic = (nic,offset_minutes) => fetch(`${BASE}/api/servers/${serverId}/traffic`, {
+    method:"PUT", headers:auth, body:JSON.stringify({interface:nic,offset_minutes}),
+  });
+  const custom = await (await setTraffic("ens3",0)).json();
+  ok(custom.traffic === null && custom.daily_traffic.interface === "ens3" &&
+    custom.daily_traffic.offset_minutes === 0, "new interface starts without charging previously reported lifetime bytes");
+  const notification = await browser2.waitFor(m => m.json?.type === "traffic_updated" &&
+    m.json.server_id === serverId, "traffic change");
+  ok(notification.json.daily_traffic?.interface === "ens3", "subscribed drawer receives the changed selection");
+  const original = await (await setTraffic(null,480)).json();
+  ok(original.traffic?.total_bytes === listed.traffic?.total_bytes, "default ledger retained across profile changes");
   if (EXPECT_NET) {
     ok(listed.net?.country === "JP" && listed.net?.city === "Tokyo" &&
        listed.net?.ip === "203.0.113.7" && listed.net?.asn === 64500 &&

@@ -23,10 +23,10 @@ async function panel(t) {
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1360,height:900},reducedMotion:"reduce"});
   page.setDefaultTimeout(5000);
-  const writes=[],copies=[],errors=[],prompts=[];
-  const fixture={writes,copies,errors,prompts,page,conf:{totp_enabled:true,enabled:true},status:{status:"idle"}};
+  const writes=[],copies=[],errors=[];
+  const fixture={writes,copies,errors,page,conf:{totp_enabled:true,enabled:true},status:{status:"idle"}};
   page.on("pageerror",e=>errors.push(e.message));
-  page.on("dialog",async d=>{prompts.push(d.message()); await (fixture.confirm ? d.accept() : d.dismiss());});
+  page.on("dialog",async d=>{errors.push("Unexpected browser dialog: "+d.message()); await d.dismiss();});
   await page.exposeFunction("testCopy",v=>copies.push(v));
   await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:window.testCopy}}));
   await page.routeWebSocket("**/ws/browser",()=>{});
@@ -54,7 +54,11 @@ async function panel(t) {
   });
   await page.goto(origin);
   await page.waitForFunction(()=>state.servers.size===2);
-  fixture.select=node=>page.evaluate(id=>openDetail(id,"settings"),node.id);
+  fixture.select=async node=>{
+    await page.evaluate(id=>openDetail(id,"settings"),node.id);
+    const section=page.locator('details[data-node-section="removal"]');
+    if (!await section.evaluate(el=>el.open)) await section.locator("summary").click();
+  };
   fixture.ws=msg=>page.evaluate(x=>handleWsMessage(x),msg);
   fixture.start=async()=>{
     await page.click("#d-uninstall-btn");
@@ -74,12 +78,29 @@ test("Only remove confirms the named node, warns about residual files, and never
   const f=await panel(t),{page}=f;
   await f.select(offline);
   await page.click("#d-delete-btn");
+  assert.match(await page.innerText("#action-confirm"),/旧版节点[\s\S]*srv_off[\s\S]*永久删除[\s\S]*插件不会删除/);
+  await page.click("#action-confirm-cancel");
   assert.deepEqual(f.writes,[]);
-  assert.match(f.prompts[0],/旧版节点[\s\S]*srv_off[\s\S]*永久删除[\s\S]*插件不会删除/);
-  f.confirm=true;
   await page.click("#d-delete-btn");
+  await page.click("#action-confirm-accept");
   await page.locator("#drawer").waitFor({state:"hidden"});
   assert.deepEqual(f.writes.map(({method,path})=>[method,path]),[["DELETE","/api/servers/srv_off"]]);
+  assert.deepEqual(f.errors,[]);
+});
+
+test("confirmation cannot remove a renamed node or revoke a replacement job",options,async t=>{
+  const f=await panel(t),{page}=f;
+  await f.select(offline);
+  await page.click("#d-delete-btn");
+  await f.ws({type:"server_updated",server:{...offline,name:"新名称"}});
+  await page.click("#action-confirm-accept");
+  assert(await page.isVisible("#drawer"));
+  await f.ws({type:"server_updated",server:{...offline,uninstall_job:pending("manual")}});
+  await page.click("#d-uninstall-cancel");
+  await f.ws({type:"server_updated",server:{...offline,uninstall_job:{...pending("manual"),job:"next"}}});
+  await page.click("#action-confirm-accept");
+  assert.match(await page.innerText("#d-uninstall-status"),/任务短号 next/);
+  assert.deepEqual(f.writes,[]);
   assert.deepEqual(f.errors,[]);
 });
 
@@ -98,6 +119,7 @@ test("manual authorization, cancel, late reply, no cache, no false success on di
   await f.start();
   await f.verify();
   await page.locator("#d-uninstall-command").waitFor();
+  assert.equal(await page.innerText("#d-removal-summary"),"待执行命令");
   assert.deepEqual(f.writes[0],{path:"/api/servers/srv_off/uninstall",method:"POST",body:{confirm:true,mode:"manual",totp:"123456"}});
   assert.equal(await page.textContent("#d-uninstall-command"),command);
   const guidance=await page.innerText("#d-uninstall-status");
@@ -111,10 +133,13 @@ test("manual authorization, cancel, late reply, no cache, no false success on di
   assert(await page.isDisabled("#d-delete-btn"));
   assert.equal(await page.evaluate(value=>JSON.stringify([[...state.servers],localStorage,sessionStorage,history.state]).includes(value),secret),false);
   await page.click("#d-uninstall-cancel");
+  assert.match(await page.innerText("#action-confirm"),/旧版节点[\s\S]*复制的命令也将失效。已开始的卸载无法撤销/);
+  await page.click("#action-confirm-cancel");
   assert.equal(f.writes.length,1);
-  f.confirm=true;
   await page.click("#d-uninstall-cancel");
+  await page.click("#action-confirm-accept");
   await page.getByText(/命令已撤销/).waitFor();
+  assert.equal(await page.textContent("#d-removal-summary"),"");
   assert.deepEqual(f.writes.at(-1),{path:"/api/servers/srv_off/uninstall",method:"DELETE",body:{job}});
   assert.equal(await page.textContent("#d-uninstall-command"),"");
   const second={...pending("manual"),job:"second"};
@@ -188,6 +213,9 @@ test("remote has fresh TOTP or Telegram authorization scoped to node and selecte
   assert(await page.isHidden("#d-uninstall-cancel"));
   await f.ws({type:"server_updated",server:{...online,uninstall_job:{...f.status,status:"failed",reason:"unsafe_path"}}});
   assert.match(await page.innerText("#d-uninstall-status"),/不安全/);
+  await page.click('details[data-node-section="removal"] > summary');
+  assert(await page.isHidden("#d-removal"));
+  assert.equal(await page.innerText("#d-removal-summary"),"卸载未完成");
   assert(await page.isEnabled("#d-uninstall-btn"));
   await f.ws({type:"server_deleted",server_id:online.id,uninstall_job:job});
   assert(await page.isHidden("#drawer"));

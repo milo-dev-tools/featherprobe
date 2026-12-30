@@ -298,22 +298,22 @@ test("loopback preview requires a fresh, separate thread grant and renders deskt
   assert.equal(posts.at(-1).confirm,true);
   assert.ok(!("multithread_confirmed" in posts.at(-1)));
 
-  const dialogs = [];
-  page.on("dialog",async dialog=>{dialogs.push(dialog.message());await dialog.accept();});
+  const dialog = page.locator("#action-confirm[open]");
   for (const version of ["0.1.0","0.2.0","0.3.0"]) {
-    await page.evaluate(async ({plugin,version})=>{
+    const change = page.evaluate(async ({plugin,version})=>{
       const hello = state.servers.get("jp").hello;
       hello.agent_version = "0.13.0";
       hello.plugins = hello.plugins.filter(p=>p.id!==plugin);
       hello.plugins.push({id:plugin,version,schema_version:1,enabled:true,descriptor_sha256:"a".repeat(64)});
       await changePlugin("jp",plugin,"update");
     },{plugin,version});
+    assert.match(await dialog.innerText(),/cpu\.multithread.*单独授权/);
+    await dialog.locator("#action-confirm-accept").click();
+    await change;
   }
   const target = await page.evaluate(id=>pluginDirectory.get(id),plugin);
   const update = {action:"update",expected_version:target.version,expected_descriptor_sha256:target.descriptor_sha256};
   assert.deepEqual(updates,[{...update,approved_permissions:["network.bulk","cpu.multithread"]},
     {...update,approved_permissions:["cpu.multithread"]},{...update,approved_permissions:["cpu.multithread"]}]);
-  assert.equal(dialogs.length,3);
-  assert.ok(dialogs.every(d=>d.includes("cpu.multithread")&&d.includes("单独授权")));
   assert.deepEqual(errors,[]);
 });

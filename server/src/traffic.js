@@ -1,8 +1,10 @@
-import { beijingDate, shiftMonths, validRenewalDate } from "../public/renewal-calendar.js";
+import { shiftMonths, validRenewalDate } from "../public/renewal-calendar.js";
 
 const DAY = 86_400_000;
 const MAX_SPLIT = 120_000;
-const midnight = date => Date.parse(date + "T00:00:00+08:00");
+export const DEFAULT_OFFSET = 480;
+const dateAt = (now, offset) => new Date(now + offset * 60_000).toISOString().slice(0, 10);
+const midnight = (date, offset) => Date.parse(date) - offset * 60_000;
 const counter = value => Number.isSafeInteger(value) && value >= 0;
 
 export function purchaseDate(row) {
@@ -10,10 +12,10 @@ export function purchaseDate(row) {
   return validRenewalDate(date) ? date : null;
 }
 
-// Use the same China Standard Time calendar and day clipping as renewals.
-// Renewal frequency and manual invoice corrections don't affect traffic.
-export function trafficCycle(now, purchase) {
-  const today = beijingDate(now);
+// Only the day-of-month anchor is shared with renewals. Changing the
+// provider's fixed UTC offset must never move a renewal reminder.
+export function trafficCycle(now, purchase, offset = DEFAULT_OFFSET) {
+  const today = dateAt(now, offset);
   const anchor = purchase || "2000-01-01";
   const due = shiftMonths(today, 0, anchor);
   const start_date = due <= today ? due : shiftMonths(today, -1, anchor);
@@ -32,16 +34,29 @@ export function trafficPoint(now, { net_rx_total: rx, net_tx_total: tx, uptime_s
   return [now, rx, tx, counter(up) && up ? up : null];
 }
 
-// One entry per Beijing day: [midnight, received, sent, first observation,
-// incomplete]. This permits a purchase-day edit without losing the current
-// cycle. Return a new state so a failed SQL transaction is safe to retry.
-export function recordTraffic(state, point) {
+// One entry per settlement day: [midnight, received, sent, first observation,
+// incomplete, optional closing data]. The first five fields retain the
+// billing totals. Return a new state so a failed SQL transaction is safe to retry.
+export function recordTraffic(state, point, offset = DEFAULT_OFFSET, resume = false) {
   if (!point) return state;
   const [now, rx, tx, up] = point;
-  const day = midnight(beijingDate(now));
+  const day = midnight(dateAt(now, offset), offset);
   if (!state) return { point, days: [[day, 0, 0, now, false]] };
   const [last, oldRx, oldTx, oldUp] = state.point;
   if (now <= last) return state;
+  if (resume) {
+    // The interface was missing or this ledger was inactive. A same-named
+    // replacement can have arbitrary lifetime counters. Never bridge the gap.
+    const days = state.days.slice();
+    const [previous, rx, tx, since] = days.pop();
+    if (previous === day) {
+      days.push([day, rx, tx, since === last ? now : since, true]);
+    } else {
+      days.push([previous, rx, tx, since, true, [last]], [day, 0, 0, now, true]);
+      while (days[0][0] < day - 31 * DAY) days.shift();
+    }
+    return { point, days };
+  }
   // A host can reboot early in a long outage and have *more* uptime by
   // reconnect. In that case the new boot still postdates our last sample.
   const elapsed = now - last;
@@ -68,17 +83,50 @@ export function recordTraffic(state, point) {
     const gap = day > from && now - from > MAX_SPLIT;
     const fraction = from >= day ? 1 : gap ? 0 : (now - day) / (now - from);
     const r = Math.round(dr * fraction), t = Math.round(dt * fraction);
-    days.push([previous, received + dr - r, sent + dt - t, since, incomplete]);
+    // A closed row has [] for a regular boundary, or [observed until,
+    // cycle-only RX, cycle-only TX] for an outage. The latter bytes cannot
+    // be assigned to a single day, even when the billing cycle covers both.
+    let close = [];
+    if (gap || from >= day || previous + DAY !== day) close = [last, dr - r, dt - t];
+    else if (reset) close = [day]; // Split succeeded but the old counter was lost.
+    days.push([previous, received + dr - r, sent + dt - t, since, incomplete, close]);
     days.push([day, r, t, gap ? now : Math.max(day, from), gap || reset]);
     while (days[0][0] < day - 31 * DAY) days.shift();
   }
   return { point, days };
 }
 
-export function trafficSummary(state, purchase, now) {
+// Keep the seven calendar dates stable across missing days, even when the
+// current billing cycle has no samples yet. No measured interval means no
+// reading, whereas two unchanged counters measure a real zero.
+export function trafficDays(state, now, offset = DEFAULT_OFFSET) {
+  const today = midnight(dateAt(now, offset), offset);
+  const days = state?.days ?? [];
+  return Array.from({ length: 7 }, (_, age) => {
+    const day = today - age * DAY;
+    const date = dateAt(day, offset);
+    const missing = { date, rx_bytes: null, tx_bytes: null, total_bytes: null, partial: false };
+    const i = days.findIndex(([start]) => start === day);
+    if (i < 0) return missing;
+    const [, rx, tx, since, incomplete, close] = days[i];
+    const next = days[i + 1];
+    // Legacy rows folded long cross-midnight gaps into the earlier day.
+    // A successor that began after midnight could indicate such a gap.
+    // A reset later in the next day alone does not taint the previous day.
+    if (!close && next && (next[0] !== day + DAY || next[3] > next[0])) return missing;
+    const [until = next ? day + DAY : state.point[0], excludedRx = 0, excludedTx = 0] = close ?? [];
+    if (until <= since) return missing;
+    const rx_bytes = rx - excludedRx, tx_bytes = tx - excludedTx;
+    const partial = incomplete || !!close?.length || since > day ||
+      (age ? until < day + DAY : now - until > MAX_SPLIT);
+    return { date, rx_bytes, tx_bytes, total_bytes: rx_bytes + tx_bytes, partial };
+  });
+}
+
+export function trafficSummary(state, purchase, now, offset = DEFAULT_OFFSET) {
   if (!state) return null;
-  const cycle = trafficCycle(now, purchase);
-  const start = midnight(cycle.start_date);
+  const cycle = trafficCycle(now, purchase, offset);
+  const start = midnight(cycle.start_date, offset);
   const updated_at = state.point[0];
   if (updated_at < start) return null;
   const days = state.days.filter(([day]) => day >= start);

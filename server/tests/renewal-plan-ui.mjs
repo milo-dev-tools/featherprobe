@@ -35,7 +35,7 @@ test("monthly billing, manual confirmation and custom renewal settings persist i
   async function saveWith(button) {
     const [response] = await Promise.all([
       page.waitForResponse(r => r.request().method() === "PATCH" && r.url().startsWith(base + "/api/servers/")),
-      detail(button).click(),
+      button.click(),
     ]);
     assert.ok(response.ok(), "server rejected the renewal update");
     await response.finished();
@@ -51,8 +51,8 @@ test("monthly billing, manual confirmation and custom renewal settings persist i
   await add("currency").selectOption("USD");
   await page.click("#add-create");
   await page.locator("#add-step2").waitFor();
-  page.once("dialog", d => d.accept());
   await page.click('#add-step2 [data-close="add-modal"]');
+  await page.click("#action-confirm-accept");
   await page.locator("#add-modal").waitFor({ state: "hidden" });
   await page.reload();
   assert.match(await chip.innerText(), /USD\s*5\.99\/月/);
@@ -66,13 +66,13 @@ test("monthly billing, manual confirmation and custom renewal settings persist i
   assert.equal(await detail("currency").inputValue(), "USD");
 
   // February must not turn subsequent 31st-of-month invoices into the 29th.
-  let prompt;
-  page.once("dialog", dialog => {
-    prompt = dialog.message();
-    return dialog.accept();
-  });
-  await saveWith("confirm");
-  assert.match(prompt, /2040-03-31/);
+  await detail("confirm").click();
+  const prompt = page.locator("#action-confirm");
+  assert.match(await prompt.innerText(), /东京 · 月付[\s\S]*2040-02-29[\s\S]*2040-03-31[\s\S]*不会扣款/);
+  await page.click("#action-confirm-cancel");
+  assert.equal(await detail("date").inputValue(), "2040-02-29");
+  await detail("confirm").click();
+  await saveWith(page.locator("#action-confirm-accept"));
   await page.waitForFunction(() => document.getElementById("d-renewal-date").value === "2040-03-31");
   assert.equal(await detail("purchase").inputValue(), "2040-01-31");
 
@@ -82,7 +82,7 @@ test("monthly billing, manual confirmation and custom renewal settings persist i
   assert.equal(await detail("date").inputValue(), "2040-03-16");
   await detail("auto").check();
   await detail("date").fill("2040-04-16");
-  await saveWith("save");
+  await saveWith(detail("save"));
   await page.click("#drawer-close");
   await page.setViewportSize({ width: 375, height: 812 });
   await page.reload();

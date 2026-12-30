@@ -3,6 +3,7 @@
 //! Metrics, plugin jobs and heartbeats share the same deadline loop.
 
 mod health;
+mod network;
 mod plugins;
 mod reporting;
 mod tcp;
@@ -207,10 +208,8 @@ struct Metrics {
     swap_total: u64,
     disk_used: u64,
     disk_total: u64,
-    net_rx_bps: u64,
-    net_tx_bps: u64,
-    net_rx_total: u64,
-    net_tx_total: u64,
+    #[serde(flatten)]
+    network: network::Sample,
     load1: f64,
     load5: f64,
     load15: f64,
@@ -227,31 +226,10 @@ fn read_file(path: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
-fn net_totals() -> (u64, u64) {
-    let (mut rx, mut tx) = (0u64, 0u64);
-    for line in read_file("/proc/net/dev").lines().skip(2) {
-        if let Some((iface, rest)) = line.split_once(':') {
-            if iface.trim() == "lo" {
-                continue;
-            }
-            let f: Vec<u64> = rest
-                .split_whitespace()
-                .filter_map(|v| v.parse().ok())
-                .collect();
-            if f.len() >= 9 {
-                rx += f[0];
-                tx += f[8];
-            }
-        }
-    }
-    (rx, tx)
-}
-
 struct Sampler {
     cpu: health::Cpu,
     pressure: health::Pressure,
-    prev_net: (u64, u64),
-    prev_at: Instant,
+    network: network::Sampler,
 }
 
 impl Sampler {
@@ -259,23 +237,15 @@ impl Sampler {
         Sampler {
             cpu: health::Cpu::new(),
             pressure: health::Pressure::default(),
-            prev_net: net_totals(),
-            prev_at: Instant::now(),
+            network: network::Sampler::new(),
         }
     }
 
     fn collect(&mut self, latency_ms: Option<f64>) -> Metrics {
         let now = Instant::now();
-        let elapsed = now.duration_since(self.prev_at).as_secs_f64().max(0.001);
-
         let [cpu_pct, iowait_pct, steal_pct] = self.cpu.sample();
         let [cpu_psi, mem_psi, io_psi] = self.pressure.sample(now);
-
-        let net = net_totals();
-        let net_rx_bps = (net.0.saturating_sub(self.prev_net.0) as f64 / elapsed) as u64;
-        let net_tx_bps = (net.1.saturating_sub(self.prev_net.1) as f64 / elapsed) as u64;
-        self.prev_net = net;
-        self.prev_at = now;
+        let network = self.network.sample(now);
 
         // memory (kB in /proc/meminfo)
         let (mut mem_total, mut mem_avail, mut swap_total, mut swap_free) = (0u64, 0u64, 0u64, 0u64);
@@ -346,10 +316,7 @@ impl Sampler {
             swap_total,
             disk_used,
             disk_total,
-            net_rx_bps,
-            net_tx_bps,
-            net_rx_total: net.0,
-            net_tx_total: net.1,
+            network,
             load1: load.first().copied().unwrap_or(0.0),
             load5: load.get(1).copied().unwrap_or(0.0),
             load15: load.get(2).copied().unwrap_or(0.0),

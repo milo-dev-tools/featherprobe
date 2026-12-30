@@ -1,6 +1,7 @@
 // Run with node tests/plugin-preview.mjs. This loopback-only UI fixture is
 // outside public/ and uses no Worker secrets, terminal, Agent or live checks.
 import { agentRelease } from "../src/releases.js";
+import { dailyMeter, meterSummary, validateSettings } from "../src/traffic-meter.js";
 import { createServer } from "node:http";
 import { readFile, realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -69,7 +70,7 @@ const port = Number(process.env.PORT || (checkup ? 8812 : mailcheck ? 8813 : net
 const host = "127.0.0.1:" + port;
 const origin = "http://" + host;
 const root = fileURLToPath(new URL("../public/", import.meta.url));
-const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.png","setup.js","setup.css","dashboard.js","dashboard.css","globe.js","vendor/earth.js","style.css","workspace.css","app.js","project.js","project.css","telegram.js","telegram.css","uninstall.js","audit.js","audit.css",
+const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.png","setup.js","setup.css","dashboard.js","dashboard.css","globe.js","vendor/earth.js","style.css","workspace.css","preferences-layout.css","node-panel.css","action-confirm.js","daily-traffic.js","app.js","project.js","project.css","telegram.js","telegram.css","uninstall.js","audit.js","audit.css",
   "plugins.js","plugins.css","briefs.js","briefs.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-automation.js","plugin-runner.js","plugin-runner.css",
   "checkup.js","checkup.css","checkup-export.js","checkup-report.js","renewals.js","renewals.css","renewal-calendar.js",
   "health.js","health-ui.js","health.css",
@@ -267,6 +268,32 @@ while (nodes.length < fleetSize) {
   nodes.push(node);
 }
 const sample=overview ? (await import("./atlas-fixture.mjs")).sampleDashboard(nodes) : null;
+const simulatedTraffic = new Map();
+// Local walkthrough only. Give each choice a synthetic pre-existing week
+// so the user can compare interfaces without waiting for a day to elapse.
+function simulateTraffic(node, settings = {interface:null,offset_minutes:480}) {
+  const now = Date.now(), day = 86_400_000;
+  function ledger(minutes, share) {
+    const today = now - (now + minutes * 60_000) % day;
+    const scale = (1 + nodes.indexOf(node) / 5) * 2 ** 30 * share;
+    const days = [[9,3],[6.1,1.2],[18.5,9.7],[7.54,3.1],[10.7,8.12],[14.34,6.25],[4.2,1.84]]
+      .map(([rx,tx],i) => {
+        const start = today - (6 - i) * day;
+        return [start,Math.round(rx * scale),Math.round(tx * scale),start,i === 1,[]];
+      });
+    if (!node.online) days.pop();
+    return { days, point: [node.online ? now : today - 1] };
+  }
+  const state = {...ledger(480,1),names:"eth0,docker0",route:0};
+  if (settings.interface || settings.offset_minutes !== 480) {
+    const share = settings.interface === "eth0" ? 0.8 : settings.interface === "docker0" ? 0.2 : 1;
+    state.custom = {...settings,ledger:ledger(settings.offset_minutes,share)};
+  }
+  simulatedTraffic.set(node.id,state);
+  node.traffic = meterSummary(state,null,now);
+  return {daily_traffic:dailyMeter(state,now),traffic:node.traffic};
+}
+if (overview) nodes.forEach(node=>simulateTraffic(node));
 function trend(node) {
   if (!node.online) return [];
   const {cpu_pct, ts} = node.latest;
@@ -555,10 +582,19 @@ const previewScript = `
     const data = ${JSON.stringify(sparks)};
     for (const node of state.servers.values()) node.spark = data[node.id];
     syncSparks();
-    // Fixed links for the two walkthroughs. No node or action comes from the URL.
+    // Fixed links for local walkthroughs. No node or action comes from the URL.
     if (!${overview}) return;
     const scene = new URLSearchParams(location.search).get("demo");
-    if (scene === "inspection") {
+    if (scene === "traffic") {
+      document.querySelector('[data-nav="servers"]').click();
+      openDetail("jp").then(() => {
+        if (state.detailId !== "jp") return;
+        const box = document.getElementById("daily-traffic");
+        box.open = true;
+        document.getElementById("daily-toggle").click();
+        box.scrollIntoView({block:"start"});
+      });
+    } else if (scene === "inspection") {
       document.querySelector('[data-nav="servers"]').click();
       openDetail("hk","plugins");
     } else if (scene === "handoff") {
@@ -657,10 +693,16 @@ const http = createServer(async (req, res) => {
       const response = share ? await shares.manage(request,share[1],share[2]) : await shares.read(request);
       return reply(await response.json(),response.status);
     }
-    const match = /^\/api\/servers\/([a-z]{2}|srv_demo\d{3})\/(history|plugins\/(featherprobe-[a-z-]+)\/(?:manage|automation)|plugin-runs)(?:\/([a-f0-9-]+)(\/cancel)?)?$/.exec(path);
+    const match = /^\/api\/servers\/([a-z]{2}|srv_demo\d{3})\/(history|traffic|plugins\/(featherprobe-[a-z-]+)\/(?:manage|automation)|plugin-runs)(?:\/([a-f0-9-]+)(\/cancel)?)?$/.exec(path);
     const node = match && nodes.find(n => n.id === match[1]);
-    if (!node || (!get && req.method !== "POST")) return fail();
-    if (get && match[2] === "history") return reply({points:trend(node)});
+    if (!node || (match[2] === "traffic" ? (!overview || match[4] || req.method !== "PUT") : (!get && req.method !== "POST"))) return fail();
+    if (get && match[2] === "history") {
+      const now = Date.now(), state = simulatedTraffic.get(node.id);
+      const data = searchParams.get("traffic") === "daily"
+        ? {daily_traffic:dailyMeter(state,now)} : {};
+      if (!data.daily_traffic || searchParams.has("hours")) data.points = trend(node);
+      return reply(data);
+    }
     let body = {};
     if (!get) {
       if (req.headers.origin !== origin) return fail("forbidden",403);
@@ -670,6 +712,10 @@ const http = createServer(async (req, res) => {
         if (raw.length > 4096) return fail("invalid_params",400);
       }
       body = JSON.parse(raw);
+    }
+    if (match[2] === "traffic") {
+      const error = validateSettings(body,simulatedTraffic.get(node.id));
+      return error ? fail(error,400) : reply(simulateTraffic(node,body));
     }
     // The Hub accepts run IDs with or without an explicit plugin filter.
     const byId = !match[3] && match[4] && [...history.values()].flatMap(h=>[h.latest,h.previous])
