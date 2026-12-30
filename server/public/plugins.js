@@ -128,6 +128,8 @@ function pluginName(p) {
 function pluginDescriptionHtml(p, text = p.metadata?.description || p.name) {
   // Keep the signed disclosure in the manifest and allow custom store copy.
   if (p.id === "featherprobe-ipquality" && text === p.metadata?.description) return "";
+  if (p.id === "featherprobe-regionspeed" && p.version === "0.2.0" && regionSpeedPlugin(p))
+    text = "常规测速可比较就近、全球和国内固定地点，合计 10–100 MiB。社区测速可多选地区，按选择顺序逐区下载，每区 10–100 MiB。协议开销另计。测速点和社区调度服务可见节点出口 IP。";
   return text ? `<p>${esc(text)}</p>` : "";
 }
 function pluginIcon(name, size = 18) {
@@ -198,9 +200,14 @@ function benchmarkPlugin(p) {
       p.parameters.ip?.default === "auto" && JSON.stringify(p.parameters.ip.choices) === '["auto","4","6"]'));
 }
 
+const regionSpeedPoolNotice = "社区测速可多选，按勾选顺序逐区进行 IPv4 下载。常规与社区地点分开测。调度服务和社区测速点均可见节点出口 IP。";
 function regionSpeedPlugin(p) {
-  if (p.id !== "featherprobe-regionspeed" || p.name !== "分地区测速" || p.version !== "0.1.0" || p.standard_version !== "1.1" ||
-      p.category !== "network" || p.metadata?.min_agent_version !== "0.13.0" || p.metadata.author !== "FeatherProbe" ||
+  const community = p.version === "0.2.0";
+  const targets = ["cloudflare","tokyo","frankfurt","los_angeles","cn_north","cn_east","cn_south"];
+  if (community) targets.push("community_hk","community_tokyo","community_sg","community_la","community_fra","community_uk",
+    "community_us","community_fi");
+  if (p.id !== "featherprobe-regionspeed" || p.name !== "分地区测速" || (!community && p.version !== "0.1.0") || p.standard_version !== "1.1" ||
+      p.category !== "network" || p.metadata?.min_agent_version !== (community ? "0.16.0" : "0.13.0") || p.metadata.author !== "FeatherProbe" ||
       pluginProfiles.get(p)?.tier !== "normal" || pluginProfiles.get(p).high_cost !== true ||
       p.permissions?.length !== 1 || p.permissions[0] !== "network.bulk" || p.cache_ttl_sec !== 0) return false;
   const {cost,parameters:spec,limits} = p;
@@ -208,9 +215,11 @@ function regionSpeedPlugin(p) {
     JSON.stringify(spec[key].choices) === JSON.stringify(options) && spec[key].default === initial;
   return cost?.network_bytes === 100*1024**2 && Object.keys(cost).length === 1 &&
     limits?.min_interval_sec === 600 && limits.memory_mib === 32 && limits.timeout_sec === 90 &&
+    (community ? limits.community_min_interval_sec === 0 : !Object.hasOwn(limits,"community_min_interval_sec")) &&
+    Object.keys(limits).length === (community ? 6 : 5) &&
     limits.stdout_bytes === 16384 && limits.stderr_bytes === 1024 &&
     Object.keys(spec || {}).length === 4 && spec.targets?.type === "enum_list" &&
-    JSON.stringify(spec.targets.choices) === '["cloudflare","tokyo","frankfurt","los_angeles","cn_north","cn_east","cn_south"]' &&
+    JSON.stringify(spec.targets.choices) === JSON.stringify(targets) &&
     JSON.stringify(spec.targets.default) === '["cloudflare"]' &&
     choice("direction",["both","download","upload"],"both") && choice("ip",["auto","4","6"],"auto") &&
     spec.network_mib?.type === "integer" && spec.network_mib.minimum === 10 &&
@@ -292,7 +301,9 @@ function tcpRoutePlugin(p) {
     range("rounds",1,3,2) && range("max_hops",1,25,24) && range("timeout_ms",100,800,500);
 }
 
-const benchmarkUpgradeHint = p => `需要 Agent v${p.metadata.min_agent_version} 或更高版本，且节点须上报${regionSpeedPlugin(p) ? "分地区测速所需的测评" : "硬件测评"}能力。`;
+const benchmarkUpgradeHint = p => regionSpeedPlugin(p) && p.version === "0.2.0"
+  ? "需要 Agent v0.16.0 或更高版本，且节点须上报测评和社区测速能力。"
+  : `需要 Agent v${p.metadata.min_agent_version} 或更高版本，且节点须上报${regionSpeedPlugin(p) ? "分地区测速所需的测评" : "硬件测评"}能力。`;
 
 // Compare stable release components numerically (0.10.0 comes after 0.5.0).
 function pluginAgentAtLeast(version, minimum) {
@@ -424,6 +435,7 @@ function pluginInfo(node, manifest) {
   const agentUnsupported = !!(hello && !waiting && (!supported || (generic &&
     (!hello.capabilities.includes("plugin_generic_v1") ||
      ((benchmark || regionSpeed) && !hello.capabilities.includes("plugin_benchmark_v1")) ||
+     (regionSpeed && manifest.version === "0.2.0" && !hello.capabilities.includes("plugin_regionspeed_pool_v1")) ||
      !pluginAgentAtLeast(hello.agent_version,manifest.metadata?.min_agent_version)))));
   const validArch = ["x86_64","aarch64"].includes(hello?.arch);
   const badArch = reported && !validArch && (generic || !entry || !!entry.update_available);
@@ -790,7 +802,8 @@ async function changePlugin(id, pluginId, action) {
   const threaded = speedTest && manifest.version === "0.4.0";
   if (regionSpeedPlugin(manifest) && ["install","enable","update"].includes(action) &&
       !window.confirm(`确认在 ${node.name} 上${verb}「分地区测速」？\n\n`+
-        "网络测速（network.bulk）会消耗流量，测试点可见节点出口 IP。每次测速前须单独确认合计上限，安装或启用不会自动测速。")) return;
+        "网络测速（network.bulk）会消耗流量，测试点可见节点出口 IP。每次测速前须单独确认合计上限，安装或启用不会自动测速。"+
+        (manifest.version === "0.2.0" ? "\n\n"+regionSpeedPoolNotice : ""))) return;
   const additions = [];
   if (speedTest && action === "update") {
     if (info.entry?.version === "0.1.0") additions.push("network.bulk");

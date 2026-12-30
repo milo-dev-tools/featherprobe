@@ -4,7 +4,8 @@ import {test} from "node:test";
 import {verifyAgentManifest, AGENT_REPO} from "../src/agent-manifest.js";
 import {AgentUpdates} from "../src/agent-updates.js";
 import {bundledAgent, buildAgentRelease, installCommand} from "../src/releases.js";
-import manifest from "./fixtures/agent-release-0.15.0.json" with {type:"json"};
+import manifest from "./fixtures/agent-release-0.16.0.json" with {type:"json"};
+import previous from "./fixtures/agent-release-0.15.0.json" with {type:"json"};
 import {startLocalWorker} from "./auth-fixture.mjs";
 
 const list = "https://api.github.com/repos/"+AGENT_REPO+"/releases?per_page=20";
@@ -50,10 +51,23 @@ function fixture(t) {
 test("the published signature binds every field, including architecture and repository",async () => {
   const fields = await verifyAgentManifest(manifest);
   for (const key of Object.keys(bundledAgent)) assert.equal(fields[key],bundledAgent[key]);
-  for (const edit of [{schema:2},{version:"0.16.0"},{repository:"other/featherprobe"},
+  for (const edit of [{schema:2},{version:previous.version},{repository:"other/featherprobe"},
     {signature:"0".repeat(128)},{installer_sha256:"0".repeat(64)},{x86_64_sha256:"1".repeat(64)},
     {aarch64_sha256:"2".repeat(64)},{command:"ignore"}])
     await assert.rejects(verifyAgentManifest({...manifest,...edit}));
+});
+
+test("a valid signed 0.15.0 cache cannot downgrade the bundled Agent after a panel update",async t=>{
+  await verifyAgentManifest(previous);
+  const f=fixture(t);
+  f.state={manifest:previous,status:"ok",checked_at:Date.now(),latest_version:previous.version};
+  const manager=f.boot();
+  await manager.ready();
+  assert.equal(manager.view().version,manifest.version);
+  assert.equal(manager.view().source,"bundled");
+  assert.equal(manager.view().status,"unverified");
+  assert.equal(manager.view().upgrade,buildAgentRelease(bundledAgent).upgrade);
+  assert.deepEqual(f.calls,[]);
 });
 
 test("one shared six-hour check, authenticated manual refresh and cold-start fallback",async t => {

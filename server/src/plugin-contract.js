@@ -394,7 +394,8 @@ export function genericManifest(doc) {
       Object.keys(manifest).some(k => !["manifest_version","schema_version","id","name","version","category",
         "permissions","parameters","limits","cache_ttl_sec","artifacts"].includes(k)) ||
       !only(metadata,["author","icon","description","min_agent_version"]) ||
-      !only(l,["timeout_sec","memory_mib","stdout_bytes","stderr_bytes","min_interval_sec"]) ||
+      !only(l,["timeout_sec","memory_mib","stdout_bytes","stderr_bytes","min_interval_sec",
+        ...(item.id===regionSpeedID && item.version==="0.2.0" ? ["community_min_interval_sec"] : [])]) ||
       !only(artifacts,["linux-x86_64","linux-aarch64","macos-aarch64"]) ||
       !Object.values(artifacts).every(a => only(a,["bytes","sha256","signature"])) ||
       !printable(item.name, 64) || !item.name || !printable(metadata.author, 64) || !metadata.author ||

@@ -425,7 +425,12 @@ impl Descriptor {
                     "memory_mib",
                     "min_interval_sec",
                 ],
-                &[],
+                // reviewed() above requires the exact limit and value on this version.
+                if m["id"] == regionspeed::ID && m["version"] == regionspeed::POOL_VERSION {
+                    &["community_min_interval_sec"]
+                } else {
+                    &[]
+                },
             )
             || !in_range(&l["timeout_sec"], 1, 360)
             || !in_range(&l["stdout_bytes"], 1, 65536)

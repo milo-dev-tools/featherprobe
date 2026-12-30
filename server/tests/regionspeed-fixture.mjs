@@ -1,9 +1,12 @@
 // Only loaded by tests and the explicitly enabled loopback preview.
 import {testManifest} from "./signed-plugin-fixture.mjs";
 import {regionAllocation} from "../src/regionspeed.js";
-import draft from "../../plugins/regionspeed/plugin.draft.json" with {type:"json"};
-import sample from "../../plugins/regionspeed/report.example.json" with {type:"json"};
+// Keep the original seven-target contract separate from the community release.
+import released from "../public/plugins/regionspeed/0.1.0/plugin.json" with {type:"json"};
+import sample from "../../plugins/regionspeed/report.0.1.0.example.json" with {type:"json"};
 
+const draft=structuredClone(released);
+delete draft.manifest.artifacts;
 export const manifest=await testManifest(draft);
 export {draft,sample};
 export const allParams={targets:draft.manifest.parameters.targets.choices,ip:"auto",direction:"both",network_mib:42};

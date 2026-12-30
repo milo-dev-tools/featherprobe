@@ -102,7 +102,7 @@ fn direction_order_reuses_one_session_and_preserves_time_for_later_rows() {
     let calls = RefCell::new(vec![]);
     let start = Instant::now();
     let end = start + Duration::from_secs(40);
-    let responses = run(&p, end, |target, family| {
+    let responses = run(&p, end, |target, family, _, _| {
         assert_eq!(family, "6");
         opens.push(target.id);
         Ok(Mock(|t: Transfer, deadline: Instant, b: &mut u64| {
@@ -136,7 +136,7 @@ fn direction_order_reuses_one_session_and_preserves_time_for_later_rows() {
 fn interrupted_sample_records_partial_payload_and_excludes_its_speed() {
     let p = parse(&[]).unwrap();
     let down = Cell::new(0);
-    let rows = run(&p, Instant::now() + SOFT_LIMIT, |_, _| {
+    let rows = run(&p, Instant::now() + SOFT_LIMIT, |_, _, _, _| {
         Ok(Mock(|s: Transfer, now: Instant, bytes: &mut u64| {
             if s.direction == Upload {
                 return good(s, now, bytes);
@@ -163,7 +163,7 @@ fn interrupted_sample_records_partial_payload_and_excludes_its_speed() {
 #[test]
 fn missing_or_invalid_response_never_produces_a_rate() {
     let p = parse(&[]).unwrap();
-    let rows = run(&p, Instant::now() + SOFT_LIMIT, |_, _| {
+    let rows = run(&p, Instant::now() + SOFT_LIMIT, |_, _, _, _| {
         Ok(Mock(|t: Transfer, _: Instant, bytes: &mut u64| {
             *bytes = t.bytes();
             if t.direction == Upload {
@@ -186,7 +186,7 @@ fn missing_or_invalid_response_never_produces_a_rate() {
 fn failed_resolution_or_elapsed_deadline_cannot_trigger_transfers() {
     let p = parse(&["--targets", "tokyo,frankfurt,cn_north"]).unwrap();
     let mut count = 0;
-    let rows = run::<https::Connection>(&p, Instant::now() + SOFT_LIMIT, |t, _| {
+    let rows = run::<https::Connection>(&p, Instant::now() + SOFT_LIMIT, |t, _, _, _| {
         count += 1;
         Err(match t.id {
             "tokyo" => "dns_failed",
@@ -195,8 +195,9 @@ fn failed_resolution_or_elapsed_deadline_cannot_trigger_transfers() {
         })
     });
     assert_eq!(count, 3);
-    let expired =
-        run::<https::Connection>(&p, Instant::now(), |_, _| panic!("no DNS after deadline"));
+    let expired = run::<https::Connection>(&p, Instant::now(), |_, _, _, _| {
+        panic!("no DNS after deadline")
+    });
     assert_eq!(expired.len(), 6);
     assert!(expired.iter().all(|row| row.reason == "timeout"));
     for row in rows.iter().chain(expired.iter()) {
@@ -210,13 +211,13 @@ fn failed_resolution_or_elapsed_deadline_cannot_trigger_transfers() {
 #[test]
 fn complete_report_is_single_line_and_never_includes_raw_endpoints() {
     let p = parse(&["--network-mib", "100", "--targets", ALL]).unwrap();
-    let line = report(&p, |p, end| run(p, end, |_, _| Ok(Mock(good)))).unwrap();
+    let line = report(&p, |p, end| run(p, end, |_, _, _, _| Ok(Mock(good)))).unwrap();
     assert!(!line.contains('\n') && line.len() < OUTPUT_LIMIT);
     assert!(!line.contains("FEATHERPROBE") && !line.contains("speed.cloudflare.com"));
     let data: serde_json::Value = serde_json::from_str(&line).unwrap();
     assert_eq!(data["schema_version"], 1);
     assert_eq!(data["plugin"], ID);
-    assert_eq!(data["version"], "0.1.0");
+    assert_eq!(data["version"], "0.2.0");
     let rows = data["results"].as_array().unwrap();
     assert_eq!(rows.len(), 14);
     assert!(rows.iter().all(|r| r.as_object().unwrap().len() == 9));
@@ -234,7 +235,7 @@ fn throughput_uses_total_completed_time_instead_of_mean_of_sample_rates() {
     let rows = run(
         &parse(&["--direction", "download"]).unwrap(),
         Instant::now() + SOFT_LIMIT,
-        |_, _| {
+        |_, _, _, _| {
             Ok(Mock(|t: Transfer, _: Instant, bytes: &mut u64| {
                 *bytes = t.bytes();
                 Ok(Duration::from_secs(durations.borrow_mut().next().unwrap()))
@@ -242,4 +243,97 @@ fn throughput_uses_total_completed_time_instead_of_mean_of_sample_rates() {
         },
     );
     assert_eq!(rows[0].mbps, Some(13.981));
+}
+
+#[test]
+fn community_target_choices_match_descriptor_and_only_allow_one_ipv4_download() {
+    let draft: serde_json::Value =
+        serde_json::from_str(include_str!("../plugin.draft.json")).unwrap();
+    let ids = TARGETS.iter().map(|t| t.id).collect::<Vec<_>>();
+    assert_eq!(draft["manifest"]["version"], VERSION);
+    assert_eq!(
+        draft["manifest"]["parameters"]["targets"]["choices"],
+        serde_json::json!(ids)
+    );
+    assert_eq!(
+        draft["report"]["fields"]["target"]["choices"],
+        serde_json::json!(ids)
+    );
+    for (id, prefix) in [
+        ("community_hk", "hk"),
+        ("community_tokyo", "tyo"),
+        ("community_sg", "sg"),
+        ("community_la", "la"),
+        ("community_fra", "fra"),
+        ("community_uk", "uk"),
+        ("community_us", "us"),
+        ("community_fi", "fi"),
+    ] {
+        for family in ["auto", "4"] {
+            let params = parse(&[
+                "--targets",
+                id,
+                "--ip",
+                family,
+                "--direction",
+                "download",
+                "--network-mib",
+                "100",
+            ])
+            .unwrap();
+            assert_eq!(params.targets[0].backend, Backend::Community(prefix));
+            let rows = run::<https::Connection>(
+                &params,
+                Instant::now() + SOFT_LIMIT,
+                |target, ip, mib, _| {
+                    assert_eq!((target.id, ip, mib), (id, family, 100));
+                    Err("node_busy")
+                },
+            );
+            assert_eq!(rows.len(), 1);
+            let r = &rows[0];
+            assert_eq!(
+                (r.ip, r.status, r.reason, r.bytes, r.samples, r.mbps),
+                ("unknown", "failed", "node_busy", 0, 0, None)
+            );
+        }
+        assert!(parse(&["--targets", id, "--direction", "both"]).is_none());
+        assert!(parse(&["--targets", id, "--direction", "download", "--ip", "6"]).is_none());
+    }
+}
+
+#[test]
+fn community_rejection_stops_without_replaying_or_reassigning_segments() {
+    struct Node(Cell<usize>);
+    impl Session for Node {
+        fn family(&self) -> &'static str {
+            "4"
+        }
+        fn transfer(&self, t: Transfer, _: Instant, bytes: &mut u64) -> Result<Duration, Failure> {
+            assert_eq!(self.0.get(), t.index);
+            self.0.set(t.index + 1);
+            match t.index {
+                0 => {
+                    assert_eq!(t.mib, 4);
+                    *bytes = t.bytes();
+                    Ok(Duration::from_millis(250))
+                }
+                1 => {
+                    assert_eq!(t.mib, 3);
+                    Err("node_limited")
+                }
+                _ => panic!("no further segments"),
+            }
+        }
+    }
+    let opts = parse(&["--targets", "community_hk", "--direction", "download"]).unwrap();
+    let rows = run(&opts, Instant::now() + SOFT_LIMIT, |_, _, _, _| {
+        Ok(Node(Cell::new(0)))
+    });
+    assert_eq!(rows.len(), 1);
+    let r = &rows[0];
+    assert_eq!(
+        (r.ip, r.status, r.reason, r.samples, r.bytes, r.mbps),
+        ("4", "partial", "node_limited", 1, 4 * MIB, Some(134.218))
+    );
 }

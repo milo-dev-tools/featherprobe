@@ -53,7 +53,10 @@ const mailcheck = mailFixture && released("mailcheck");
 const diagnosis = selected("--netdiag") ? await import("./netdiag-fixture.mjs") : null;
 const netdiag = diagnosis && released("netdiag");
 const speed = selected("--regionspeed") ? await import("./regionspeed-fixture.mjs") : null;
-const regional = speed && released("regionspeed");
+// This preview simulates an existing Agent 0.13 installation with seven targets.
+const regional = speed && [...shareHub.plugins.previous.values()].find(
+  p => p.id === speed.manifest.id && p.version === speed.manifest.version);
+if (speed && !regional) throw Error("Missing bundled RegionSpeed 0.1.0 fixture");
 const mediaEvidence = selected("--media-evidence");
 const ipQuality = selected("--ipquality") ? await import("./ipquality-fixture.mjs") : null;
 const installDiagnostics = process.argv.includes("--install-diagnostics");

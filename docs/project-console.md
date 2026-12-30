@@ -50,12 +50,14 @@ curl -i -sS https://console.featherprobe.com/api/submissions/123
 
 ### Worker 请求示例
 
-目录仅返回当前已上架的版本。客户端可使用响应中的 `ETag` 发起条件请求。上架或下架后，目录及其修订值会同步更新。
+目录仅返回已上架且与请求版本兼容的插件。支持分地区测速 0.2.0 的面板发送 `X-FeatherProbe-Catalog: 4`。0.2.0 上架期间，使用 `3`、省略请求头或传入未知值的客户端会收到其余插件的目录。0.1.0 仍在架时，两种目录都包含它。已下架版本不会自动恢复，节点上已安装的 0.1.0 仍可使用。
+
+响应包含 `Vary: X-FeatherProbe-Catalog`。服务端按实际返回的插件列表计算 `revision` 和 `ETag`。客户端应按请求头的值分别保存已验签的快照和对应的 `ETag`。
 
 以下命令可直接查看响应头和公开目录。开发面板时可参考 [Worker 目录客户端](../server/src/project-catalog.js) 和[验签代码](../server/src/plugin-release.js)。
 
 ```sh
-curl -i -sS -H 'X-FeatherProbe-Catalog: 3' https://console.featherprobe.com/api/plugins
+curl -i -sS -H 'X-FeatherProbe-Catalog: 4' https://console.featherprobe.com/api/plugins
 ```
 
 ### 响应格式

@@ -21,7 +21,7 @@ const checkup = (() => {
     ["backtrace","回程线路检测","route","IPv4 回程路径与线路证据",1,["0.1.0","0.2.0"]],
     ["trace","HTTPS 路由跟踪","waves","跟踪到预设目标的各跳响应",1,["0.1.0"]],
     ["benchmark","硬件测评","cpu","CPU、内存、临时磁盘及可选测速",2,["0.1.0","0.2.0","0.3.0","0.4.0"]],
-    ["regionspeed","分地区测速","gauge","按地点测试下载与上传",2,["0.1.0"]],
+    ["regionspeed","分地区测速","gauge","按地点测试下载与上传",2,["0.1.0","0.2.0"]],
   ];
   const presets = {
     local:["本机快检",["load","netdiag","security","docker"]],
@@ -428,6 +428,8 @@ const checkup = (() => {
     }
     async function execute(row) {
       const {plugin,params}=row, path=url(id);
+      // Community leases are available only in the standalone manual runner.
+      if (row.key==="regionspeed" && params.targets.some(regionSpeedPoolTarget)) throw Error("confirmation_invalid");
       const body={plugin:plugin.id,params};
       if (row.cost) {
         row.status="review";

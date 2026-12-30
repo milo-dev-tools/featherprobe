@@ -1,0 +1,1 @@
+{"schema_version":1,"plugin":"featherprobe-regionspeed","version":"0.2.0","checked_at_ms":1798100000000,"duration_ms":72,"results":[{"target":"community_hk","direction":"download","ip":"unknown","status":"failed","reason":"node_busy","samples":0,"bytes":0,"elapsed_ms":71,"mbps":null}]}

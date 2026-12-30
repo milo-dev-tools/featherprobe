@@ -821,21 +821,30 @@ function netdiagReport(rows,{checks,ip}={},fail) {
   return `<div class="pr-netdiag">${content}</div>`;
 }
 
-// Region tests share one payload cap across all selected sites and directions.
-// The same allocation drives the controls, the approval and the final report.
+// One signed run has one payload cap. Keep historical sites readable even
+// when they aren't available for selection in the current community pool.
 const regionSpeedSites = {
   cloudflare:["Cloudflare","自动就近"],tokyo:["东京","LibreSpeed · A573"],
   frankfurt:["法兰克福","LibreSpeed · Clouvider"],los_angeles:["洛杉矶","LibreSpeed · Clouvider"],
   cn_north:["华北","本机配置"],cn_east:["华东","本机配置"],cn_south:["华南","本机配置"],
+  community_hk:["香港","社区测速"],community_tokyo:["东京","社区测速"],community_sg:["新加坡","社区测速"],
+  community_la:["洛杉矶","社区测速"],community_fra:["法兰克福","社区测速"],community_uk:["英国","社区测速"],
+  community_us:["美国","社区测速"],community_fi:["芬兰","社区测速"],
 };
+const regionSpeedCommunitySites = ["community_hk","community_uk","community_us","community_fi"];
 const regionSpeedGroups = [
   ["自动就近",["cloudflare"]],["全球固定地点",["tokyo","frankfurt","los_angeles"]],
   ["国内固定地点",["cn_north","cn_east","cn_south"]],
+  ["社区测速",["community_hk","community_tokyo","community_sg","community_la","community_fra","community_uk",
+    "community_us","community_fi"]],
 ];
+const regionSpeedPoolTarget = target => typeof target === "string" && target.startsWith("community_");
 const regionSpeedDirections = {both:"双向",download:"下载",upload:"上传"};
 function regionSpeedPlan({targets,direction,ip,network_mib:mib}={}) {
   if (!Array.isArray(targets) || !targets.length || targets.length !== new Set(targets).size ||
-      targets.some(t=>!Object.hasOwn(regionSpeedSites,t)) || !Object.hasOwn(regionSpeedDirections,direction) ||
+      targets.some(t=>typeof t!=="string" || !Object.hasOwn(regionSpeedSites,t)) ||
+      (targets.some(regionSpeedPoolTarget) && (targets.length!==1 || direction!=="download" || ip==="6")) ||
+      typeof direction!=="string" || !Object.hasOwn(regionSpeedDirections,direction) ||
       !["auto","4","6"].includes(ip) || !Number.isInteger(mib) || mib<10 || mib>100) return;
   const directions = direction === "both" ? ["download","upload"] : [direction];
   const count = targets.length * directions.length;
@@ -843,12 +852,19 @@ function regionSpeedPlan({targets,direction,ip,network_mib:mib}={}) {
   const samples = Math.max(Math.ceil(size/8),Math.min(3,size));
   return {directions,count,size,samples,total:size*count};
 }
-function regionSpeedReport(rows,params,fail) {
-  const plan = regionSpeedPlan(params);
-  if (!plan?.size || rows.length !== plan.count) return fail();
-  const issue = {dns_failed:"域名解析失败",no_public_address:"无可用公网地址",timeout:"请求超时",
+const regionSpeedIssues = {dns_failed:"域名解析失败",no_public_address:"无可用公网地址",timeout:"请求超时",
     connection_failed:"连接失败",tls_error:"TLS 连接失败",http_error:"HTTP 请求失败",
     invalid_response:"响应无效",transfer_failed:"传输中断",unavailable:"本机未配置测速点"};
+const regionSpeedPoolIssues = {pilot_denied:"当前节点未获测速授权",lease_invalid:"测速凭证无效或已过期",
+    quota_exceeded:"社区测速剩余额度不足",node_busy:"当前地区已满，可换地区",pool_unavailable:"社区调度暂不可用",
+    ticket_rejected:"测速点拒绝凭证",node_limited:"测速点已限流"};
+function regionSpeedReport(rows,params,fail,version) {
+  const plan = regionSpeedPlan(params);
+  if (!plan?.size || rows.length !== plan.count) return fail();
+  const community = params.targets.some(regionSpeedPoolTarget);
+  if (community && version!=="0.2.0") return fail();
+  const beforeLease = ["pilot_denied","lease_invalid","quota_exceeded","node_busy","pool_unavailable"];
+  const issue = community ? {...regionSpeedIssues,...regionSpeedPoolIssues} : regionSpeedIssues;
   const bytes = n => n<1024 ? n+" B" : n<1048576 ? +(n/1024).toFixed(2)+" KiB" : +(n/1048576).toFixed(2)+" MiB";
   const time = ms => ms<1000 ? ms+" ms" : +(ms/1000).toFixed(2)+" s";
   const sites = new Map();
@@ -870,8 +886,10 @@ function regionSpeedReport(rows,params,fail) {
           (r.status !== "ok" && !Object.hasOwn(issue,r.reason))) return fail();
       family = r.ip;
       if (r.ip === "unknown") {
-        if (r.bytes || !["dns_failed","no_public_address","timeout","unavailable"].includes(r.reason)) return fail();
-      } else if ((params.ip !== "auto" && r.ip !== params.ip) ||
+        if (r.bytes || (!["dns_failed","no_public_address","timeout","unavailable"].includes(r.reason) &&
+            !(community && beforeLease.includes(r.reason)))) return fail();
+      } else if ((community && (r.ip!=="4" || beforeLease.includes(r.reason))) ||
+          (params.ip !== "auto" && r.ip !== params.ip) ||
           ["dns_failed","no_public_address","unavailable"].includes(r.reason)) return fail();
       maxRate = Math.max(maxRate,r.mbps || 0);
       success += r.samples;
@@ -951,7 +969,8 @@ function pluginReportViews(plugin, run) {
   if (plugin.id === "featherprobe-ipquality" && plugin.version === "0.2.0") return ipQualityReport(rows,[],esc);
   if (plugin.id === "featherprobe-mailcheck" && plugin.version === "0.1.0") return mailcheckReport(rows,run.params,run.report.duration_ms,fail);
   if (plugin.id === "featherprobe-netdiag" && plugin.version === "0.1.0") return netdiagReport(rows,run.params,fail);
-  if (plugin.id === "featherprobe-regionspeed" && plugin.version === "0.1.0") return regionSpeedReport(rows,run.params,fail);
+  if (plugin.id === "featherprobe-regionspeed" && ["0.1.0","0.2.0"].includes(plugin.version))
+    return regionSpeedReport(rows,run.params,fail,plugin.version);
   if (plugin.id === "featherprobe-trinet" && plugin.version === "0.1.0") return trinetReport(rows,run.params,fail);
   if (plugin.id === "featherprobe-backtrace")
     return returnPathReport(rows,run.params,fail,plugin.version === "0.2.0" ? run.route_changes : null);

@@ -67,6 +67,43 @@ class CheckTests(unittest.TestCase):
         draft.write_text(json.dumps(doc))
         self.check("--draft", draft, valid=False)
 
+    def test_community_interval_scope(self):
+        path = self.tmp / "interval.json"
+        doc = json.loads((ROOT.parents[1] / "plugins/regionspeed/plugin.draft.json").read_bytes())
+        limits = doc["manifest"]["limits"]
+        self.assertEqual(limits.pop("community_min_interval_sec"), 0)
+        path.write_text(json.dumps(doc))
+        self.check("--draft", path, valid=False)
+        limits["community_min_interval_sec"] = 1
+        path.write_text(json.dumps(doc))
+        self.check("--draft", path, valid=False)
+        self.plugin["manifest"]["limits"]["community_min_interval_sec"] = 0
+        path.write_text(json.dumps(self.plugin))
+        self.check("--draft", path, valid=False)
+
+    def test_community_speed_reports(self):
+        folder = ROOT.parents[1] / "plugins/regionspeed"
+        args = ["--draft", folder / "plugin.draft.json"]
+        params = json.loads((folder / "params.community.example.json").read_bytes())
+        self.check(*args, "--report", folder / "report.example.json")
+        for suffix in ("community", "community.busy"):
+            self.check(*args, "--params", json.dumps(params), "--report", folder / f"report.{suffix}.example.json")
+        for patch in ({"ip": "6"}, {"direction": "both"}, {"targets": ["tokyo", "community_hk"]}):
+            self.check(*args, "--params", json.dumps({**params, **patch}), valid=False)
+        report = json.loads((folder / "report.community.busy.example.json").read_bytes())
+        row = report["results"][0]
+        path = self.tmp / "speed.json"
+        for target in ("community_uk", "community_us", "community_fi"):
+            country = {**params, "targets": [target]}
+            path.write_text(json.dumps({**report, "results": [{**row, "target": target}]}) + "\n")
+            self.check(*args, "--params", json.dumps(country), "--report", path)
+            self.check(*args, "--params", json.dumps(params), "--report", path, valid=False)
+            self.check(*args, "--params", json.dumps({**country, "ip": "6"}), valid=False)
+        for changes in ({"ip": "4"}, {"reason": "node_limited"}, {"target": "tokyo"}):
+            path.write_text(json.dumps({**report, "results": [{**row, **changes}]}) + "\n")
+            target = changes.get("target", row["target"])
+            self.check(*args, "--params", json.dumps({**params, "targets": [target]}), "--report", path, valid=False)
+
     def test_netdiag_only_reports_selected_observations(self):
         folder = ROOT.parent.parent / "plugins/netdiag"
         draft = folder / "plugin.draft.json"

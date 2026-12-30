@@ -49,7 +49,7 @@ test("a fixed public request, five-minute cache, coalesced refresh and instance-
   assert.equal(init.redirect,"manual");
   assert(init.signal instanceof AbortSignal);
   assert.equal(init.body,undefined);
-  assert.deepEqual(init.headers,{accept:"application/json","x-featherprobe-catalog":"3"});
+  assert.deepEqual(init.headers,{accept:"application/json","x-featherprobe-catalog":"4"});
   now += 299999;
   assert.equal((await client.read()).items,first.items);
   assert.equal(get.mock.callCount(),1);
@@ -57,13 +57,13 @@ test("a fixed public request, five-minute cache, coalesced refresh and instance-
   now++;
   assert.equal((await client.read()).items,first.items);
   assert.equal(get.mock.callCount(),2);
-  assert.deepEqual(get.mock.calls[1].arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"3","if-none-match":tag(sample)});
+  assert.deepEqual(get.mock.calls[1].arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"4","if-none-match":tag(sample)});
   get.mock.mockImplementation(async () => unchanged());
   assert.equal((await client.read(true)).status,"ok");
   assert.equal(get.mock.callCount(),3);
   const other = new ProjectCatalog();
   assert.deepEqual(await other.read(),{status:"failed",items:null});
-  assert.deepEqual(get.mock.calls.at(-1).arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"3"});
+  assert.deepEqual(get.mock.calls.at(-1).arguments[1].headers,{accept:"application/json","x-featherprobe-catalog":"4"});
 });
 
 test("the catalog accepts only the exact canonical release link",async t => {

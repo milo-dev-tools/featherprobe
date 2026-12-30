@@ -12,6 +12,7 @@
     "views": {"$ref": "plugin.schema.json#/properties/views"},
     "cost": {"$ref": "plugin.schema.json#/properties/cost"},
     "manifest": {
+      "allOf": [{"$ref": "../plugin-v1/manifest.schema.json#/$defs/communityInterval"}],
       "type": "object",
       "additionalProperties": false,
       "required": ["manifest_version", "id", "name", "version", "schema_version", "category", "permissions", "parameters", "limits", "cache_ttl_sec"],

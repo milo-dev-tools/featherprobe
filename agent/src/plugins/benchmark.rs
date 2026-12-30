@@ -1,6 +1,7 @@
 //! The reviewed high-cost profile is a narrow exception. The Hub consumes
 //! the user's one-time grant; the node independently checks the WSS command,
-//! signed profile, CPU, disk and network budgets, and local cooldown before execution.
+//! signed profile, CPU, disk and network budgets, and local replay guards before execution.
+mod community;
 use super::{management, regionspeed, Result};
 use serde_json::{json, Value};
 use std::ffi::CStr;
@@ -14,6 +15,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 pub(super) const ID: &str = "featherprobe-benchmark";
 const COOLDOWN: u64 = 600;
+const GRANT_LIFETIME: u64 = 60;
 const SCRATCH: &str = "scratch_unavailable";
 const CLEANUP: &str = "scratch_cleanup_failed";
 const ROOT: &CStr = c"featherprobe-benchmark";
@@ -224,7 +226,7 @@ fn confirmation(v: &Value, params: &Value, now: u64) -> Result<Budget> {
         .ok_or("confirmation_required")?;
     let (budget, fields) = match v["plugin"].as_str() {
         Some(ID) => hardware_budget(v, params)?,
-        Some(regionspeed::ID) if v["version"] == regionspeed::VERSION => (
+        Some(regionspeed::ID) if regionspeed::supported(&v["version"]) => (
             Budget {
                 cpu_threads: 1,
                 disk_bytes: 0,
@@ -244,7 +246,7 @@ fn confirmation(v: &Value, params: &Value, now: u64) -> Result<Budget> {
     {
         return Err("confirmation_required");
     }
-    if expiry <= now || expiry - now > 60 {
+    if expiry <= now || expiry - now > GRANT_LIFETIME {
         return Err("confirmation_expired");
     }
     Ok(budget)
@@ -661,6 +663,7 @@ pub(super) fn limit_threads(threads: u64) -> io::Result<()> {
 
 pub(super) struct Permit {
     pub(super) file: Option<File>,
+    pub(super) community_lock: Option<File>,
     pub(super) bytes: u64,
     pub(super) allow_network: bool,
     pub(super) cpu_threads: u64,
@@ -676,6 +679,20 @@ pub(super) fn prepare(v: &Value, params: &Value) -> Result<Permit> {
     let budget = confirmation(v, params, now()?)?;
     let bytes = budget.disk_bytes;
     let runtime = trusted_path(&[c"run"])?;
+    if regionspeed::community_download(v, params) {
+        let lock = community::claim(
+            &runtime,
+            v["run_id"].as_str().ok_or("confirmation_required")?,
+        )?;
+        confirmation(v, params, now()?)?;
+        return Ok(Permit {
+            file: None,
+            community_lock: Some(lock),
+            bytes,
+            allow_network: budget.network_bytes != 0,
+            cpu_threads: budget.cpu_threads,
+        });
+    }
     let marker = if v["plugin"] == regionspeed::ID {
         c"featherprobe-regionspeed"
     } else {
@@ -693,6 +710,7 @@ pub(super) fn prepare(v: &Value, params: &Value) -> Result<Permit> {
     cooldown(&runtime, marker, true)?;
     Ok(Permit {
         file,
+        community_lock: None,
         bytes,
         allow_network: budget.network_bytes != 0,
         cpu_threads: budget.cpu_threads,

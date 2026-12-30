@@ -1,32 +1,32 @@
 {
   "repository": "milo-dev-tools/featherprobe",
   "agent": {
-    "version": "0.15.0",
-    "installer_sha256": "8951908a9e845286890ade82b7302ef40837bcba44b1072503567cf5c135c55e"
+    "version": "0.16.0",
+    "installer_sha256": "22f528372ccd1e74bbfee09a83199a57cce5a37dbc204dbe91e63342bbcd6c69"
   },
   "files": {
     "/agent/featherprobe-agent-x86_64": {
-      "tag": "featherprobe-agent-v0.15.0",
+      "tag": "featherprobe-agent-v0.16.0",
       "name": "featherprobe-agent-x86_64",
-      "sha256": "d9dd91018b2a5a0c0624c9516aa64f49becf2b022acea8fb94d21aaaf3f62602",
-      "bytes": 2468992
+      "sha256": "d92f237620a5be271de8dc5c72a45b7cec0fda97ee93deeddca3b2133671b5ba",
+      "bytes": 2483744
     },
     "/agent/featherprobe-agent-x86_64.sha256": {
-      "tag": "featherprobe-agent-v0.15.0",
+      "tag": "featherprobe-agent-v0.16.0",
       "name": "featherprobe-agent-x86_64.sha256",
-      "sha256": "10ba30c5cb568ae01ba895ff8cd2d5fe0b85b992fdde13b70a864ddc26530de6",
+      "sha256": "685e17da07f238934da026d2d292df4f179d52b2b6379e67e529ab3c97676889",
       "bytes": 92
     },
     "/agent/featherprobe-agent-aarch64": {
-      "tag": "featherprobe-agent-v0.15.0",
+      "tag": "featherprobe-agent-v0.16.0",
       "name": "featherprobe-agent-aarch64",
-      "sha256": "21f9c70e938efe98dbe0679d745feb1c55bb34640fa0539c3d04a22d343f415c",
-      "bytes": 2105480
+      "sha256": "38dc734a525cba3c40ad24035a30bed633a4cd638b117c4ebce6a29c70e6094e",
+      "bytes": 2115552
     },
     "/agent/featherprobe-agent-aarch64.sha256": {
-      "tag": "featherprobe-agent-v0.15.0",
+      "tag": "featherprobe-agent-v0.16.0",
       "name": "featherprobe-agent-aarch64.sha256",
-      "sha256": "c0bdc5fc9c9b9dcf3a4bf1bf9caa0193f28db027f87629f125da9970f1f5274d",
+      "sha256": "9953dbde12c4dee6eaf5ba448a6c95a7d5db8db2aa1d7779d202e0250baecc47",
       "bytes": 93
     },
     "/plugins/media/featherprobe-media-linux-x86_64": {
@@ -209,29 +209,29 @@
       "sha256": "06f4a82145f5ed615ed6ae3d7e54cd57950c3b19cea64327a6608e876d777976",
       "bytes": 1531320
     },
-    "/plugins/regionspeed/0.1.0/plugin.json": {
-      "tag": "featherprobe-regionspeed-v0.1.0",
+    "/plugins/regionspeed/0.2.0/plugin.json": {
+      "tag": "featherprobe-regionspeed-v0.2.0",
       "name": "plugin.json",
-      "sha256": "88d3fbf29b779156aeb69baa7851a95fe7bec8e64c6306b8ff3fc13113b746db",
-      "bytes": 4572
+      "sha256": "848aa38ab486cf9e0bb0855ff78f04223467db33310bad00da4148945a12762e",
+      "bytes": 5257
     },
-    "/plugins/regionspeed/0.1.0/plugin.json.sig": {
-      "tag": "featherprobe-regionspeed-v0.1.0",
+    "/plugins/regionspeed/0.2.0/plugin.json.sig": {
+      "tag": "featherprobe-regionspeed-v0.2.0",
       "name": "plugin.json.sig",
-      "sha256": "083124c596fb8c375f784df5be20e6d3e03c6889996f6410f80b9a85219c7b61",
+      "sha256": "8e161f385e1b475da8dc4d3f75bb745bd1228f19298fa3baabe89d4d55bf95e4",
       "bytes": 129
     },
-    "/plugins/regionspeed/0.1.0/featherprobe-regionspeed-linux-x86_64": {
-      "tag": "featherprobe-regionspeed-v0.1.0",
+    "/plugins/regionspeed/0.2.0/featherprobe-regionspeed-linux-x86_64": {
+      "tag": "featherprobe-regionspeed-v0.2.0",
       "name": "featherprobe-regionspeed-linux-x86_64",
-      "sha256": "e92ded9ca5a2923be2a6e9c6f845a414a354f4200195e1b823caa5a77863c74d",
-      "bytes": 1695600
+      "sha256": "b887b8d6db332130fa56790e319111174919f9bc4d3d4f1eefdd7c94c70d330d",
+      "bytes": 1755344
     },
-    "/plugins/regionspeed/0.1.0/featherprobe-regionspeed-linux-aarch64": {
-      "tag": "featherprobe-regionspeed-v0.1.0",
+    "/plugins/regionspeed/0.2.0/featherprobe-regionspeed-linux-aarch64": {
+      "tag": "featherprobe-regionspeed-v0.2.0",
       "name": "featherprobe-regionspeed-linux-aarch64",
-      "sha256": "4ddef14c906ad3a7d2b7ac7637846f8aef4dea7577287b500ed63d471b7f4e66",
-      "bytes": 1421096
+      "sha256": "f9e21c07b403ae57a8b0b96e758440fa7164750b49e73ba1d41672ff887a0fef",
+      "bytes": 1473992
     },
     "/plugins/security/0.2.0/plugin.json": {
       "tag": "featherprobe-security-v0.2.0",
@@ -332,25 +332,25 @@
   },
   "collectors": {
     "featherprobe-ssh-summary-x86_64": {
-      "tag": "featherprobe-agent-v0.15.0",
+      "tag": "featherprobe-agent-v0.16.0",
       "name": "featherprobe-ssh-summary-x86_64",
       "sha256": "a556632fc0a1d481bc8bbf80654322f3a2bf71b630148ff92bb98c413c831351",
       "bytes": 377960
     },
     "featherprobe-ssh-summary-x86_64.sha256": {
-      "tag": "featherprobe-agent-v0.15.0",
+      "tag": "featherprobe-agent-v0.16.0",
       "name": "featherprobe-ssh-summary-x86_64.sha256",
       "sha256": "4f2060f1e77eef31d152157d508f997654850e40f24b2e19c405d3613cd0b351",
       "bytes": 98
     },
     "featherprobe-ssh-summary-aarch64": {
-      "tag": "featherprobe-agent-v0.15.0",
+      "tag": "featherprobe-agent-v0.16.0",
       "name": "featherprobe-ssh-summary-aarch64",
       "sha256": "9e247569a5f190f3cf742dc0f141ddcf7847dd1ce4564bb0fa9710f81c79a3ae",
       "bytes": 337328
     },
     "featherprobe-ssh-summary-aarch64.sha256": {
-      "tag": "featherprobe-agent-v0.15.0",
+      "tag": "featherprobe-agent-v0.16.0",
       "name": "featherprobe-ssh-summary-aarch64.sha256",
       "sha256": "92ed0157c88ec85bd0fc7a7aa5d3ed7dba37ee0e78abd6b2ecf86134b7487daf",
       "bytes": 99

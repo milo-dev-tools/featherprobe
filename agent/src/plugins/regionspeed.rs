@@ -6,6 +6,45 @@ use std::process::Command;
 
 pub(super) const ID: &str = "featherprobe-regionspeed";
 pub(super) const VERSION: &str = "0.1.0";
+pub(super) const POOL_VERSION: &str = "0.2.0";
+const COMMUNITY: [&str; 8] = [
+    "community_hk",
+    "community_tokyo",
+    "community_sg",
+    "community_la",
+    "community_fra",
+    "community_uk",
+    "community_us",
+    "community_fi",
+];
+const CONTROL_FAILURES: [&str; 5] = [
+    "pilot_denied",
+    "lease_invalid",
+    "quota_exceeded",
+    "node_busy",
+    "pool_unavailable",
+];
+const NODE_FAILURES: [&str; 2] = ["ticket_rejected", "node_limited"];
+
+pub(super) fn supported(version: &Value) -> bool {
+    version == VERSION || version == POOL_VERSION
+}
+
+fn community(target: &Value) -> bool {
+    target.as_str().is_some_and(|t| COMMUNITY.contains(&t))
+}
+
+// Only called after matching the signed descriptor and normalizing the parameters.
+pub(super) fn community_download(v: &Value, params: &Value) -> bool {
+    v["plugin"] == ID
+        && v["version"] == POOL_VERSION
+        && params["targets"]
+            .as_array()
+            .is_some_and(|targets| targets.len() == 1 && community(&targets[0]))
+        && params["direction"] == "download"
+        && matches!(params["ip"].as_str(), Some("auto" | "4"))
+}
+
 const TARGETS: [&str; 7] = [
     "cloudflare",
     "tokyo",
@@ -26,31 +65,53 @@ const TIMEOUT_MS: u64 = 90_000;
 
 pub(super) fn reviewed(doc: &Value) -> bool {
     let m = &doc["manifest"];
+    let pool = m["version"] == POOL_VERSION;
+    let mut targets = TARGETS.to_vec();
+    let mut limits = json!({
+        "timeout_sec":TIMEOUT_MS/1000,"memory_mib":32,"min_interval_sec":600,
+        "stdout_bytes":16384,"stderr_bytes":1024
+    });
+    if pool {
+        targets.extend(COMMUNITY);
+        limits["community_min_interval_sec"] = json!(0);
+    }
     m["id"] == ID
-        && m["version"] == VERSION
+        && supported(&m["version"])
         && m["name"] == "分地区测速"
         && m["category"] == "network"
         && doc["metadata"]["author"] == "FeatherProbe"
-        && doc["metadata"]["min_agent_version"] == "0.13.0"
+        && doc["metadata"]["min_agent_version"] == if pool { "0.16.0" } else { "0.13.0" }
         && m["cache_ttl_sec"] == 0
         && m["permissions"] == json!(["network.bulk"])
         && doc["cost"] == json!({"network_bytes":MAX_MIB * MIB})
-        && m["limits"]
-            == json!({
-                "timeout_sec":TIMEOUT_MS/1000,"memory_mib":32,"min_interval_sec":600,
-                "stdout_bytes":16384,"stderr_bytes":1024
-            })
+        && m["limits"] == limits
         && m["parameters"]
             == json!({
-                "targets":{"type":"enum_list","choices":TARGETS,"default":["cloudflare"]},
+                "targets":{"type":"enum_list","choices":targets,"default":["cloudflare"]},
                 "direction":{"type":"enum","choices":["both","download","upload"],"default":"both"},
                 "ip":{"type":"enum","choices":["auto","4","6"],"default":"auto"},
                 "network_mib":{"type":"integer","minimum":10,"maximum":MAX_MIB,"default":10}
             })
-        && reviewed_layout(&doc["report"])
+        && reviewed_layout(&doc["report"], &targets, pool)
 }
 
-fn reviewed_layout(report: &Value) -> bool {
+fn reviewed_layout(report: &Value, targets: &[&str], pool: bool) -> bool {
+    let mut reasons = vec![
+        "none",
+        "dns_failed",
+        "no_public_address",
+        "timeout",
+        "connection_failed",
+        "tls_error",
+        "http_error",
+        "invalid_response",
+        "transfer_failed",
+        "unavailable",
+    ];
+    if pool {
+        reasons.extend(CONTROL_FAILURES);
+        reasons.extend(NODE_FAILURES);
+    }
     let mut fields = report["fields"].clone();
     let Some(specs) = fields.as_object_mut() else {
         return false;
@@ -66,12 +127,11 @@ fn reviewed_layout(report: &Value) -> bool {
         && report["max_rows"] == TARGETS.len() * 2
         && fields
             == json!({
-                "target":{"type":"enum","choices":TARGETS},
+                "target":{"type":"enum","choices":targets},
                 "direction":{"type":"enum","choices":["download","upload"]},
                 "ip":{"type":"enum","choices":["4","6","unknown"]},
                 "status":{"type":"enum","choices":["ok","partial","failed"]},
-                "reason":{"type":"enum","choices":["none","dns_failed","no_public_address","timeout",
-                    "connection_failed","tls_error","http_error","invalid_response","transfer_failed","unavailable"]},
+                "reason":{"type":"enum","choices":reasons},
                 "samples":{"type":"integer","minimum":0,"maximum":MAX_MIB.div_ceil(8),"unit":"count"},
                 "bytes":{"type":"integer","minimum":0,"maximum":MAX_MIB * MIB,"unit":"bytes"},
                 "elapsed_ms":{"type":"integer","minimum":0,"maximum":TIMEOUT_MS,"unit":"ms"},
@@ -132,6 +192,13 @@ fn directions(params: &Value) -> Result<&'static [&'static str]> {
 
 pub(super) fn network_bytes(params: &Value) -> Result<u64> {
     let targets = params["targets"].as_array().ok_or("invalid_params")?;
+    if targets.iter().any(community)
+        && (targets.len() != 1
+            || params["direction"] != "download"
+            || !matches!(params["ip"].as_str(), Some("auto" | "4")))
+    {
+        return Err("invalid_params");
+    }
     let rows = targets.len() * directions(params)?.len();
     params["network_mib"]
         .as_u64()
@@ -160,13 +227,17 @@ fn valid_transfer(row: &Value, mib: u64, ip: &Value) -> bool {
     } else {
         "partial"
     };
-    if row["status"] != status
+    let pool = community(&row["target"]);
+    if (pool && row["ip"] == "6")
+        || row["status"] != status
         || (row["reason"] == "none") != (done == planned)
         || (bytes > 0 && (elapsed == 0 || row["ip"] == "unknown"))
         || (ip != "auto" && row["ip"] != "unknown" && row["ip"] != *ip)
         || (row["reason"] == "unavailable" && !LOCAL.iter().any(|(t, _)| row["target"] == *t))
         || match row["reason"].as_str() {
             Some("dns_failed" | "no_public_address" | "unavailable") => row["ip"] != "unknown",
+            Some(reason) if CONTROL_FAILURES.contains(&reason) => !pool || row["ip"] != "unknown",
+            Some(reason) if NODE_FAILURES.contains(&reason) => !pool || row["ip"] != "4",
             Some("timeout") => false,
             _ => row["ip"] == "unknown",
         }

@@ -62,7 +62,8 @@
         "stdout_bytes": { "type": "integer", "minimum": 1, "maximum": 65536 },
         "stderr_bytes": { "type": "integer", "minimum": 1, "maximum": 4096 },
         "memory_mib": { "type": "integer", "minimum": 1, "maximum": 512 },
-        "min_interval_sec": { "type": "integer", "minimum": 1, "maximum": 86400 }
+        "min_interval_sec": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "community_min_interval_sec": { "const": 0 }
       }
     },
     "cache_ttl_sec": { "type": "integer", "minimum": 0, "maximum": 86400 },
@@ -76,7 +77,15 @@
       }
     }
   },
+  "allOf": [{ "$ref": "#/$defs/communityInterval" }],
   "$defs": {
+    "communityInterval": {
+      "if": {
+        "properties": { "id": { "const": "featherprobe-regionspeed" }, "version": { "const": "0.2.0" } }
+      },
+      "then": { "properties": { "limits": { "required": ["community_min_interval_sec"] } } },
+      "else": { "properties": { "limits": { "not": { "required": ["community_min_interval_sec"] } } } }
+    },
     "version": { "type": "string", "pattern": "^(0|[1-9][0-9]{0,8})([.](0|[1-9][0-9]{0,8})){2}$", "maxLength": 32 },
     "uint": { "type": "integer", "minimum": 0, "maximum": 2147483647 },
     "token": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$" },

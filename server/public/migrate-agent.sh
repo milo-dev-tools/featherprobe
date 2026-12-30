@@ -18,9 +18,9 @@ legacy=/usr/local/bin/nodepulse-agent
 cfg=/etc/nodepulse/agent.env
 conf=/etc/featherprobe/agent.env
 unit=/etc/systemd/system/featherprobe-agent.service
-pin=8951908a9e845286890ade82b7302ef40837bcba44b1072503567cf5c135c55e
+pin=22f528372ccd1e74bbfee09a83199a57cce5a37dbc204dbe91e63342bbcd6c69
 
-release_root=https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.15.0/
+release_root=https://github.com/milo-dev-tools/featherprobe/releases/download/featherprobe-agent-v0.16.0/
 # Newer verified releases carry their own installer digest in the panel
 # command. Never derive that digest from an unverified installer or its URL.
 if [[ ${1:-} == --release ]]; then

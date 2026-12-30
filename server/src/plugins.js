@@ -1,12 +1,13 @@
 import {mailcheckID,validMailcheck} from "./mailcheck.js";
 import {netdiagID,validNetdiag} from "./netdiag.js";
-import {regionSpeedID,validRegionSpeed} from "./regionspeed.js";
+import {regionSpeedID,validRegionSpeed,poolCapability,isCommunityDownload} from "./regionspeed.js";
 import media from "../../plugins/media/manifest.json" with { type: "json" };
 import previousMedia from "../../plugins/media/previous/manifest.json" with { type: "json" };
 import previousMedia020 from "../../plugins/media/previous/0.2.0/manifest.json" with { type: "json" };
 import previousLoad from "../public/plugins/load/0.2.0/plugin.json" with { type: "json" };
 import previousBenchmark from "../public/plugins/benchmark/0.2.0/plugin.json" with { type: "json" };
 import previousIPQuality from "../public/plugins/ipquality/0.1.0/plugin.json" with { type: "json" };
+import previousRegionSpeed from "../public/plugins/regionspeed/0.1.0/plugin.json" with { type: "json" };
 import offlineBenchmark from "../public/plugins/benchmark/0.1.0/plugin.json" with { type: "json" };
 import approved from "./generic-catalog.json" with { type: "json" };
 import { genericManifest, isDigest, strictTokens, validGenericRows, permissionProfile, sshSummary, benchmark, trinet, tcpRoute, benchmarkHasNetwork, benchmarkHasRandomIO, benchmarkUpgradePermissions, sameStructure,
@@ -210,6 +211,8 @@ export function inventory(msg, entries = registry, keepUnknown = false, connecti
   }
   if (capabilities.includes("plugin_generic_v1") && msg.capabilities.includes(benchmark.capability))
     capabilities.push(benchmark.capability);
+  if (capabilities.includes(benchmark.capability) && msg.capabilities.includes(poolCapability))
+    capabilities.push(poolCapability);
   const pending = { capabilities, plugins_reported_at:null, plugins:[] };
   if (!supported || !Array.isArray(msg.plugins)) return pending;
   const items = new Map();
@@ -266,7 +269,9 @@ export function genericError(att, manifest) {
       !agentAtLeast(att.agent_version,manifest.metadata.min_agent_version))
     return "unsupported_version";
   if (!["x86_64","aarch64"].includes(att.arch)) return "unsupported_arch";
-  if ((manifest.id === benchmark.id || manifest.id === regionSpeedID) && (!att.benchmark_generation || !att.capabilities.includes(benchmark.capability)))
+  if ((manifest.id === benchmark.id || manifest.id === regionSpeedID) &&
+      (!att.benchmark_generation || !att.capabilities.includes(benchmark.capability) ||
+       (manifest.id === regionSpeedID && manifest.version === "0.2.0" && !att.capabilities.includes(poolCapability))))
     return "benchmark_unsupported";
   return null;
 }
@@ -461,6 +466,7 @@ const bundledPrevious = [
   [previousBenchmark,"5c6ac181001cffab9d062e2ee031c1600f7af2e99a2f5722c06f8747f13d3bb3"],
   [previousLoad,     "09a273568566b7fbf3959a41771a069e5758df19f765d5bc37ef8a1c85af93e4"],
   [previousIPQuality,"0c041d2ef189df90e37e42ae563af3192d3b93821122d3726aaede85902aae73"],
+  [previousRegionSpeed,"88d3fbf29b779156aeb69baa7851a95fe7bec8e64c6306b8ff3fc13113b746db"],
 ].map(([doc,descriptor_sha256]) => genericManifest({...doc,descriptor_sha256}));
 for (const item of bundledPrevious) registerGeneric(item);
 
@@ -612,6 +618,17 @@ export class PluginStore {
   // job. Management must never displace a report or accept a run response.
   run(where, ...args) {
     return this.one(`trigger <> 'manage' AND ${where}`, ...args);
+  }
+
+  // Do not let a community result either restart or hide the cooldown of
+  // an ordinary transfer. Ignore management rows and expired intervals.
+  lastOrdinarySpeed(server,since) {
+    const rows=this.sql.exec(`SELECT created_at,params,version FROM plugin_runs
+      WHERE server_id=? AND plugin=? AND trigger<>'manage' AND created_at>?
+      ORDER BY created_at DESC`,server,regionSpeedID,since);
+    for (const r of rows)
+      if (r.version!=="0.2.0" || !isCommunityDownload(JSON.parse(r.params))) return r.created_at;
+    return 0;
   }
 
   invalidate(server, previous, next) {
@@ -968,8 +985,12 @@ export class PluginStore {
       return this.operation(request,session,node,"run",manifest).reject("legacy_agent",409);
     if (!manifest || (filter !== null && id !== filter)) return fail("invalid_params");
     const current = this.run("server_id=? AND plugin=?", server, id);
+    const communityProfile=id===regionSpeedID && manifest.version==="0.2.0" &&
+      manifest.limits.community_min_interval_sec===0;
+    const ordinaryStart=()=>this.lastOrdinarySpeed(server,now-manifest.limits.min_interval_sec*1000);
     if (request.method === "GET") {
-      return json({ latest: expose(current), previous: current && current.status !== "succeeded"
+      return json({ ...(communityProfile && {ordinary_last_start:ordinaryStart()}),
+        latest: expose(current), previous: current && current.status !== "succeeded"
         ? expose(this.run("server_id=? AND plugin=? AND status='succeeded'", server, id)) : null });
     }
     const { record, reject } = this.operation(request, session, node, "run", manifest);
@@ -1013,7 +1034,9 @@ export class PluginStore {
         server, att.connection, id, version, schema_version, key, descriptor_sha256 ?? null, now);
       if (hit) return json({ ...expose(hit), cached:true });
     }
-    if (current && now - current.created_at < limits.min_interval_sec*1000) return reject("rate_limited", 429);
+    if (communityProfile) {
+      if (!isCommunityDownload(p) && ordinaryStart()) return reject("rate_limited",429);
+    } else if (current && now - current.created_at < limits.min_interval_sec*1000) return reject("rate_limited",429);
     const token = crypto.randomUUID();
     const timeout = adapter.timeout(p);
     if (!integer(timeout, 1, limits.timeout_sec)) return reject("policy_denied", 409);

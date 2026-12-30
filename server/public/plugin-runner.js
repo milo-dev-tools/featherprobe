@@ -42,6 +42,7 @@ const nodePlugins = (() => {
   let view;
   window.addEventListener("pagehide",() => {
     view?.checkup?.stop();
+    if (view?.batch) stopCommunity(view);
     view?.cancelReview?.();
     view?.closeAutomation?.();
     if (view?.ssh) { view.ssh.clear(); controls(view); }
@@ -49,6 +50,7 @@ const nodePlugins = (() => {
 
   function close() {
     view?.checkup?.close();
+    if (view?.batch) stopCommunity(view);
     view?.cancelReview?.();
     view?.closeAutomation?.();
     view?.ssh?.clear();
@@ -140,6 +142,7 @@ const nodePlugins = (() => {
               ${iconButton("pr-export","download","导出 JSON 报告")}
               ${iconButton("pr-reload","refresh-cw","查看最新报告")}
             </div>
+            ${supportsCommunityDownload(v) ? '<section id="pr-community-batch" hidden aria-label="社区测速进度"></section>' : ""}
             <div id="pr-status" role="status"></div>
             <div id="pr-output"></div>
           </section>
@@ -325,15 +328,20 @@ const nodePlugins = (() => {
         </fieldset>`);
       } else if (v.regionSpeed && key === "targets") {
         v.order.set(key,new Set(spec.default));
+        const groups = regionSpeedGroups.map(([name,keys])=>[name,keys.filter(k=>spec.choices.includes(k) &&
+          (!regionSpeedPoolTarget(k) || regionSpeedCommunitySites.includes(k)))])
+          .filter(([,keys])=>keys.length);
         dest.push(`<fieldset id="${id}" class="pr-list rs-targets">
           <legend>${title} <small></small></legend>
           <button type="button" class="pr-all"></button>
-          ${regionSpeedGroups.map(([name,keys])=>`<div class="rs-options"><span>${name}</span>
+          ${groups.map(([name,keys])=>`<div class="rs-options"><span>${name}
+            ${regionSpeedPoolTarget(keys[0]) ? '<button id="pr-community-all" type="button">全选社区地区</button>' : ""}</span>
             <div class="pr-choices${keys.length===3 ? " pr-trio" : ""}">${keys.map(k=>{
               const [place,source] = regionSpeedSites[k];
               return `<label title="${place} · ${source}"><span>${place}</span>
                 <input type="checkbox" value="${k}" ${spec.default.includes(k) ? "checked" : ""}></label>`;
             }).join("")}</div></div>`).join("")}
+          ${spec.choices.some(regionSpeedPoolTarget) ? `<p>${regionSpeedPoolNotice}</p>` : ""}
           <p>国内地点需要节点管理员在本机配置自建或已获授权的 LibreSpeed 测速点。</p>
         </fieldset>`);
       } else if ((v.regionSpeed && spec.type === "enum") || (v.diskModes && Object.hasOwn(benchmarkModes,key))) {
@@ -350,7 +358,7 @@ const nodePlugins = (() => {
             return `<option${n === spec.default ? " selected" : ""}>${n}</option>`;
           }).join("")}</select>`
           : `<input id="${id}" type="number" required step="1" min="${esc(spec.minimum)}" max="${esc(spec.maximum)}" value="${esc(spec.default)}">`;
-        dest.push(`<label class="pr-scalar">${title}${control}</label>`);
+        dest.push(`<label class="pr-scalar">${v.regionSpeed ? '<span id="pr-cap-label">'+title+'</span>' : title}${control}</label>`);
         if (v.deep && key === "seconds") dest.push('<p id="pr-compute-hint" aria-live="polite"></p>');
         if (dest === network || v.regionSpeed) dest.push(`<div id="pr-network-presets" role="group" aria-label="常用流量上限">
           ${(v.regionSpeed ? [10,20,50,100] : [10,50,100,500]).map(mib => `<button type="button" data-mib="${mib}">${mib} MiB</button>`).join("")}</div>`);
@@ -427,9 +435,28 @@ const nodePlugins = (() => {
     }
     for (const [key,order] of v.order) {
       const group = $("pr-param-" + key);
-      const choices = parameters[key].choices;
+      const options = parameters[key].choices;
+      const pool = v.regionSpeed && key==="targets" && options.some(regionSpeedPoolTarget);
+      const choices = pool ? options.filter(k=>!regionSpeedPoolTarget(k)) : options;
       const update = () => {
         group.querySelector("small").textContent = order.size + "/" + choices.length;
+        if (pool) {
+          const community = [...order].some(regionSpeedPoolTarget);
+          group.querySelector("small").textContent = community ? "社区 "+order.size+"/"+regionSpeedCommunitySites.length : order.size+"/"+choices.length;
+          $("pr-community-all").textContent = community && order.size===regionSpeedCommunitySites.length ? "清空社区地区" : "全选社区地区";
+          $("pr-cap-label").textContent = community ? "每区负载上限（MiB）" : speedFields.network_mib;
+          group.querySelector("button").textContent = order.size===choices.length ? "清空选择" : "全选常规地点";
+          const direction = $("pr-param-direction"), ip = $("pr-param-ip");
+          if (community) {
+            direction.querySelector('[value="download"]').checked = true;
+            ip.querySelector('[value="4"]').checked = true;
+          }
+          for (const input of [...direction.querySelectorAll('input:not([value="download"])'),...ip.querySelectorAll('input:not([value="4"])')]) {
+            input.disabled = community;
+            input.closest("label").hidden = community;
+          }
+          return;
+        }
         if (v.mailcheck) return;
         if (v.netdiag) {
           const remote = [];
@@ -493,20 +520,24 @@ const nodePlugins = (() => {
         }
       };
       group.onchange = ({target}) => {
+        if (pool && target.checked && regionSpeedPoolTarget(target.value) !== [...order].some(regionSpeedPoolTarget))
+          return select([target.value]);
         if (target.checked) order.add(target.value);
         else order.delete(target.value);
         update();
       };
       const select = selected => {
         order.clear();
-        for (const c of group.querySelectorAll("input")) {
-          c.checked = selected.includes(c.value);
-          if (c.checked) order.add(c.value);
-        }
+        for (const key of selected) order.add(key);
+        for (const c of group.querySelectorAll("input")) c.checked = order.has(c.value);
         update();
         el.onchange();
       };
       if (!v.netdiag && !v.mailcheck) group.querySelector("button").onclick = () => select(order.size !== choices.length ? choices : []);
+      if (pool) $("pr-community-all").onclick = () => {
+        const remaining = regionSpeedCommunitySites.filter(k=>!order.has(k));
+        select(remaining.length ? [...order].filter(regionSpeedPoolTarget).concat(remaining) : []);
+      };
       if (v.speedTest) $("pr-network-only").onclick = () => select(["network"]);
       if (v.diskModes) {
         $("pr-disk-only").onclick = () => select(["disk"]);
@@ -573,6 +604,7 @@ const nodePlugins = (() => {
     $("pr-automation").hidden = v.noAutomation || v.info.unsupported || v.info.mismatch || !v.info.entry;
     const signature = JSON.stringify([node.online,node.name,v.info,node.hello?.capabilities]);
     if (v.signature === signature) return;
+    if (v.batch) stopCommunity(v);
     v.cancelReview?.();
     if (v.signature) {
       v.closeAutomation?.();
@@ -630,12 +662,31 @@ const nodePlugins = (() => {
     }
   }
 
-  function showRegionSpeedPlan(v) {
-    const params = parametersFor(v), plan = regionSpeedPlan(params);
+  // Multi-selection exists only in the panel. Each signed request still
+  // passes regionSpeedPlan with exactly one community target.
+  function supportsCommunityDownload(v) {
+    return v.regionSpeed && v.plugin.version==="0.2.0" && v.plugin.limits.community_min_interval_sec===0;
+  }
+  function communityDownload(v,params) {
+    return supportsCommunityDownload(v) && !!params && !!regionSpeedPlan(params)?.size && regionSpeedPoolTarget(params.targets[0]);
+  }
+
+  function communityPlan(params) {
+    const {targets,ip,network_mib} = params;
+    if (!Array.isArray(targets) || !targets.length || new Set(targets).size !== targets.length || ip!=="4" ||
+        !targets.every(t=>regionSpeedCommunitySites.includes(t))) return;
+    const perSite = regionSpeedPlan({...params,targets:[targets[0]]});
+    if (perSite) return {...perSite,total:targets.length*network_mib};
+  }
+
+  function showRegionSpeedPlan(params) {
+    const community = params.targets.some(regionSpeedPoolTarget);
+    const plan = community ? communityPlan(params) : regionSpeedPlan(params);
     const hint = $("pr-cost-hint");
     hint.classList.toggle("rs-error",!plan?.size);
     hint.textContent = !params.targets.length ? "至少选择一个测速地点。" :
-      !plan ? "合计负载上限须为 10 至 100 MiB 的整数。" :
+      !plan ? (community ? "每区" : "合计")+"负载上限须为 10 至 100 MiB 的整数。" :
+      community ? `${params.targets.length} 个地区 × 每区 ${plan.size} MiB，合计最多 ${plan.total} MiB。按顺序测速，每区分配成功后扣 1 次额度。` :
       !plan.size ? `当前选择共 ${plan.count} 项，合计上限至少需要 ${plan.count} MiB。请提高上限或减少地点、方向。` :
       `${params.targets.length} 个地点 × ${plan.directions.length} 个方向，每项 ${plan.size} MiB、${plan.samples} 个样本。合计最多传输 ${plan.total} MiB。`;
     return !!plan?.size;
@@ -671,14 +722,16 @@ const nodePlugins = (() => {
     $("pr-not-ready").hidden = enabled;
     if (!enabled) notReady(v,node);
     $("pr-fields").disabled = $("pr-reset").disabled = !!busy;
-    $("pr-reload").disabled = !!(changing || v.pending || v.info.unsupported);
+    $("pr-reload").disabled = !!(changing || (v.pending && !v.batch?.wake) || v.info.unsupported);
     $("pr-export").hidden = !v.result;
     $("pr-stop").hidden = !v.active;
-    $("pr-stop").disabled = !!v.pending;
+    $("pr-stop").disabled = !!(v.pending && (!v.batch || v.batch.cancel));
     $("pr-run").hidden = !!v.active;
     const missing = [...v.order.values()].some(list => !list.size);
-    const invalidBudget = v.regionSpeed && !showRegionSpeedPlan(v);
-    $("pr-run").disabled = !!(missing || invalidBudget || busy || !ready || v.cooldown);
+    const params = v.regionSpeed && parametersFor(v);
+    const invalidBudget = v.regionSpeed && !showRegionSpeedPlan(params);
+    const community = supportsCommunityDownload(v) && !!communityPlan(params);
+    $("pr-run").disabled = !!(missing || invalidBudget || busy || !ready || (v.cooldown && !community));
     if (v.tcpRoute) tcpRouteBudget(v);
     if (v.trinet) {
       const targets = v.order.get("regions").size * v.order.get("carriers").size;
@@ -693,13 +746,23 @@ const nodePlugins = (() => {
         mailcheckExposure(v.order.get("checks"),dual) + "报告仅供私下查看和导出。";
     }
     const summary = v.media ? `${count} 个服务 · ${count * (dual ? 2 : 1)} 项检测 · ` : "";
-    $("pr-hint").textContent = missing ? "每组至少选择一项" : v.active ? "检测将在后台继续，可以离开此页。" :
+    $("pr-hint").textContent = missing ? "每组至少选择一项" :
+      v.batch ? "离开本页或切换服务器将停止后续测速。已提交的任务会继续运行。" :
+      v.active ? "检测将在后台继续，可以离开此页。" :
+      community ? (params.targets.length>1 ? "整组一次确认" : "每次单独确认")+" · 无固定间隔 · 受并发名额和剩余额度限制" :
+      v.cooldown && supportsCommunityDownload(v) ? `常规测速下次可测时间 ${v.nextStart} · 现在可选「社区测速」测下载` :
       v.cooldown ? `下次可测时间 ${v.nextStart} · 仍需单独确认` :
       v.costReview ? `每次单独确认 · 至少间隔 ${v.plugin.limits.min_interval_sec / 60} 分钟` :
       summary + (!$("pr-refresh") ? "不使用缓存" : $("pr-refresh").checked ? "跳过缓存" : "优先使用缓存");
   }
 
-  function runFailure(v,error) {
+  function runFailure(v,error,params) {
+    if (communityDownload(v,params)) {
+      if (error.message==="node_busy") return "当前地区已满，可换地区。";
+      if (error.message==="quota_exceeded") return "社区测速剩余额度不足。";
+      if (error.message==="busy") return "这台服务器已有任务在运行。";
+      if (error.message==="rate_limited") return "本次社区测速受限，请检查可用额度。";
+    }
     if (v.mailcheck && error.message === "policy_denied")
       return "节点策略拒绝检测。请核对 Agent 是否支持此版本的邮件可用性插件。";
     if (v.netdiag && error.message === "policy_denied")
@@ -712,13 +775,186 @@ const nodePlugins = (() => {
     return mediaFailure(error);
   }
 
+  function stopCommunity(v,cancel=false) {
+    const batch = v.batch;
+    batch.stopped = true;
+    batch.cancel ||= cancel;
+    v.cancelReview?.();
+    batch.wake?.();
+    if (batch.approved) renderCommunity(v,batch);
+  }
+
+  function renderCommunity(v,batch) {
+    const panel = $("pr-community-batch");
+    const {rows,selection,stopped} = batch;
+    const completed = rows.filter(r=>r.run).length;
+    const pending = rows.some(r=>!r.text);
+    panel.hidden = false;
+    panel.innerHTML = `<div class="pr-row">
+        <strong role="status">社区测速 · 已完成 ${completed}/${rows.length}${stopped ? " · 已停止后续测速" : ""}</strong>
+        ${!stopped && (pending || v.cancelReview) ? '<button type="button" id="pr-community-stop">停止后续测速</button>' : ""}
+      </div>
+      <p>每区 ${selection.network_mib} MiB · 合计上限 ${selection.network_mib*rows.length} MiB</p>
+      ${rows.map(({target,text,run},i)=>`<div class="rs-batch-row" data-target="${target}">
+        <b>${regionSpeedSites[target][0]}</b><span>${esc(text || (stopped ? "未运行" : "待测速"))}</span>
+        ${run?.report ? `<button type="button" data-row="${i}" aria-label="查看${regionSpeedSites[target][0]}报告">查看报告</button>` : ""}
+      </div>`).join("")}`;
+    const stop = $("pr-community-stop");
+    if (stop) stop.onclick = () => stopCommunity(v);
+    for (const link of panel.querySelectorAll("[data-row]")) link.onclick = () => {
+      if (v!==view || !state.loggedIn) return;
+      v.result = rows[link.dataset.row].run;
+      v.historical = true;
+      renderReport(v);
+    };
+  }
+
+  // Never advance from a "latest" response. A different browser may have
+  // started another test, so check the exact run and its signed report.
+  function validateCommunityRun(v,run,params,active) {
+    const p = run?.params;
+    if (!p || run.server_id!==v.id || run.plugin!==v.pluginId || run.version!==v.plugin.version ||
+        run.schema_version!==v.plugin.schema_version || run.descriptor_sha256!==v.plugin.descriptor_sha256 ||
+        typeof run.run_id!=="string" || !/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(run.run_id) ||
+        (active ? run.run_id!==active : run.started!==true) ||
+        Object.keys(p).length!==4 || !communityPlan(p) || p.targets.length!==1 ||
+        p.targets[0]!==params.targets[0] || p.network_mib!==params.network_mib)
+      throw Error("invalid_report");
+    if (!run.finished_at) {
+      if (!["running","pending"].includes(run.status) || run.report) throw Error("invalid_report");
+      return;
+    }
+    if (!Number.isSafeInteger(run.finished_at) || run.finished_at<1) throw Error("invalid_report");
+    if (run.status!=="succeeded") throw Error(run.code || "plugin_failed");
+    const report = run.report;
+    if (run.code || report?.plugin!==run.plugin || report.version!==run.version ||
+        report.schema_version!==run.schema_version || Object.keys(report).length!==6 ||
+        !Number.isSafeInteger(report.checked_at_ms) || report.checked_at_ms<0 ||
+        !Number.isSafeInteger(report.duration_ms) || report.duration_ms<0) throw Error("invalid_report");
+    pluginReportViews(v.plugin,run);
+  }
+
+  async function runCommunityBatch(v,selection) {
+    clearTimeout(v.timer);
+    v.sequence++;
+    v.pending = true;
+    const batch = v.batch = {selection,signature:v.signature,inventory:v.info.time,
+      name:state.servers.get(v.id).name,ids:new Set(),rows:selection.targets.map(target=>({target}))};
+    const current = () => v===view && state.loggedIn && v.batch===batch;
+    const status = $("pr-status");
+    $("pr-cost-error").textContent = "";
+    controls(v);
+    let row,params;
+    try {
+      for (row of batch.rows) {
+        if (!current() || batch.stopped) break;
+        params = {...selection,targets:[row.target]};
+        row.text = "正在核对用量…";
+        const review = reviewCost(v,params,null,batch);
+        if (batch.approved) renderCommunity(v,batch);
+        const confirmation_id = await review;
+        if (!current() || !confirmation_id || batch.stopped) {
+          row.text = "未运行";
+          break;
+        }
+        if (!batch.approved) {
+          batch.approved = true;
+          if (!v.result) $("pr-output").replaceChildren();
+          tab(true);
+        }
+        if (v.result && !v.historical) {
+          v.historical = true;
+          $("pr-origin").textContent = "历史结果";
+        }
+        batch.ids.add(confirmation_id);
+        row.submitted = true;
+        row.text = "正在提交…";
+        renderCommunity(v,batch);
+        status.replaceChildren();
+        status.className = "";
+        const body = JSON.stringify({plugin:v.pluginId,params,confirmation_id,confirm:true});
+        let run = await api(v.path,{method:"POST",body,cache:"no-store",redirect:"error"});
+        if (!current()) return;
+        validateCommunityRun(v,run,params);
+        if (batch.rows.some(r=>r.run?.run_id===run.run_id)) throw Error("invalid_report");
+        if (!run.finished_at) {
+          v.active = run.run_id;
+          row.text = "正在测速…";
+          renderCommunity(v,batch);
+          status.className = "pr-working";
+          status.innerHTML = `<div>${icon("loader-circle")}${regionSpeedSites[row.target][0]}测速中，请保留此页
+            <button type="button" id="pr-mobile-stop">取消检测</button></div><div class="pr-progress"></div>`;
+          $("pr-mobile-stop").onclick = () => stopCommunity(v,true);
+        }
+        while (!run.finished_at) {
+          if (!batch.cancel) await new Promise(resolve=>{
+            const timer = setTimeout(resolve,1800);
+            batch.wake = () => { clearTimeout(timer); resolve(); };
+            controls(v);
+          });
+          batch.wake = null;
+          if (!current()) return;
+          controls(v);
+          const url = v.path+"/"+encodeURIComponent(v.active);
+          const cancelling = batch.cancel;
+          run = cancelling ? await api(url+"/cancel"+v.query,{method:"POST",body:"{}"}) :
+            await api(url+v.query,{cache:"no-store",redirect:"error"});
+          if (!current()) return;
+          validateCommunityRun(v,run,params,v.active);
+          if (cancelling && !run.finished_at) throw Error("invalid_report");
+        }
+        v.active = null;
+        status.className = "";
+        status.replaceChildren();
+        const result = run.report.results[0];
+        row.run = run;
+        row.text = (result.mbps===null ? "" : result.mbps+" Mbps · ") +
+          (result.status==="ok" ? "完成" : (result.status==="partial" ? "部分完成 · " : "") +
+            (regionSpeedPoolIssues[result.reason] || regionSpeedIssues[result.reason]));
+        v.result = run;
+        v.historical = false;
+        renderReport(v);
+        if (["quota_exceeded","pilot_denied","lease_invalid","pool_unavailable"].includes(result.reason))
+          batch.stopped = true;
+        renderCommunity(v,batch);
+      }
+    } catch (error) {
+      if (!current()) return;
+      const message = error instanceof TypeError ? "连接中断，请刷新报告确认任务状态。" : runFailure(v,error,params);
+      if (batch.approved) {
+        row.text = error.message==="cancelled" ? "已取消" :
+          batch.stopped && !row.submitted ? "未运行" : message;
+        batch.stopped = true;
+        status.className = "";
+        status.replaceChildren();
+      } else $("pr-cost-error").textContent = message;
+    } finally {
+      batch.ids.clear();
+      if (v===view) {
+        if (batch.approved) renderCommunity(v,batch);
+        v.pending = false;
+        v.active = v.batch = null;
+        controls(v);
+        if (v.resync) {
+          v.resync = false;
+          request(v,"latest");
+        }
+      }
+    }
+  }
+
   // Never retry submissions. Late reads after a cancel or server switch
   // cannot replace the selected server's report or cancel its current run.
   async function request(v, action) {
+    if (view===v && v.batch) {
+      if (action==="cancel" && v.active) stopCommunity(v,true);
+      if (action==="latest") v.batch.wake?.();
+      return;
+    }
     if (v !== view || v.info.unsupported || v.pending || (action === "cancel" && !v.active)) return;
     let body, params;
     if (action === "run") {
-      if ($("pr-run").disabled || !pluginInfo(state.servers.get(v.id),v.plugin).ready) return;
+      if (v.active || $("pr-run").disabled || !pluginInfo(state.servers.get(v.id),v.plugin).ready) return;
       params = parametersFor(v);
       body = JSON.stringify({plugin:v.pluginId, params, refresh:!!$("pr-refresh")?.checked});
       if (new TextEncoder().encode(body).length > 4096) {
@@ -726,7 +962,11 @@ const nodePlugins = (() => {
         return;
       }
       if (pluginAccess(v.plugin).highCost && !v.costReview) return;
-      if (v.regionSpeed && !showRegionSpeedPlan(v)) return;
+      if (v.regionSpeed && !showRegionSpeedPlan(params)) return;
+      if (v.regionSpeed && params.targets.some(regionSpeedPoolTarget)) {
+        if (!supportsCommunityDownload(v)) return;
+        if (params.targets.length>1) return runCommunityBatch(v,params);
+      }
     }
     clearTimeout(v.timer);
     v.pending = action !== "poll";
@@ -739,7 +979,7 @@ const nodePlugins = (() => {
     }
     let delay = 1800;
     try {
-      let run, prev;
+      let run, prev, ordinaryStart;
       if (action === "run") {
         if (v.costReview) {
           $("pr-cost-error").textContent = "";
@@ -747,8 +987,8 @@ const nodePlugins = (() => {
           let confirmation_id;
           try { confirmation_id = await reviewCost(v,params); }
           catch (e) {
-            if (current()) $("pr-cost-error").textContent = e.message === "rate_limited"
-              ? `每次${v.regionSpeed ? "测速" : "测评"}至少间隔 ${v.plugin.limits.min_interval_sec / 60} 分钟，请稍后再试。` : runFailure(v,e);
+            if (current()) $("pr-cost-error").textContent = e.message === "rate_limited" && !communityDownload(v,params)
+              ? `每次${v.regionSpeed ? "测速" : "测评"}至少间隔 ${v.plugin.limits.min_interval_sec / 60} 分钟，请稍后再试。` : runFailure(v,e,params);
             return;
           }
           if (!current() || !confirmation_id) return;
@@ -765,7 +1005,7 @@ const nodePlugins = (() => {
           await api(v.path + "/" + encodeURIComponent(v.active) + "/cancel" + v.query,{method:"POST",body:"{}"});
           if (!current()) return;
         }
-        ({ latest:run, previous:prev } = await api(v.path + v.query));
+        ({ latest:run, previous:prev, ordinary_last_start:ordinaryStart } = await api(v.path + v.query));
       }
       if (!current()) return;
       for (const record of [run,prev]) {
@@ -777,11 +1017,20 @@ const nodePlugins = (() => {
       if (v.costReview) {
         clearTimeout(v.cooldown);
         v.cooldown = null;
-        if (run?.finished_at && Number.isSafeInteger(run.created_at)) {
+        let start = run?.finished_at ? run.created_at : 0;
+        if (v.regionSpeed && v.plugin.version==="0.2.0") {
+          // A community run must neither reset nor extend the ordinary timer.
+          // GET includes ordinary history even when the latest test was community.
+          if (Number.isSafeInteger(ordinaryStart)) v.ordinaryStart = ordinaryStart;
+          else if (Number.isSafeInteger(start) && start>0 && !communityDownload(v,run.params ?? params))
+            v.ordinaryStart = start;
+          start = v.ordinaryStart;
+        }
+        if (Number.isSafeInteger(start) && start>0) {
           // The Hub enforces the interval. One local timer only unlocks the
           // review button; it cannot start a run or reuse a confirmation.
           const interval = v.plugin.limits.min_interval_sec * 1000;
-          const next = run.created_at + interval;
+          const next = start + interval;
           const delay = next - Date.now();
           if (delay > 0 && delay <= interval) {
             v.nextStart = new Date(next).toLocaleTimeString("zh-CN",{hour12:false});
@@ -801,7 +1050,7 @@ const nodePlugins = (() => {
         $("pr-mobile-stop").onclick = () => request(v,"cancel");
         if (!lastActive && action === "latest") tab(true);
       } else {
-        status.textContent = run?.code ? runFailure(v,new Error(run.code)) : "";
+        status.textContent = run?.code ? runFailure(v,new Error(run.code),run.params) : "";
       }
       const result = run?.report ? run : prev?.report ? prev : action === "run" && v.active ? v.result : null;
       if (action !== "poll" || !v.active || result?.run_id !== v.result?.run_id) {
@@ -813,7 +1062,7 @@ const nodePlugins = (() => {
       if (!current()) return;
       delay = 5000;
       $("pr-status").className = "pr-message";
-      $("pr-status").textContent = e instanceof TypeError ? "连接中断，请刷新报告确认任务状态。" : runFailure(v,e);
+      $("pr-status").textContent = e instanceof TypeError ? "连接中断，请刷新报告确认任务状态。" : runFailure(v,e,params);
     } finally {
       if (current()) {
         v.pending = false;
@@ -826,23 +1075,32 @@ const nodePlugins = (() => {
     }
   }
 
-  function regionSpeedBudget(v,params,budget) {
+  function regionSpeedBudget(v,params,budget,selection=params) {
     const plan = regionSpeedPlan(params);
     const {targets,direction,network_mib:mib,ip} = params;
-    if (!plan?.size || budget?.cpu_threads !== 1 || budget.temporary_bytes !== 0 ||
+    const community = targets.some(regionSpeedPoolTarget);
+    if (!plan?.size || targets.some(t=>!v.plugin.parameters.targets.choices.includes(t)) ||
+        budget?.cpu_threads !== 1 || budget.temporary_bytes !== 0 ||
         budget.network_bytes !== mib*1024**2 || budget.network_bytes > v.plugin.cost.network_bytes ||
         Object.keys(budget).length !== 3) throw Error("confirmation_invalid");
+    const places = selection.targets;
+    if (community && (!communityPlan(selection) || !places.includes(targets[0]) || selection.network_mib!==mib))
+      throw Error("confirmation_invalid");
     const groups = regionSpeedGroups.map(([name,keys])=>{
-      const chosen = keys.filter(t=>targets.includes(t));
+      const chosen = community ? places.filter(t=>keys.includes(t)) : keys.filter(t=>targets.includes(t));
       if (!chosen.length) return "";
-      return `<dt>${icon("globe")}${name}</dt><dd>${chosen.map(t=>regionSpeedSites[t][0]).join("、")}</dd>`;
+      return `<dt>${icon("globe")}${name}</dt><dd>${chosen.map(t=>regionSpeedSites[t][0]).join(community ? " → " : "、")}</dd>`;
     }).join("");
     const details = `${groups}
-      <dt>${icon("network")}方向与协议</dt><dd>${regionSpeedDirections[direction]} · ${benchmarkIP[ip]}（以节点为准）</dd>
-      <dt>${icon("gauge")}合计上限</dt><dd><b>${mib} MiB</b>
-        <small>${targets.length} 个地点 × ${plan.directions.length} 个方向，每项 ${plan.size} MiB、${plan.samples} 个样本。
-        本次分配 ${plan.total} MiB，有效载荷以外的协议开销另计。</small></dd>`;
-    return {name:"分地区测速",risk:"测速会占用带宽并消耗流量，所选测速点可见节点出口 IP",details};
+      <dt>${icon("network")}方向与协议</dt><dd>${regionSpeedDirections[direction]} · ${community ? "IPv4" : benchmarkIP[ip]}（以节点为准）</dd>
+      <dt>${icon("gauge")}合计上限</dt><dd><b>${community ? places.length*mib : mib} MiB</b>
+        <small>${community ? `${places.length} 个地区 × 每区 ${mib} MiB，最多扣减 ${places.length} 次额度。按上述顺序逐区测速，离开本页将停止后续测速。` :
+          `${targets.length} 个地点 × ${plan.directions.length} 个方向，每项 ${plan.size} MiB、${plan.samples} 个样本。本次分配 ${plan.total} MiB，`}有效载荷以外的协议开销另计。</small></dd>
+      ${community ? `<dt>${icon("gauge")}社区额度</dt><dd>同一出口 IP 每天共享 10 次、合计 500 MiB
+        <small>UTC 零点重置。满载不扣次数，分配成功后按申请量扣减额度，失败不退还。</small></dd>` : ""}`;
+    const risk = community ? "测速会占用带宽并消耗流量，调度服务和社区测速点均可见节点出口 IP。社区测速受并发名额和剩余额度限制，同一台服务器一次只能运行一个任务" :
+      "测速会占用带宽并消耗流量，所选测速点可见节点出口 IP";
+    return {name:"分地区测速",risk,details};
   }
 
   function hardwareBudget(v,params,budget) {
@@ -888,15 +1146,16 @@ const nodePlugins = (() => {
   // The Hub binds a one-use ID to this exact node, release and budget. Never
   // put it in the URL, the report or persistent state. A closed review cannot
   // resume a submission after navigation or an inventory change.
-  async function reviewCost(v,params,checkupCurrent) {
+  async function reviewCost(v,params,checkupCurrent,batch) {
     const plugin = v.pluginId, endpoint = v.path;
     const post = (body,options) => api(endpoint,{method:"POST",cache:"no-store",redirect:"error",body:JSON.stringify(body),...options});
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(),15000);
     const inventory = v.info.time;
     const keys = Object.keys(v.plugin.parameters);
-    const sameParams = p => p && Object.keys(p).length === keys.length &&
-      keys.every(key => Object.hasOwn(p,key) && JSON.stringify(p[key]) === JSON.stringify(params[key]));
+    const selection = batch?.selection ?? params;
+    const sameParams = (p,expected) => p && Object.keys(p).length === keys.length &&
+      keys.every(key => Object.hasOwn(p,key) && JSON.stringify(p[key]) === JSON.stringify(expected[key]));
     const limits = v.plugin.limits;
     let dialog, timer, confirmation_id, accepted = false;
     v.cancelReview = () => { controller.abort(); dialog?.close(); };
@@ -908,10 +1167,10 @@ const nodePlugins = (() => {
       confirmation_id = review.confirmation_id;
       const expires = review.expires_at * 1000;
       if (review.plugin !== plugin || review.version !== v.plugin.version || review.server_id !== v.id ||
-          review.descriptor_sha256 !== v.plugin.descriptor_sha256 || !sameParams(review.params) ||
+          review.descriptor_sha256 !== v.plugin.descriptor_sha256 || !sameParams(review.params,params) ||
           !Number.isSafeInteger(review.expires_at) || !Number.isSafeInteger(expires)) throw Error("confirmation_invalid");
       const {name,risk,multi,threads,details} = v.regionSpeed
-        ? regionSpeedBudget(v,params,review.budget) : hardwareBudget(v,params,review.budget);
+        ? regionSpeedBudget(v,params,review.budget,selection) : hardwareBudget(v,params,review.budget);
       function verify() {
         const node = state.servers.get(v.id);
         if (Date.now() >= expires) throw Error("confirmation_expired");
@@ -922,12 +1181,20 @@ const nodePlugins = (() => {
         // A checkup freezes the selected inputs before dispatch. Both entry
         // points still verify the server, inventory, signed release and budget.
         if (checkupCurrent ? !checkupCurrent() :
-            $("pr-server").value !== v.id || !sameParams(parametersFor(v)) ||
+            $("pr-server").value !== v.id || !sameParams(parametersFor(v),selection) ||
+            (batch && (batch.stopped || v.batch!==batch || batch.signature!==v.signature ||
+              batch.inventory!==inventory || batch.name!==node.name || batch.ids.has(confirmation_id))) ||
             [...v.order.keys()].some(key => [...$("pr-param-"+key).querySelectorAll("input")].some(
-              c => c.checked !== params[key].includes(c.value))))
+              c => c.checked !== selection[key].includes(c.value))))
           throw Error("confirmation_invalid");
       }
       verify();
+      // Consent applies to the exact ordered list. Later regions still need
+      // a freshly verified, one-use approval bound to their individual cap.
+      if (batch?.approved) {
+        accepted = true;
+        return confirmation_id;
+      }
       dialog = document.createElement("dialog");
       dialog.id = "pr-benchmark";
       dialog.setAttribute("aria-labelledby","pr-benchmark-title");
@@ -939,14 +1206,15 @@ const nodePlugins = (() => {
         <p id="pr-benchmark-risk">${icon("triangle-alert",17)}<span>${risk}。建议在低峰期运行。</span></p>
         <dl id="pr-benchmark-budget">
           ${details}
-          <dt>${icon("clock-3")}上限</dt><dd>总时长 ${esc(limits.timeout_sec)} 秒，内存 ${esc(limits.memory_mib)} MiB</dd>
+          <dt>${icon("clock-3")}上限</dt><dd>${batch ? "每区最长" : "总时长"} ${esc(limits.timeout_sec)} 秒，内存 ${esc(limits.memory_mib)} MiB</dd>
         </dl>
-        <p class="pr-benchmark-note">${name} v${esc(review.version)} · 至少间隔 ${esc(limits.min_interval_sec / 60)} 分钟 · 不缓存</p>
+        <p class="pr-benchmark-note">${name} v${esc(review.version)} · ${communityDownload(v,params)
+          ? (batch ? "整组一次确认" : "每次单独确认")+" · 无固定间隔" : "至少间隔 "+esc(limits.min_interval_sec / 60)+" 分钟"} · 不缓存</p>
         ${multi ? `<label class="pr-thread-consent"><input type="checkbox" id="pr-thread-consent" autocomplete="off">
           <span>我单独授权本次使用 ${threads} 个 CPU 线程</span></label>` : ""}
         <footer><span id="pr-benchmark-time" role="timer"></span>
           <button type="button" class="btn" id="pr-benchmark-cancel" autofocus>取消</button>
-          <button type="button" class="btn primary" id="pr-benchmark-run"${multi ? " disabled" : ""}>仅运行这一次</button></footer>`;
+          <button type="button" class="btn primary" id="pr-benchmark-run"${multi ? " disabled" : ""}>${batch ? "确认测速 "+selection.targets.length+" 个地区" : "仅运行这一次"}</button></footer>`;
       document.body.append(dialog);
       if (!checkupCurrent) $("pr-hint").textContent = "等待确认本次"+name+"…";
       const approve = $("pr-benchmark-run");

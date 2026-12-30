@@ -7,7 +7,7 @@ const checkupReport = (() => {
     load:["0.1.0","0.2.0","0.2.1"], media:["0.1.0","0.2.0","0.2.1"], trace:["0.1.0"],
     backtrace:["0.1.0","0.2.0"], benchmark:["0.1.0","0.2.0","0.3.0","0.4.0"],
     ipquality:["0.1.0","0.2.0"], security:["0.1.0","0.2.0"], docker:["0.1.0"],
-    mailcheck:["0.1.0"], netdiag:["0.1.0"], trinet:["0.1.0"], tcproute:["0.1.0"], regionspeed:["0.1.0"],
+    mailcheck:["0.1.0"], netdiag:["0.1.0"], trinet:["0.1.0"], tcproute:["0.1.0"], regionspeed:["0.1.0","0.2.0"],
   };
   // Mirror the field review boundary in report-shares.js. Benchmark and
   // IP quality also require the user's explicit selection in the export UI.
@@ -247,6 +247,7 @@ const checkupReport = (() => {
   }
 
   function regionspeed(rows,params) {
+    check(!params.targets.some(regionSpeedPoolTarget));
     const items=[["有效负载",fmt(rows.reduce((n,r)=>n+r.bytes,0)/1048576," MiB")]];
     for (const target of params.targets) {
       const group=rows.filter(r=>r.target===target);

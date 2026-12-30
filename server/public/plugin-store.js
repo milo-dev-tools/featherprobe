@@ -66,6 +66,8 @@ const pluginStore = (() => {
     ? `检测 ${p.parameters.services.choices.length} 个流媒体与 AI 服务的可达性及地区提示。`
     : p.metadata?.description || p.name);
   const minimum = p => pluginMinimum(p) ? `<span>Agent ≥ v${esc(pluginMinimum(p))}</span>` : "";
+  const intervalText = p => regionSpeedPlugin(p) && p.version==="0.2.0"
+    ? "常规 10 分钟，社区无固定间隔" : p.limits.min_interval_sec+" 秒";
   const available = p => pluginListed(p) && !pluginInfo(null,p).unsupported;
   const icon = (name, size = 16) => pluginIcon(name, size);
   const button = (action, text, cls = "", attrs = "") =>
@@ -282,7 +284,7 @@ const pluginStore = (() => {
           <div class="ps-facts">
             <span>${icon("puzzle",20)}<span>插件分类<b>${esc(categories[type(p)])}</b></span></span>
             <span>${icon("hard-drive",20)}<span>内存预算<b>${esc(p.limits.memory_mib)} MiB</b></span></span>
-            <span>${icon("clock-3",20)}<span>最短运行间隔<b>${esc(p.limits.min_interval_sec)} 秒</b></span></span>
+            <span>${icon("clock-3",20)}<span>最短运行间隔<b>${esc(intervalText(p))}</b></span></span>
             <span>${icon("shield-check",20)}<span>发布校验<b>${signed(p) ? "签名 + SHA-256" : "SHA-256"}</b></span></span>
           </div>
         </article>`;
@@ -831,13 +833,16 @@ const pluginStore = (() => {
           (p.version === "0.4.0" ? "多核对照需单独授权 2–4 个线程，沿用现有 CPU 配额。内存深测增加顺序读写和随机访问延迟。" : "")+
           (p.parameters.disk_mode ? "临时文件最大 256 MiB，默认顺序读写。开启 4 KiB 随机读写后，含初始化累计最多写入 272 MiB。" : "磁盘项最多写入并读回 256 MiB 临时文件。")+
           (p.version !== "0.1.0" ? "网络测速默认关闭，可单独测或与硬件一起测。开启后，speed.cloudflare.com 可见节点出口 IP，上下行有效载荷合计上限可设为 10–500 MiB，协议开销另计。" : ""))
-        : regionSpeedPlugin(p) ? row("流量提示","每次测速前单独确认。所有地点和方向共享 10–100 MiB 有效载荷上限，实际计费另含协议开销。测试点可见节点出口 IP。不支持定时或公开分享。")
+        : regionSpeedPlugin(p) ? row("流量提示",(p.version === "0.2.0"
+            ? "常规测速各地点和方向合计 10–100 MiB。社区测速每地 10–100 MiB，四地各 10 MiB 共 40 MiB。"+regionSpeedPoolNotice
+            : "所有地点和方向共享 10–100 MiB 有效载荷上限。测试点可见节点出口 IP。")+
+            "每次运行前确认总流量，协议开销另计。不支持定时或公开分享。")
         : pluginAccess(p).highCost ? row("资源提示","高消耗，运行前需确认预算") : ""}
       ${linux(p).map(k => row("Linux "+platforms[k],fmtBytes(p.artifacts[k].bytes))).join("")}
       ${row("校验方式",p.standard_version === "1.1" ? "描述和程序双签名 · SHA-256" : signed(p) ? "Ed25519 + SHA-256" : "SHA-256")}
       ${row("内存预算",p.limits.memory_mib+" MiB")}
       ${row("超时上限",p.limits.timeout_sec+" 秒")}
-      ${row("最短间隔",p.limits.min_interval_sec+" 秒")}
+      ${row("最短间隔",intervalText(p))}
       ${row("缓存上限",p.cache_ttl_sec ? p.cache_ttl_sec+" 秒" : "不缓存")}
       ${row("插件 ID",p.id)}
       ${p.descriptor_sha256 ? row("描述 SHA-256",p.descriptor_sha256) : ""}

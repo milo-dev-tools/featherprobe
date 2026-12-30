@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import media from "../../plugins/media/manifest.json" with { type:"json" };
 import { catalog, createRegistry, inventory, normalize, PluginStore, validReport } from "../src/plugins.js";
 import { genericManifest, strictTokens, validGenericRows } from "../src/plugin-contract.js";
+import { verifiedRelease } from "../src/plugin-release.js";
 import reviewed from "../src/generic-catalog.json" with { type:"json" };
 import returnReport from "../../plugins/backtrace/report.example.json" with { type:"json" };
 import loadReport from "../../plugins/load/report.example.json" with { type:"json" };
@@ -39,6 +40,35 @@ test("the shipping catalog is separate from test manifests and checks IDs and de
   assert.throws(() => createRegistry([{ ...sample, parameters:{ n:{type:"integer", minimum:1, maximum:2, default:3} } }]));
   assert.deepEqual(normalize({}, sample), {mode:"short"});
   assert.equal(normalize({services:["netflix"]}, sample), null);
+});
+
+test("RegionSpeed keeps the signed seven-site release only for matching installations", async t => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  const store = new PluginStore({sql:db});
+  const id = "featherprobe-regionspeed";
+  const read = path => readFile(new URL(path,import.meta.url),"utf8");
+  const signed = async (folder,version) => {
+    const descriptor_json = await read(folder+"/plugin.json");
+    const descriptor_signature = (await read(folder+"/plugin.json.sig")).trim();
+    const {descriptor_sha256} = await verifiedRelease({descriptor_json,descriptor_signature},id+"-v"+version);
+    return genericManifest({...JSON.parse(descriptor_json),descriptor_sha256});
+  };
+  const folder = "../../plugins/regionspeed";
+  const previous = await signed("../public/plugins/regionspeed/0.1.0","0.1.0");
+  const current = await signed(folder,"0.2.0");
+  assert.deepEqual(await signed("../public/plugins/regionspeed/0.2.0","0.2.0"),current);
+  const old = store.resolve(id,previous), next = store.resolve(id);
+  assert.deepEqual(old,previous);
+  assert.deepEqual(next,current);
+  assert.equal(store.resolve(id,{...previous,descriptor_sha256:"0".repeat(64)}),next);
+  const legacy = JSON.parse(await read(folder+"/report.0.1.0.example.json"));
+  const params = JSON.parse(await read(folder+"/params.community.example.json"));
+  const report = JSON.parse(await read(folder+"/report.community.example.json"));
+  assert(validReport(legacy,normalize({},old),old));
+  assert.equal(normalize(params,old),null);
+  assert(!validReport(legacy,normalize({},next),next));
+  assert(validReport(report,normalize(params,next),next));
 });
 
 test("inventory preserves both known plugins in catalog order, projects fields and rejects ambiguity", () => {

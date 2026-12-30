@@ -9,7 +9,10 @@ fn cli(args: &[&str]) -> Output {
 
 #[test]
 fn offline_metadata_is_machine_readable() {
-    assert_eq!(cli(&["--version"]).stdout, b"featherprobe-regionspeed 0.1.0\n");
+    assert_eq!(
+        cli(&["--version"]).stdout,
+        b"featherprobe-regionspeed 0.2.0\n"
+    );
     let ids: Vec<String> = serde_json::from_slice(&cli(&["--list"]).stdout).unwrap();
     assert_eq!(
         ids,
@@ -20,7 +23,15 @@ fn offline_metadata_is_machine_readable() {
             "los_angeles",
             "cn_north",
             "cn_east",
-            "cn_south"
+            "cn_south",
+            "community_hk",
+            "community_tokyo",
+            "community_sg",
+            "community_la",
+            "community_fra",
+            "community_uk",
+            "community_us",
+            "community_fi"
         ]
     );
     let help = String::from_utf8(cli(&["--help"]).stdout).unwrap();
@@ -36,6 +47,37 @@ fn invalid_input_never_prints_a_report_or_echoes_an_address() {
         vec!["--json", "--network-mib", "101"],
         vec!["--json", "--ip", "6", "--ip", "6"],
         vec!["--json", "--direction", "test"],
+        vec!["--json", "--targets", "community_hk"],
+        vec![
+            "--json",
+            "--targets",
+            "community_hk",
+            "--direction",
+            "upload",
+        ],
+        vec![
+            "--json",
+            "--targets",
+            "community_hk",
+            "--direction",
+            "download",
+            "--ip",
+            "6",
+        ],
+        vec![
+            "--json",
+            "--targets",
+            "tokyo,community_hk",
+            "--direction",
+            "download",
+        ],
+        vec![
+            "--json",
+            "--targets",
+            "community_hk,community_la",
+            "--direction",
+            "download",
+        ],
         vec![
             "--json",
             "--targets",

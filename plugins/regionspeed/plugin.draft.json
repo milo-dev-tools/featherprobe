@@ -4,7 +4,7 @@
     "manifest_version": 1,
     "id": "featherprobe-regionspeed",
     "name": "分地区测速",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "schema_version": 1,
     "category": "network",
     "permissions": [
@@ -20,7 +20,15 @@
           "los_angeles",
           "cn_north",
           "cn_east",
-          "cn_south"
+          "cn_south",
+          "community_hk",
+          "community_tokyo",
+          "community_sg",
+          "community_la",
+          "community_fra",
+          "community_uk",
+          "community_us",
+          "community_fi"
         ],
         "default": [
           "cloudflare"
@@ -55,6 +63,7 @@
       "timeout_sec": 90,
       "memory_mib": 32,
       "min_interval_sec": 600,
+      "community_min_interval_sec": 0,
       "stdout_bytes": 16384,
       "stderr_bytes": 1024
     },
@@ -62,9 +71,9 @@
   },
   "metadata": {
     "author": "FeatherProbe",
-    "description": "按方向比较 Cloudflare 就近、东京、法兰克福、洛杉矶和本机配置的华北、华东、华南 LibreSpeed 测速点。每次确认收发合计 10–100 MiB 的测试负载，协议开销另计。测速点可见出口 IP。",
+    "description": "比较 Cloudflare 就近、全球固定点和本机配置的国内 LibreSpeed 测速点。社区试点每次仅选一个地区，用 IPv4 下载。每次确认收发合计 10–100 MiB 的测试负载，协议开销另计。测速点及社区调度服务可见出口 IP。",
     "icon": "gauge",
-    "min_agent_version": "0.13.0"
+    "min_agent_version": "0.16.0"
   },
   "cost": {
     "network_bytes": 104857600
@@ -87,7 +96,15 @@
           "los_angeles",
           "cn_north",
           "cn_east",
-          "cn_south"
+          "cn_south",
+          "community_hk",
+          "community_tokyo",
+          "community_sg",
+          "community_la",
+          "community_fra",
+          "community_uk",
+          "community_us",
+          "community_fi"
         ]
       },
       "direction": {
@@ -129,7 +146,14 @@
           "http_error",
           "invalid_response",
           "transfer_failed",
-          "unavailable"
+          "unavailable",
+          "pilot_denied",
+          "lease_invalid",
+          "quota_exceeded",
+          "node_busy",
+          "pool_unavailable",
+          "ticket_rejected",
+          "node_limited"
         ]
       },
       "samples": {

@@ -1,5 +1,6 @@
 //! One manual run. Hub and Agent bind the user's one-time approval to the
 //! selected targets, directions, IP family and total payload before dispatch.
+mod community;
 mod https;
 mod measure;
 #[cfg(test)]
@@ -23,6 +24,7 @@ enum Backend {
     Cloudflare,
     LibreSpeed(&'static str),
     Operator(&'static str),
+    Community(&'static str),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,6 +62,38 @@ const TARGETS: &[Target] = &[
         id: "cn_south",
         backend: Backend::Operator("FEATHERPROBE_SPEED_CN_SOUTH"),
     },
+    Target {
+        id: "community_hk",
+        backend: Backend::Community("hk"),
+    },
+    Target {
+        id: "community_tokyo",
+        backend: Backend::Community("tyo"),
+    },
+    Target {
+        id: "community_sg",
+        backend: Backend::Community("sg"),
+    },
+    Target {
+        id: "community_la",
+        backend: Backend::Community("la"),
+    },
+    Target {
+        id: "community_fra",
+        backend: Backend::Community("fra"),
+    },
+    Target {
+        id: "community_uk",
+        backend: Backend::Community("uk"),
+    },
+    Target {
+        id: "community_us",
+        backend: Backend::Community("us"),
+    },
+    Target {
+        id: "community_fi",
+        backend: Backend::Community("fi"),
+    },
 ];
 
 #[derive(Debug, Serialize, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +106,7 @@ use Direction::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Transfer {
+    index: usize,
     direction: Direction,
     mib: u64,
 }
@@ -133,12 +168,20 @@ fn parse(args: &[&str]) -> Option<Options> {
     }
     let targets = targets.unwrap_or_else(|| vec![TARGETS[0]]);
     let directions = directions.unwrap_or(&[Download, Upload]);
+    let family = family.unwrap_or("auto");
+    if targets
+        .iter()
+        .any(|t| matches!(t.backend, Backend::Community(_)))
+        && (targets.len() != 1 || directions != [Download] || family == "6")
+    {
+        return None;
+    }
     let rows = targets.len() * directions.len();
     let per_row_mib = budget.unwrap_or(10).checked_div(rows as u64)?;
     (per_row_mib >= 1).then_some(Options {
         targets,
         directions,
-        family: family.unwrap_or("auto"),
+        family,
         per_row_mib,
     })
 }
@@ -215,6 +258,7 @@ fn main() -> ExitCode {
             println!("Defaults: cloudflare, both, auto, 10 MiB total. --list shows the fixed HTTPS targets.");
             println!("Example: {ID} --json --targets cloudflare,tokyo --direction download --network-mib 20");
             println!("cn_north, cn_east and cn_south require operator-configured LibreSpeed hosts. Missing hosts are unavailable.");
+            println!("Community pilot: one community_* target only, --direction download and --ip auto|4. The scheduler also sees your source IP.");
             println!("Manual only. Running --json transfers data and reveals the source IP to selected services. No custom URLs.");
             println!("One stream at a time. Whole MiB split equally across rows, at least 1 MiB each. Unused bytes are not reassigned.");
             println!("80 s soft limit. HTTP, DNS, TLS and small acknowledgements add overhead. Mbps uses completed transfers only.");

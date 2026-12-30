@@ -1,6 +1,6 @@
 //! Stream one HTTPS transfer at a time. Like the hardware benchmark, do
 //! synchronous resolution, pin the address, and keep the original TLS name.
-use crate::{measure::Session, Backend, Direction::*, Failure, Target, Transfer};
+use crate::{community, measure::Session, Backend, Direction::*, Failure, Target, Transfer};
 use std::io::{self, Read};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
@@ -40,7 +40,8 @@ fn public(ip: IpAddr) -> bool {
     }
 }
 
-fn select(
+fn select_port(
+    port: u16,
     addresses: impl Iterator<Item = SocketAddr>,
     family: &str,
 ) -> Result<SocketAddr, Failure> {
@@ -53,7 +54,7 @@ fn select(
     }) {
         // Fail closed for a mixed answer. Never retry a different address,
         // including after transfer errors or connection reuse.
-        if addr.port() != 443 || !public(addr.ip()) {
+        if addr.port() != port || !allowed_port(port) || !public(addr.ip()) {
             return Err("no_public_address");
         }
         selected.get_or_insert(addr);
@@ -61,9 +62,18 @@ fn select(
     selected.ok_or("dns_failed")
 }
 
+pub(super) fn allowed_port(port: u16) -> bool {
+    port == 443 || port >= 1024
+}
+
+pub(super) fn resolve(host: &str, port: u16, family: &str) -> Result<SocketAddr, Failure> {
+    let addresses = (host, port).to_socket_addrs().map_err(|_| "dns_failed")?;
+    select_port(port, addresses, family)
+}
+
 #[derive(Debug)]
 struct Pinned {
-    host: String,
+    authority: String,
     address: SocketAddr,
 }
 
@@ -75,8 +85,9 @@ impl Resolver for Pinned {
         _: NextTimeout,
     ) -> Result<ResolvedSocketAddrs, Error> {
         if uri.scheme_str() != Some("https")
-            || uri.authority().map(|a| a.as_str()) != Some(self.host.as_str())
-            || self.address.port() != 443
+            || uri.authority().map(|a| a.as_str()) != Some(self.authority.as_str())
+            || uri.port_u16().unwrap_or(443) != self.address.port()
+            || !allowed_port(self.address.port())
             || !public(self.address.ip())
         {
             return Err(Error::HostNotFound);
@@ -87,7 +98,7 @@ impl Resolver for Pinned {
     }
 }
 
-fn client(host: &str, address: SocketAddr) -> Agent {
+pub(super) fn client(authority: &str, address: SocketAddr) -> Agent {
     // Same ring provider as the other static musl plugins.
     #[allow(deprecated)]
     let tls = ureq::tls::TlsConfig::builder()
@@ -114,13 +125,13 @@ fn client(host: &str, address: SocketAddr) -> Agent {
         config,
         DefaultConnector::default(),
         Pinned {
-            host: host.to_owned(),
+            authority: authority.to_owned(),
             address,
         },
     )
 }
 
-fn classify(error: Error) -> Failure {
+pub(super) fn classify(error: Error) -> Failure {
     match error {
         Error::Timeout(_) => "timeout",
         Error::Io(e)
@@ -177,32 +188,53 @@ fn hostname(target: Target, read: impl FnOnce(&str) -> Option<String>) -> Result
         Backend::Cloudflare => Ok("speed.cloudflare.com".to_owned()),
         Backend::LibreSpeed(host) => Ok(host.to_owned()),
         Backend::Operator(key) => read(key).filter(|h| operator_host(h)).ok_or("unavailable"),
+        Backend::Community(_) => Err("lease_invalid"),
     }
 }
 
 pub(super) struct Connection {
-    host: String,
+    authority: String,
     backend: Backend,
     family: &'static str,
     agent: Agent,
+    permit: Option<community::Permit>,
 }
 
-pub(super) fn open(target: Target, family: &str) -> Result<Connection, Failure> {
+pub(super) fn open(
+    target: Target,
+    family: &str,
+    mib: u64,
+    end: Instant,
+) -> Result<Connection, Failure> {
+    if let Backend::Community(prefix) = target.backend {
+        let permit = community::request(target.id, prefix, family, mib, end)?;
+        let address = resolve(&permit.host, permit.port, "4")?;
+        if Instant::now() >= permit.first_until {
+            return Err("lease_invalid");
+        }
+        let authority = format!("{}:{}", permit.host, permit.port);
+        return Ok(Connection {
+            agent: client(&authority, address),
+            authority,
+            backend: target.backend,
+            family: "4",
+            permit: Some(permit),
+        });
+    }
     let host = hostname(target, |k| std::env::var(k).ok())?;
-    let addresses = (host.as_str(), 443)
-        .to_socket_addrs()
-        .map_err(|_| "dns_failed")?;
-    let address = select(addresses, family)?;
+    let address = resolve(&host, 443, family)?;
     Ok(Connection {
         agent: client(&host, address),
-        host,
+        authority: host,
         backend: target.backend,
         family: if address.is_ipv4() { "4" } else { "6" },
+        permit: None,
     })
 }
 
 fn path(backend: Backend, transfer: Transfer) -> String {
     match (backend, transfer.direction) {
+        (Backend::Community(_), Download) => format!("/v1/download/{}", transfer.index),
         (Backend::Cloudflare, Download) => format!("/__down?bytes={}", transfer.bytes()),
         (Backend::Cloudflare, Upload) => "/__up".into(),
         (_, Download) => format!("/backend/garbage.php?ckSize={}", transfer.mib),
@@ -221,23 +253,39 @@ impl Session for Connection {
         deadline: Instant,
         bytes: &mut u64,
     ) -> Result<Duration, Failure> {
-        let url = format!("https://{}{}", self.host, path(self.backend, transfer));
+        let url = format!("https://{}{}", self.authority, path(self.backend, transfer));
         let start = Instant::now();
+        let deadline = match &self.permit {
+            Some(permit) => {
+                if transfer.direction != Download
+                    || (transfer.index == 0 && start >= permit.first_until)
+                {
+                    return Err("ticket_rejected");
+                }
+                deadline.min(permit.expires)
+            }
+            None => deadline,
+        };
         let left = deadline.saturating_duration_since(start);
         if left.is_zero() {
             return Err("timeout");
         }
         let response = match transfer.direction {
-            Download => self
-                .agent
-                .get(url)
-                .header("Accept-Encoding", "identity")
-                .header("Cache-Control", "no-store")
-                .config()
-                .timeout_global(Some(left))
-                .build()
-                .call()
-                .map_err(classify)?,
+            Download => {
+                let mut get = self.agent.get(url);
+                if let Some(permit) = &self.permit {
+                    get = get
+                        .header("Authorization", format!("Bearer {}", permit.ticket))
+                        .header("Connection", "close");
+                }
+                get.header("Accept-Encoding", "identity")
+                    .header("Cache-Control", "no-store")
+                    .config()
+                    .timeout_global(Some(left))
+                    .build()
+                    .call()
+                    .map_err(classify)?
+            }
             Upload => {
                 let size = transfer.bytes();
                 let mut data = io::repeat(0).take(size);
@@ -276,7 +324,25 @@ fn consume(
     transfer: Transfer,
     bytes: &mut u64,
 ) -> Result<(), Failure> {
-    if response.status().as_u16() != 200 {
+    if matches!(backend, Backend::Community(_)) {
+        match response.status().as_u16() {
+            401 | 403 | 409 | 410 => return Err("ticket_rejected"),
+            429 | 503 => return Err("node_limited"),
+            200 => (),
+            _ => return Err("http_error"),
+        }
+        let headers = response.headers();
+        if transfer.direction != Download
+            || headers.get_all("content-type").iter().count() != 1
+            || !headers["content-type"]
+                .as_bytes()
+                .eq_ignore_ascii_case(b"application/octet-stream")
+            || !headers.contains_key("content-length")
+            || headers.contains_key("transfer-encoding")
+        {
+            return Err("invalid_response");
+        }
+    } else if response.status().as_u16() != 200 {
         return Err("http_error");
     }
     let download = transfer.direction == Download;
@@ -370,10 +436,12 @@ mod tests {
     use crate::{MIB, TARGETS};
 
     const DOWN: Transfer = Transfer {
+        index: 0,
         direction: Download,
         mib: 1,
     };
     const UP: Transfer = Transfer {
+        index: 0,
         direction: Upload,
         mib: 1,
     };
@@ -409,11 +477,12 @@ mod tests {
         }
         assert_eq!(path(Backend::Cloudflare, DOWN), "/__down?bytes=1048576");
         assert_eq!(path(Backend::Cloudflare, UP), "/__up");
-        for t in &TARGETS[1..] {
+        for t in &TARGETS[1..7] {
             assert_eq!(
                 path(
                     t.backend,
                     Transfer {
+                        index: 0,
                         direction: Download,
                         mib: 8
                     }
@@ -512,20 +581,20 @@ mod tests {
         let a = "1.1.1.1:443".parse().unwrap();
         let aaaa = "[2606:4700:4700::1111]:443".parse().unwrap();
         let local = "127.0.0.1:443".parse().unwrap();
-        assert_eq!(select([aaaa, a].into_iter(), "auto"), Ok(aaaa));
-        assert_eq!(select([aaaa, a].into_iter(), "4"), Ok(a));
-        assert_eq!(select([a, aaaa].into_iter(), "6"), Ok(aaaa));
-        assert_eq!(select([a].into_iter(), "6"), Err("dns_failed"));
+        assert_eq!(select_port(443, [aaaa, a].into_iter(), "auto"), Ok(aaaa));
+        assert_eq!(select_port(443, [aaaa, a].into_iter(), "4"), Ok(a));
+        assert_eq!(select_port(443, [a, aaaa].into_iter(), "6"), Ok(aaaa));
+        assert_eq!(select_port(443, [a].into_iter(), "6"), Err("dns_failed"));
         assert_eq!(
-            select([a, local].into_iter(), "auto"),
+            select_port(443, [a, local].into_iter(), "auto"),
             Err("no_public_address")
         );
         assert_eq!(
-            select([local, a].into_iter(), "4"),
+            select_port(443, [local, a].into_iter(), "4"),
             Err("no_public_address")
         );
         assert_eq!(
-            select(["1.1.1.1:80".parse().unwrap()].into_iter(), "4"),
+            select_port(443, ["1.1.1.1:80".parse().unwrap()].into_iter(), "4"),
             Err("no_public_address")
         );
     }
@@ -540,7 +609,7 @@ mod tests {
         assert_eq!(config.max_redirects(), 0);
         let resolve = |url: &str, address| {
             Pinned {
-                host: host.to_owned(),
+                authority: host.to_owned(),
                 address,
             }
             .resolve(&url.parse().unwrap(), config, NextTimeout::default())
@@ -707,5 +776,102 @@ mod tests {
             consume(cf, Backend::Cloudflare, UP, &mut total),
             Err("invalid_response")
         );
+    }
+    #[test]
+    fn community_resolver_pins_exact_authority_port_and_public_address() {
+        let address = "1.1.1.1:23015".parse().unwrap();
+        let authority = "hk01.speed.featherprobe.com:23015";
+        let agent = client(authority, address);
+        let resolve = |url: &str, address| {
+            Pinned {
+                authority: authority.to_owned(),
+                address,
+            }
+            .resolve(
+                &url.parse().unwrap(),
+                agent.config(),
+                NextTimeout::default(),
+            )
+        };
+        let valid = "https://hk01.speed.featherprobe.com:23015/v1/download/0";
+        assert_eq!(resolve(valid, address).unwrap()[0], address);
+        for url in [
+            "https://hk01.speed.featherprobe.com/",
+            "https://hk02.speed.featherprobe.com:23015/",
+            "https://hk01.speed.featherprobe.com:23016/",
+            "http://hk01.speed.featherprobe.com:23015/",
+            "https://x@hk01.speed.featherprobe.com:23015/",
+        ] {
+            assert!(resolve(url, address).is_err());
+        }
+        assert!(resolve(valid, "1.1.1.1:443".parse().unwrap()).is_err());
+        let local = "127.0.0.1:23015".parse().unwrap();
+        assert!(resolve(valid, local).is_err());
+        assert_eq!(
+            select_port(23015, [address, local].into_iter(), "4"),
+            Err("no_public_address")
+        );
+        assert_eq!(
+            select_port(80, ["1.1.1.1:80".parse().unwrap()].into_iter(), "4"),
+            Err("no_public_address")
+        );
+    }
+
+    #[test]
+    fn community_requires_bounded_uncompressed_downloads_and_maps_node_errors() {
+        let backend = Backend::Community("hk");
+        assert_eq!(path(backend, DOWN), "/v1/download/0");
+        assert_eq!(
+            path(backend, Transfer { index: 12, ..DOWN }),
+            "/v1/download/12"
+        );
+        for (status, reason) in [
+            (401, "ticket_rejected"),
+            (403, "ticket_rejected"),
+            (409, "ticket_rejected"),
+            (410, "ticket_rejected"),
+            (429, "node_limited"),
+            (503, "node_limited"),
+            (302, "http_error"),
+        ] {
+            let response = Response::builder()
+                .status(status)
+                .body(payload(MIB))
+                .unwrap();
+            let mut count = 0;
+            assert_eq!(consume(response, backend, DOWN, &mut count), Err(reason));
+            assert_eq!(count, 0);
+        }
+        let builder = || Response::builder().header("Content-Type", "application/octet-stream");
+        let complete = || builder().header("Content-Length", MIB.to_string());
+        for bad in [
+            Response::builder().header("Content-Length", MIB.to_string()),
+            builder(),
+            builder().header("Content-Length", "123"),
+            complete().header("Content-Type", "application/octet-stream"),
+            complete().header("Transfer-Encoding", "chunked"),
+            complete().header("Content-Encoding", "gzip"),
+            complete().header("Content-Range", "bytes 0-1/2"),
+        ] {
+            let mut count = 0;
+            assert_eq!(
+                consume(bad.body(payload(MIB)).unwrap(), backend, DOWN, &mut count),
+                Err("invalid_response")
+            );
+            assert_eq!(count, 0);
+        }
+        for (size, expected) in [(MIB, Ok(())), (MIB - 1, Err("transfer_failed"))] {
+            let mut count = 0;
+            assert_eq!(
+                consume(
+                    complete().body(payload(size)).unwrap(),
+                    backend,
+                    DOWN,
+                    &mut count
+                ),
+                expected
+            );
+            assert_eq!(count, size);
+        }
     }
 }

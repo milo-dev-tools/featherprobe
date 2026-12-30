@@ -244,6 +244,8 @@ struct Job {
     kind: JobKind,
     broker: Option<icmp::Broker>,
     tcp_route: Option<tcproute::Broker>,
+    // Keep the local lock until the child has exited, including cancellation.
+    _community_lock: Option<File>,
 }
 impl Job {
     fn start(id: &str, v: &Value, guard: &mut Guard, managed: bool) -> Result<Self> {
@@ -279,7 +281,8 @@ impl Job {
             let (args, params) = desc.arguments(&v["params"])?;
             let now = Instant::now();
             guard.cooldowns.retain(|_, until| *until > now);
-            if guard.cooldowns.contains_key(plugin) {
+            let community = regionspeed::community_download(v, &params);
+            if !community && guard.cooldowns.contains_key(plugin) {
                 return Err("rate_limited");
             }
             let until = now + Duration::from_secs(desc.limit("min_interval_sec"));
@@ -306,7 +309,9 @@ impl Job {
                 JobKind::Generic(desc, params),
                 plan,
             )?;
-            guard.cooldowns.insert(plugin.to_owned(), until);
+            if !community {
+                guard.cooldowns.insert(plugin.to_owned(), until);
+            }
             return Ok(job);
         }
         if guard.last_start.is_some_and(|t| t.elapsed().as_secs() < 60) {
@@ -396,7 +401,9 @@ impl Job {
                 (8, Some(restrict::Network::None))
             }
         };
+        let mut community_lock = None;
         let (mut filter, benchmark) = if let Some(Input::Benchmark(permit)) = &mut plan {
+            community_lock = permit.community_lock.take();
             if let Some(scratch) = permit.file.take() {
                 cmd.env("FEATHERPROBE_BENCHMARK_FD", "0").stdin(scratch);
             }
@@ -446,6 +453,7 @@ impl Job {
             reaped: false,
             broker: None,
             tcp_route: None,
+            _community_lock: community_lock,
         };
         nonblocking(job.child.stdout.as_ref().unwrap())?;
         nonblocking(job.child.stderr.as_ref().unwrap())?;
@@ -618,6 +626,7 @@ impl Runner {
         }
         if self.benchmark {
             capabilities.push("plugin_benchmark_v1");
+            capabilities.push("plugin_regionspeed_pool_v1");
         }
         self.ssh.advertise(&mut capabilities);
         msg["capabilities"] = json!(capabilities);

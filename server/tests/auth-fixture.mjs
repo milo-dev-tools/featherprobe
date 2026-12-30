@@ -35,6 +35,9 @@ export async function startLocalWorker({ password, vars = {}, allowedOrigins = [
   try {
     process.chdir(tmp);
     Object.assign(process.env, { HOME: tmp, WRANGLER_SEND_METRICS: "false", WRANGLER_WRITE_LOGS: "false" });
+    // On macOS, delayed filesystem events from the snapshot copy can cause an
+    // unsolicited Wrangler reload and drop long-running fixture WebSockets.
+    if (process.platform === "darwin") process.env.CHOKIDAR_USEPOLLING ??= "true";
     const { unstable_dev } = await import("wrangler");
     copyFileSync(join(root, "wrangler.toml"), "wrangler.toml");
     if (archive) appendFileSync("wrangler.toml", `
@@ -48,7 +51,7 @@ bucket_name = "audit-local-fixture"
     cpSync(join(root, "src"), "server/src", { recursive: true });
     cpSync("public/renewal-calendar.js", "server/public/renewal-calendar.js");
     cpSync("public/health.js", "server/public/health.js");
-    for (const previous of ["benchmark/0.1.0","benchmark/0.2.0","load/0.2.0","ipquality/0.1.0"]) {
+    for (const previous of ["benchmark/0.1.0","benchmark/0.2.0","load/0.2.0","ipquality/0.1.0","regionspeed/0.1.0"]) {
       const path = join("public/plugins", previous, "plugin.json");
       cpSync(join(root, path), join("server", path));
     }

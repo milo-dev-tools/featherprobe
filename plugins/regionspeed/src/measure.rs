@@ -21,7 +21,7 @@ pub(super) fn plan(mib: u64) -> impl Iterator<Item = u64> {
 pub(super) fn run<S: Session>(
     options: &Options,
     deadline: Instant,
-    mut open: impl FnMut(Target, &str) -> Result<S, Failure>,
+    mut open: impl FnMut(Target, &str, u64, Instant) -> Result<S, Failure>,
 ) -> Vec<Row> {
     let count = options.targets.len() * options.directions.len();
     let mut rows = Vec::with_capacity(count);
@@ -37,7 +37,7 @@ pub(super) fn run<S: Session>(
                 if start >= end {
                     Err("timeout")
                 } else {
-                    open(target, options.family)
+                    open(target, options.family, options.per_row_mib, end)
                 }
             });
             rows.push(direction_row(
@@ -78,12 +78,13 @@ fn direction_row(
             row.ip = session.family();
             let mut complete = 0;
             let mut elapsed = Duration::ZERO;
-            for size in plan(mib) {
+            for (index, size) in plan(mib).enumerate() {
                 if Instant::now() >= end {
                     row.reason = "timeout";
                     break;
                 }
                 let transfer = Transfer {
+                    index,
                     direction,
                     mib: size,
                 };

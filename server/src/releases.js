@@ -12,7 +12,7 @@ const root = "https://github.com/" + REPO + "/releases/";
 
 // Only the known old alias needs the transition wrapper on first install.
 // Both files are pinned independently. Never send enrollment values to curl.
-const migrationDigest = "6e05d50da76415b7d4242c4f57f02e9ab287cf6e9460a50d0dcee477265604a0";
+const migrationDigest = "58dcd9a4a2717194e03876f8afe1dad453f645a290d4bf9c9d73721c339291c2";
 function command(pin, args, panel = null, mode = "enroll") {
   const { version, installer_sha256: digest } = pin;
   if (!validVersion(version) || typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest))

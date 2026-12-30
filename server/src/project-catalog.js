@@ -51,8 +51,9 @@ async function verifyEntry(entry) {
 }
 
 async function fetchCatalog(previous) {
-  // Catalog 3 adds the signed Media 0.2.1 release to the diagnostics catalog.
-  const headers = {accept:"application/json","x-featherprobe-catalog":"3"};
+  // Catalog 4 opts into RegionSpeed 0.2.0. Older panels reject a whole
+  // snapshot if it contains the new descriptor.
+  const headers = {accept:"application/json","x-featherprobe-catalog":"4"};
   if (previous) headers["if-none-match"] = previous.etag;
   const res = await fetch(PROJECT_ORIGIN + "/api/plugins", {
     method:"GET",headers,redirect:"manual",signal:AbortSignal.timeout(4000),

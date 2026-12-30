@@ -3,7 +3,7 @@ use crate::plugins::{descriptor::parse, restrict::Network, Descriptor, Guard, Ru
 
 fn draft() -> Value {
     let mut doc = parse(include_bytes!(
-        "../../../../plugins/regionspeed/plugin.draft.json"
+        "../../../../server/public/plugins/regionspeed/0.1.0/plugin.json"
     ))
     .unwrap();
     doc["manifest"]["artifacts"] = json!({"linux-aarch64":{},"linux-x86_64":{}});
@@ -157,7 +157,7 @@ fn rates_and_partial_counters_cannot_spend_the_next_sample() {
     let (_, params) = desc.arguments(&json!({})).unwrap();
     let check = |r: &Value, p: &Value| desc.report(format!("{r}\n").as_bytes(), p).is_ok();
     let example = parse(include_bytes!(
-        "../../../../plugins/regionspeed/report.example.json"
+        "../../../../plugins/regionspeed/report.0.1.0.example.json"
     ))
     .unwrap();
     assert!(check(&example, &params));
@@ -212,7 +212,7 @@ fn complete_cartesian_order_and_remainder_limits() {
         .arguments(&json!({"targets":TARGETS,"network_mib":15}))
         .unwrap();
     let mut report = parse(include_bytes!(
-        "../../../../plugins/regionspeed/report.example.json"
+        "../../../../plugins/regionspeed/report.0.1.0.example.json"
     ))
     .unwrap();
     let mut rows = Vec::new();
@@ -410,4 +410,133 @@ fn signed_region_speed_in_offline_vm() {
     assert!(std::path::Path::new(MARKER).is_dir());
     assert!(!std::path::Path::new("/var/lib/featherprobe-benchmark").exists());
     println!("REGIONSPEED_REPORT {}", reply["report"]);
+}
+
+fn pool_draft() -> Value {
+    let mut doc = parse(include_bytes!(
+        "../../../../plugins/regionspeed/plugin.json"
+    ))
+    .unwrap();
+    doc["manifest"]["artifacts"] = json!({"linux-aarch64":{},"linux-x86_64":{}});
+    doc
+}
+
+#[test]
+fn only_the_reviewed_pool_declares_an_interval_exception() {
+    let pool = Descriptor::new(pool_draft()).unwrap();
+    assert_eq!(pool.limit("community_min_interval_sec"), 0);
+    assert_eq!(pool.limit("min_interval_sec"), 600);
+    assert!(Descriptor::new(draft()).unwrap().allows_update(&pool));
+    let mut missing = pool_draft();
+    missing["manifest"]["limits"]
+        .as_object_mut()
+        .unwrap()
+        .remove("community_min_interval_sec");
+    assert!(Descriptor::new(missing).is_err());
+    for (key, value) in [
+        ("community_min_interval_sec", json!(1)),
+        ("community_min_interval_sec", json!(0.0)),
+        ("community_min_interval_sec", json!(null)),
+        ("min_interval_sec", json!(0)),
+        ("extra", json!(0)),
+    ] {
+        let mut bad = pool_draft();
+        bad["manifest"]["limits"][key] = value;
+        assert!(Descriptor::new(bad).is_err(), "{key}");
+    }
+    for mut other in [
+        draft(),
+        parse(include_bytes!("../../../../plugins/load/plugin.json")).unwrap(),
+    ] {
+        other["manifest"]["artifacts"] = json!({"linux-aarch64":{},"linux-x86_64":{}});
+        assert!(Descriptor::new(other.clone()).is_ok());
+        other["manifest"]["limits"]["community_min_interval_sec"] = json!(0);
+        assert!(Descriptor::new(other).is_err());
+    }
+}
+
+#[test]
+fn pool_is_exclusive_and_download_only() {
+    let mut doc = pool_draft();
+    let desc = Descriptor::new(doc.clone()).unwrap();
+    doc["manifest"]["version"] = json!(VERSION);
+    assert!(Descriptor::new(doc).is_err());
+    let params =
+        json!({"targets":["community_hk"],"direction":"download","ip":"auto","network_mib":10});
+    assert!(Descriptor::new(draft())
+        .unwrap()
+        .arguments(&params)
+        .is_err());
+    assert_eq!(desc.arguments(&params).unwrap().1, params);
+    let job = json!({"plugin":ID,"version":POOL_VERSION});
+    assert!(community_download(&job, &params));
+    assert!(!community_download(
+        &json!({"plugin":ID,"version":VERSION}),
+        &params
+    ));
+    assert!(!community_download(
+        &json!({"plugin":"other","version":POOL_VERSION}),
+        &params
+    ));
+    assert!(!community_download(
+        &job,
+        &desc.arguments(&json!({"direction":"download"})).unwrap().1
+    ));
+    for bad in [
+        json!({"targets":["community_us","community_fi"],"direction":"download","ip":"4"}),
+        json!({"targets":["community_unknown"],"direction":"download","ip":"4"}),
+        json!({"targets":["community_hk"]}),
+        json!({"targets":["community_hk","community_sg"],"direction":"download"}),
+        json!({"targets":["tokyo","community_hk"],"direction":"download"}),
+        json!({"targets":["community_la"],"direction":"upload"}),
+        json!({"targets":["community_tokyo"],"direction":"download","ip":"6"}),
+    ] {
+        assert!(!community_download(&job, &bad));
+        assert!(desc.arguments(&bad).is_err());
+    }
+    let report = parse(include_bytes!(
+        "../../../../plugins/regionspeed/report.community.example.json"
+    ))
+    .unwrap();
+    let mut rows = report["results"].as_array().unwrap().clone();
+    assert!(valid_rows(&rows, &params, 585));
+    let legacy = Descriptor::new(draft()).unwrap();
+    for target in ["community_uk", "community_us", "community_fi"] {
+        let mut selected = params.clone();
+        selected["targets"] = json!([target]);
+        let mut result = rows.clone();
+        result[0]["target"] = json!(target);
+        for ip in ["auto", "4"] {
+            selected["ip"] = json!(ip);
+            assert_eq!(desc.arguments(&selected).unwrap().1, selected);
+            assert!(community_download(&job, &selected));
+            assert!(legacy.arguments(&selected).is_err());
+            assert!(valid_rows(&result, &selected, 585));
+            assert!(!valid_rows(&result, &params, 585));
+        }
+        for (key, value) in [("direction", "upload"), ("ip", "6")] {
+            let mut bad = selected.clone();
+            bad[key] = json!(value);
+            assert!(!community_download(&job, &bad));
+            assert!(desc.arguments(&bad).is_err());
+        }
+    }
+    rows[0]["ip"] = json!("6");
+    assert!(!valid_rows(&rows, &params, 585));
+    let busy = parse(include_bytes!(
+        "../../../../plugins/regionspeed/report.community.busy.example.json"
+    ))
+    .unwrap();
+    let mut rows = busy["results"].as_array().unwrap().clone();
+    assert!(valid_rows(&rows, &params, 90000));
+    rows[0]["ip"] = json!("4");
+    assert!(!valid_rows(&rows, &params, 90000));
+    rows[0]["reason"] = json!("ticket_rejected");
+    assert!(valid_rows(&rows, &params, 90000));
+    rows[0]["target"] = json!("tokyo");
+    assert!(!valid_rows(
+        &rows,
+        &json!({"targets":["tokyo"],"direction":"download","ip":"auto","network_mib":10}),
+        90000
+    ));
 }

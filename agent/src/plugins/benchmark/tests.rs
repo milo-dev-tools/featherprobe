@@ -455,7 +455,7 @@ fn region_speed_grant_covers_only_the_exact_network_budget() {
     }
     for (field, value) in [
         ("plugin", json!(ID)),
-        ("version", json!("0.2.0")),
+        ("version", json!("0.3.0")),
         ("run_id", json!("region-test")),
         ("params", json!({"targets":["tokyo"]})),
     ] {
@@ -463,6 +463,40 @@ fn region_speed_grant_covers_only_the_exact_network_budget() {
         bad[field] = value;
         assert!(confirmation(&bad, params, 100).is_err(), "{field}");
     }
+}
+
+#[test]
+fn community_still_requires_a_fresh_exact_grant() {
+    let mut req = json!({
+        "plugin":regionspeed::ID,"version":regionspeed::POOL_VERSION,"run_id":RUN,
+        "params":{"targets":["community_uk"],"direction":"download","ip":"4","network_mib":10},
+        "benchmark":{"confirmed":true,"cpu_threads":1,"temporary_bytes":0,"network_bytes":10 << 20,"expires_at":160}
+    });
+    let params = req["params"].clone();
+    assert_eq!(
+        confirmation(&req, &params, 100).unwrap().network_bytes,
+        10 << 20
+    );
+    assert_eq!(
+        confirmation(&req, &params, 160),
+        Err("confirmation_expired")
+    );
+    assert_eq!(confirmation(&req, &params, 99), Err("confirmation_expired"));
+    for (path, invalid) in [
+        ("/run_id", json!("not-a-uuid")),
+        ("/params/ip", json!("auto")),
+        ("/benchmark/network_bytes", json!(0)),
+        ("/benchmark/confirmed", json!(false)),
+    ] {
+        let mut bad = req.clone();
+        *bad.pointer_mut(path).unwrap() = invalid;
+        assert_eq!(
+            confirmation(&bad, &params, 100),
+            Err("confirmation_required")
+        );
+    }
+    req["params"]["targets"] = json!(["tokyo"]);
+    assert!(confirmation(&req, &req["params"], 100).is_ok());
 }
 
 #[test]

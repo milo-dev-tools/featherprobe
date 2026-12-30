@@ -18,6 +18,10 @@ V1 = HERE.parent / 'plugin-v1'
 BUDGETS = {'network.bulk': 'network_bytes', 'disk.temporary': 'temporary_bytes',
            'cpu.benchmark': 'cpu_threads', 'cpu.multithread': 'cpu_threads'}
 NUMERIC = ('integer', 'number')
+SPEED_COMMUNITY = ('community_hk community_tokyo community_sg community_la community_fra community_uk '
+                   'community_us community_fi').split()
+SPEED_CONTROL = 'pilot_denied lease_invalid quota_exceeded node_busy pool_unavailable'.split()
+SPEED_NODE = ['ticket_rejected', 'node_limited']
 
 
 def validators():
@@ -101,6 +105,9 @@ def parameters(manifest, supplied):
             require(ok, f'参数 {name} 或其默认值不合法')
         result[name] = supplied.get(name, spec['default'])
     if manifest.get('id') == 'featherprobe-regionspeed':
+        if any(t in SPEED_COMMUNITY for t in result['targets']):
+            require(len(result['targets']) == 1 and result['direction'] == 'download' and result['ip'] in ('auto', '4'),
+                    '社区测速需单选一个地点，仅支持 IPv4 下载')
         require(result['network_mib'] >= len(result['targets']) * (2 if result['direction'] == 'both' else 1),
                 '每个地点和方向需要至少 1 MiB')
     if 'cpu.multithread' in manifest['permissions']:
@@ -197,11 +204,15 @@ def check_region_speed(doc):
     m, spec = doc['manifest'], doc['report']
     targets = 'cloudflare tokyo frankfurt los_angeles cn_north cn_east cn_south'.split()
     directions = ['download', 'upload']
-    require(m['name'] == '分地区测速' and m['version'] == '0.1.0' and m['category'] == 'network'
+    pool = m['version'] == '0.2.0'
+    if pool:
+        targets.extend(SPEED_COMMUNITY)
+    require(m['name'] == '分地区测速' and (pool or m['version'] == '0.1.0') and m['category'] == 'network'
             and m['permissions'] == ['network.bulk'] and m['cache_ttl_sec'] == 0
-            and doc['metadata']['min_agent_version'] == '0.13.0' and doc['metadata']['author'] == 'FeatherProbe'
-            and doc.get('cost') == {'network_bytes': 100 << 20}
+            and doc['metadata']['min_agent_version'] == ('0.16.0' if pool else '0.13.0')
+            and doc['metadata']['author'] == 'FeatherProbe' and doc.get('cost') == {'network_bytes': 100 << 20}
             and m['limits'] == {'timeout_sec': 90, 'memory_mib': 32, 'min_interval_sec': 600,
+                                **({'community_min_interval_sec': 0} if pool else {}),
                                 'stdout_bytes': 16384, 'stderr_bytes': 1024}
             and m['parameters'] == {
                 'targets': {'type': 'enum_list', 'choices': targets, 'default': ['cloudflare']},
@@ -212,6 +223,8 @@ def check_region_speed(doc):
     fields = {k: {a: b for a, b in v.items() if a != 'label'} for k, v in spec['fields'].items()}
     reasons = ('none dns_failed no_public_address timeout connection_failed tls_error '
                'http_error invalid_response transfer_failed unavailable').split()
+    if pool:
+        reasons.extend(SPEED_CONTROL + SPEED_NODE)
     require(spec['row_key'] == ['target', 'direction'] and 'coverage' not in spec
             and spec['min_rows'] == 1 and spec['max_rows'] == 14 and fields == {
                 'target': {'type': 'enum', 'choices': targets},
@@ -250,8 +263,15 @@ def check_speed_results(report, params):
                 '样本、状态与吞吐矛盾')
         require(families.setdefault(r['target'], ip) == ip
                 and (reason != 'unavailable' or r['target'].startswith('cn_')), '测速点类型或协议不符')
+        pool = r['target'] in SPEED_COMMUNITY
+        require(not pool or ip != '6', '社区测速仅支持 IPv4')
+        if reason in SPEED_CONTROL:
+            require(pool and ip == 'unknown', '调度失败不能报告已连接')
+        if reason in SPEED_NODE:
+            require(pool and ip == '4', '仅已连接的社区测速节点可返回此错误')
         if ip == 'unknown':
-            require(not r['bytes'] and reason in ('timeout', 'dns_failed', 'no_public_address', 'unavailable'),
+            require(not r['bytes'] and (reason in SPEED_CONTROL or
+                    reason in ('timeout', 'dns_failed', 'no_public_address', 'unavailable')),
                     '协议未知时不允许报告已传输负载')
         else:
             require(params['ip'] in ('auto', ip) and reason not in ('dns_failed', 'no_public_address', 'unavailable'),

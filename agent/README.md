@@ -4,7 +4,7 @@ Agent 在 Linux VPS 上运行，主动连接 Cloudflare 面板，上报健康指
 
 ## 安装和升级
 
-[Agent 0.15.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.15.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署见[接入第一台 VPS](../README.md#如何接入第一台-vps)。升级、离线安装及权限选项见[维护指南](../docs/operations.md)。版本与下载校验见[校验说明](../docs/github-releases.md)。
+[Agent 0.16.0](https://github.com/milo-dev-tools/featherprobe/releases/tag/featherprobe-agent-v0.16.0) 及其安装脚本通过 GitHub Releases 分发。面板生成的命令在 VPS 校验脚本 SHA-256，安装器按架构检查内置摘要，再替换程序和重启服务。首次部署见[接入第一台 VPS](../README.md#如何接入第一台-vps)。升级、离线安装及权限选项见[维护指南](../docs/operations.md)。版本与下载校验见[校验说明](../docs/github-releases.md)。
 
 安装器将程序写入 `/usr/local/bin/featherprobe-agent`，通过 `featherprobe-agent.service` 加载 `/etc/featherprobe/agent.env`。测试节点请按[重新安装说明](../README.md#从测试版重新安装)操作。
 
@@ -18,7 +18,11 @@ Agent 0.15.0 起支持远程卸载，默认关闭。若需启用，请在标准�
 
 ## 插件
 
-0.15.0 支持硬件测评 0.4.0、全国三网质量、TCP 回程线路检测、分地区测速、网络环境诊断和邮件可用性。插件单独安装，使用前请核对[版本要求](../docs/github-releases.md#当前版本)与[检测预算](../docs/plugin-checkup.md#预算和运行)。
+Agent 0.16.0 支持[分地区测速 0.2.0](../plugins/regionspeed/README.md) 的社区下载。每次限一个社区地区，使用 IPv4，同一台 Agent 仍只运行一个任务。任务结束后可重新确认并立即测速，仍受每日配额限制。普通地点继续执行独立的 600 秒启动间隔。
+
+为防止确认被重复使用，Agent 需要在 `/run/featherprobe-regionspeed-community` 创建并锁定 root 私有目录。每次启动社区测速时，Agent 会清理已满 60 秒的运行编号摘要，最多保留 64 条记录。重启 Agent 不会清除这些记录。
+
+0.16.0 支持硬件测评 0.4.0、全国三网质量、TCP 回程线路检测、分地区测速、网络环境诊断和邮件可用性。插件单独安装，使用前请核对[版本要求](../docs/github-releases.md#当前版本)与[检测预算](../docs/plugin-checkup.md#预算和运行)。
 
 0.10.0 增加硬件测评能力 `plugin_benchmark_v1`。0.9.0 及更早版本不支持此能力。仅通过 WSS 连接且服务用户为 root 时声明。Agent 每次重新校验签名、版本、描述摘要、启用状态、规范化参数、预算和有效期。面板的逐次确认有效 60 秒，请保持节点时钟同步。节点级冷却为 600 秒，进程内使用单调时钟，同时以 `/run/featherprobe-benchmark` 私有空目录的修改时间跨 Agent 重启限频。服务需要该目录的创建和修改权限。
 
@@ -62,6 +66,10 @@ release profile 已配置 `opt-level="s"`、`lto=true`、`codegen-units=1`、
 
 依赖：tungstenite（rustls + webpki-roots，ring 加密后端）、rustls、
 serde / serde_json、libc、nix、ring、ureq。
+
+## 社区测速回归测试
+
+在 Linux 上运行 `cargo test --locked -- plugins::regionspeed plugins::benchmark` 可验证描述、参数及确认预算。另在一次性离线 Linux 虚拟机中，确保 `/` 和空白的 `/run` 均由 root 持有且其他用户不可写，以 root 执行 `FEATHERPROBE_OFFLINE_TEST=community cargo test --locked community_replay_guard_in_offline_vm -- --ignored`。这项测试会在 `/run` 创建测试标记，验证互斥、立即重测、防重放和过期清理。
 
 ## 硬件测评回归测试
 

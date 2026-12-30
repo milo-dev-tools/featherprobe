@@ -4,7 +4,7 @@
     "manifest_version": 1,
     "id": "featherprobe-regionspeed",
     "name": "分地区测速",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "schema_version": 1,
     "category": "network",
     "permissions": [
@@ -20,7 +20,15 @@
           "los_angeles",
           "cn_north",
           "cn_east",
-          "cn_south"
+          "cn_south",
+          "community_hk",
+          "community_tokyo",
+          "community_sg",
+          "community_la",
+          "community_fra",
+          "community_uk",
+          "community_us",
+          "community_fi"
         ],
         "default": [
           "cloudflare"
@@ -55,28 +63,29 @@
       "timeout_sec": 90,
       "memory_mib": 32,
       "min_interval_sec": 600,
+      "community_min_interval_sec": 0,
       "stdout_bytes": 16384,
       "stderr_bytes": 1024
     },
     "cache_ttl_sec": 0,
     "artifacts": {
       "linux-aarch64": {
-        "bytes": 1421096,
-        "sha256": "4ddef14c906ad3a7d2b7ac7637846f8aef4dea7577287b500ed63d471b7f4e66",
-        "signature": "8d5153003927df99d069b77f4cb39ae5a988d2516ac24fdb1a1059c1d9ec49bcec78072d9f1f06533800fabec1ac5392008486cf5d85881017b6f7ecad16aa0c"
+        "bytes": 1473992,
+        "sha256": "f9e21c07b403ae57a8b0b96e758440fa7164750b49e73ba1d41672ff887a0fef",
+        "signature": "9c71efc56ba8157462d25c371bc8b31b8b58a3446690dccfdb41e04ea4216189533c693a38c18a9c7fa837b9d0619a4ecabb00ec62b71f0ab07ba39fc81c8005"
       },
       "linux-x86_64": {
-        "bytes": 1695600,
-        "sha256": "e92ded9ca5a2923be2a6e9c6f845a414a354f4200195e1b823caa5a77863c74d",
-        "signature": "0ef7174506e66673b5d90813bb08a7c8f931796044bc567d29e39208ba453dc9d2c2324f03997929767d8c57c70e897396226c6115f8cd442a97154fce035a0f"
+        "bytes": 1755344,
+        "sha256": "b887b8d6db332130fa56790e319111174919f9bc4d3d4f1eefdd7c94c70d330d",
+        "signature": "5eb8cbc3ee2ca136972f8072d9a7de3e592a5dcacf5d87fa445b90ba0c2c3200ba24375bee1709b8fa10212b25337abf2dcad361cd77f9a6c22e290af255e209"
       }
     }
   },
   "metadata": {
     "author": "FeatherProbe",
-    "description": "按方向比较 Cloudflare 就近、东京、法兰克福、洛杉矶和本机配置的华北、华东、华南 LibreSpeed 测速点。每次确认收发合计 10–100 MiB 的测试负载，协议开销另计。测速点可见出口 IP。",
+    "description": "比较 Cloudflare 就近、全球固定点和本机配置的国内 LibreSpeed 测速点。社区试点每次仅选一个地区，用 IPv4 下载。每次确认收发合计 10–100 MiB 的测试负载，协议开销另计。测速点及社区调度服务可见出口 IP。",
     "icon": "gauge",
-    "min_agent_version": "0.13.0"
+    "min_agent_version": "0.16.0"
   },
   "cost": {
     "network_bytes": 104857600
@@ -99,7 +108,15 @@
           "los_angeles",
           "cn_north",
           "cn_east",
-          "cn_south"
+          "cn_south",
+          "community_hk",
+          "community_tokyo",
+          "community_sg",
+          "community_la",
+          "community_fra",
+          "community_uk",
+          "community_us",
+          "community_fi"
         ]
       },
       "direction": {
@@ -141,7 +158,14 @@
           "http_error",
           "invalid_response",
           "transfer_failed",
-          "unavailable"
+          "unavailable",
+          "pilot_denied",
+          "lease_invalid",
+          "quota_exceeded",
+          "node_busy",
+          "pool_unavailable",
+          "ticket_rejected",
+          "node_limited"
         ]
       },
       "samples": {

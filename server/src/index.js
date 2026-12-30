@@ -40,6 +40,7 @@ import { installCommand } from "./releases.js";
 import { AgentUpdates } from "./agent-updates.js";
 import { ReportShares } from "./report-shares.js";
 import { strictTokens, readPluginBody, sshSummary, benchmark } from "./plugin-contract.js";
+import { poolCapability } from "./regionspeed.js";
 import { PanelProject } from "./project.js";
 import { ProjectCatalog } from "./project-catalog.js";
 import { syncMetricDemand, updateMetricView } from "./metric-demand.js";
@@ -1543,6 +1544,7 @@ export class Hub {
           att.ssh_summary = info.capabilities.includes(sshSummary.capability);
           att.ssh_install = !!att.arch && info.capabilities.includes(sshSummary.installCapability);
           att.benchmark = info.capabilities.includes(benchmark.capability);
+          att.region_speed_pool = info.capabilities.includes(poolCapability);
           const seconds = msg.report_interval_secs;
           att.report_supported = Array.isArray(msg.capabilities) && msg.capabilities.includes("report_interval_v1") &&
             Number.isSafeInteger(seconds) && seconds > 0;
@@ -1566,6 +1568,7 @@ export class Hub {
         // resurrect an approval after disabling and re-enabling a plugin.
         if (att.ssh_summary || att.ssh_install) att.summary_generation = crypto.randomUUID();
         if (!att.benchmark) info.capabilities = info.capabilities.filter(c => c !== benchmark.capability);
+        if (!att.region_speed_pool) info.capabilities = info.capabilities.filter(c => c !== poolCapability);
         if (att.benchmark_generation)
           this.plugins.confirmations.clear("server=? AND connection=?",att.server_id,att.connection);
         if (att.benchmark) att.benchmark_generation = crypto.randomUUID();
