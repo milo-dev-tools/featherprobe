@@ -608,6 +608,90 @@ async function approveBatch(page) {
   await page.waitForSelector("#pr-stop:visible");
 }
 
+async function finishRegion(page,target,reason="none") {
+  await page.waitForFunction(target=>runs.latest.status==="running" &&
+    runs.latest.params.targets[0]===target || !$("pr-run").disabled,target);
+  assert.deepEqual(await page.evaluate(()=>[runs.latest.status,runs.latest.params]),["running",communityParams(target)]);
+  await page.evaluate(reason=>finish(reason),reason);
+  await page.click("#pr-reload");
+}
+
+test("a quota refusal in Finland explains the skipped UK run until a single UK retest is submitted",communityUI,async t=>{
+  const {page,pick,run,review}=await communityPanel(t);
+  const targets=["community_hk","community_us","community_fi","community_uk"];
+  for (const target of targets) await pick(target);
+  await approveBatch(page);
+  await finishRegion(page,"community_hk");
+  await finishRegion(page,"community_us");
+  await finishRegion(page,"community_fi","quota_exceeded");
+  await page.waitForSelector("#pr-run:enabled");
+
+  const expected=targets.slice(0,3).flatMap((target,i)=>{
+    const params=communityParams(target);
+    return [{plugin,confirmation:"prepare",params},{plugin,confirmation_id:approvalId(2*i+1),confirm:true,params}];
+  });
+  assert.deepEqual(await page.evaluate(()=>posts),expected);
+  const batch=page.locator("#pr-community-batch");
+  const summary=await batch.getByRole("status").innerText();
+  assert.match(summary,/成功 2\/4/);
+  assert.match(summary,/未测得 1/);
+  assert.match(summary,/未运行 1/);
+  assert.match(await batch.locator("[data-target=community_fi]").innerText(),/额度/);
+  const uk=batch.locator("[data-target=community_uk]");
+  assert.match(await uk.innerText(),/未运行/);
+  assert.match(await uk.innerText(),/芬兰申请时额度不足/);
+  assert.match(await page.innerText("#pr-output"),/没有扣减本次额度[\s\S]*10 次[\s\S]*500 MiB[\s\S]*北京时间 08:00/);
+  await page.setViewportSize({width:320,height:920});
+  await panelFits(page);
+  assert.equal(await uk.getByRole("button").count(),0);
+
+  // A change of selection or a declined confirmation must keep the prior result.
+  for (const target of targets.slice(0,3)) await page.uncheck('#pr-param-targets input[value="'+target+'"]');
+  await run.click();
+  await review.waitFor();
+  assert.ok(await uk.isVisible());
+  await page.click("#pr-benchmark-cancel");
+  await page.waitForSelector("#pr-run:enabled");
+  assert.ok(await uk.isVisible());
+  await approveBatch(page);
+  assert.equal(await batch.isVisible(),false);
+  const params=communityParams("community_uk");
+  assert.deepEqual(await page.evaluate(()=>posts.slice(6)),[
+    {plugin,confirmation:"prepare",params},{plugin,confirmation_id:approvalId(7),confirm:false},
+    {plugin,confirmation:"prepare",params},{plugin,confirmation_id:approvalId(9),confirm:true,params},
+  ]);
+  await finishRegion(page,"community_uk");
+  await page.waitForSelector("#pr-run:enabled");
+  assert.equal(await batch.isVisible(),false);
+  assert.match(await page.innerText("#pr-output"),/英国[\s\S]*成功 3\/3/);
+});
+
+test("a Hong Kong outage allows the UK to run but an authorization refusal stops the batch",communityUI,async t=>{
+  const {page,pick}=await communityPanel(t);
+  await pick("community_hk");
+  await pick("community_uk");
+  const batch=page.locator("#pr-community-batch");
+  const uk=batch.locator("[data-target=community_uk]");
+  await approveBatch(page);
+  await finishRegion(page,"community_hk","pool_unavailable");
+  await finishRegion(page,"community_uk");
+  await page.waitForSelector("#pr-run:enabled");
+  assert.deepEqual(await page.evaluate(()=>posts.filter(p=>p.confirm).map(p=>p.params.targets[0])),
+    ["community_hk","community_uk"]);
+  assert.match(await batch.locator("[data-target=community_hk]").innerText(),/不可用/);
+  assert.match(await uk.innerText(),/167\.772 Mbps/);
+
+  await approveBatch(page);
+  await finishRegion(page,"community_hk","pilot_denied");
+  await page.waitForSelector("#pr-run:enabled");
+  const params=communityParams("community_hk");
+  assert.deepEqual(await page.evaluate(()=>posts.slice(4)),[
+    {plugin,confirmation:"prepare",params},{plugin,confirmation_id:approvalId(5),confirm:true,params},
+  ]);
+  assert.match(await uk.innerText(),/未运行/);
+  assert.equal(await uk.getByRole("button").count(),0);
+});
+
 test("declining, stopping later regions and cancelling the active run have distinct effects",communityUI,async t=>{
   const {page,run}=await communityPanel(t);
   await page.click("#pr-community-all");

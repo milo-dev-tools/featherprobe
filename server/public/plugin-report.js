@@ -856,7 +856,7 @@ const regionSpeedIssues = {dns_failed:"域名解析失败",no_public_address:"�
     connection_failed:"连接失败",tls_error:"TLS 连接失败",http_error:"HTTP 请求失败",
     invalid_response:"响应无效",transfer_failed:"传输中断",unavailable:"本机未配置测速点"};
 const regionSpeedPoolIssues = {pilot_denied:"当前节点未获测速授权",lease_invalid:"测速凭证无效或已过期",
-    quota_exceeded:"社区测速剩余额度不足",node_busy:"当前地区已满，可换地区",pool_unavailable:"社区调度暂不可用",
+    quota_exceeded:"社区测速剩余额度不足",node_busy:"当前地区已满，可换地区",pool_unavailable:"当前地区暂不可用",
     ticket_rejected:"测速点拒绝凭证",node_limited:"测速点已限流"};
 function regionSpeedReport(rows,params,fail,version) {
   const plan = regionSpeedPlan(params);
@@ -928,6 +928,8 @@ function regionSpeedReport(rows,params,fail,version) {
       <div>成功样本<strong>${success} / ${plan.samples*plan.count}</strong></div>
       <div>所选地点<strong>${sites.size} 处</strong></div></div>
     ${groups}
+    ${community && rows[0].reason==="quota_exceeded" ?
+      '<p class="pr-note">本地区未获分配，没有扣减本次额度。同一出口 IPv4 每天共享 10 次、合计 500 MiB，每个地区单独计次。出口额度在 UTC 00:00（北京时间 08:00）重置。测速节点和全池另有流量上限。</p>' : ""}
     <p class="pr-note">下载和上传均以当前节点为准。速率只统计成功样本，负载和耗时含未完成的传输。计费流量另含协议开销。</p>
   </div>`;
 }

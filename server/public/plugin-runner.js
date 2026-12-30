@@ -604,7 +604,7 @@ const nodePlugins = (() => {
     $("pr-automation").hidden = v.noAutomation || v.info.unsupported || v.info.mismatch || !v.info.entry;
     const signature = JSON.stringify([node.online,node.name,v.info,node.hello?.capabilities]);
     if (v.signature === signature) return;
-    if (v.batch) stopCommunity(v);
+    if (v.batch) stopCommunity(v,false,"服务器或插件状态已变化");
     v.cancelReview?.();
     if (v.signature) {
       v.closeAutomation?.();
@@ -686,7 +686,7 @@ const nodePlugins = (() => {
     hint.classList.toggle("rs-error",!plan?.size);
     hint.textContent = !params.targets.length ? "至少选择一个测速地点。" :
       !plan ? (community ? "每区" : "合计")+"负载上限须为 10 至 100 MiB 的整数。" :
-      community ? `${params.targets.length} 个地区 × 每区 ${plan.size} MiB，合计最多 ${plan.total} MiB。按顺序测速，每区分配成功后扣 1 次额度。` :
+      community ? `${params.targets.length} 个地区 × 每区 ${plan.size} MiB，合计最多 ${plan.total} MiB。按勾选顺序测速，每区分配成功扣 1 次。同一出口 IP 每天共享 10 次、500 MiB。` :
       !plan.size ? `当前选择共 ${plan.count} 项，合计上限至少需要 ${plan.count} MiB。请提高上限或减少地点、方向。` :
       `${params.targets.length} 个地点 × ${plan.directions.length} 个方向，每项 ${plan.size} MiB、${plan.samples} 个样本。合计最多传输 ${plan.total} MiB。`;
     return !!plan?.size;
@@ -775,9 +775,10 @@ const nodePlugins = (() => {
     return mediaFailure(error);
   }
 
-  function stopCommunity(v,cancel=false) {
+  function stopCommunity(v,cancel=false,reason="已手动停止") {
     const batch = v.batch;
     batch.stopped = true;
+    batch.stopReason ??= cancel ? "已取消测速" : reason;
     batch.cancel ||= cancel;
     v.cancelReview?.();
     batch.wake?.();
@@ -787,16 +788,23 @@ const nodePlugins = (() => {
   function renderCommunity(v,batch) {
     const panel = $("pr-community-batch");
     const {rows,selection,stopped} = batch;
-    const completed = rows.filter(r=>r.run).length;
+    const done = rows.filter(r=>r.run);
+    const success = done.filter(r=>r.run.report.results[0].status==="ok").length;
+    const partial = done.filter(r=>r.run.report.results[0].status==="partial").length;
+    const failed = done.length-success-partial;
+    const skipped = stopped ? rows.filter(r=>!r.submitted).length : 0;
+    const counts = [`成功 ${success}/${rows.length}`,partial && "部分完成 "+partial,
+      failed && "未测得 "+failed,batch.interrupted,skipped && "未运行 "+skipped].filter(Boolean).join(" · ");
+    const skippedText = "未运行 · "+(batch.stopReason || "本组已停止");
     const pending = rows.some(r=>!r.text);
     panel.hidden = false;
     panel.innerHTML = `<div class="pr-row">
-        <strong role="status">社区测速 · 已完成 ${completed}/${rows.length}${stopped ? " · 已停止后续测速" : ""}</strong>
+        <strong role="status">社区测速 · ${counts}</strong>
         ${!stopped && (pending || v.cancelReview) ? '<button type="button" id="pr-community-stop">停止后续测速</button>' : ""}
       </div>
       <p>每区 ${selection.network_mib} MiB · 合计上限 ${selection.network_mib*rows.length} MiB</p>
       ${rows.map(({target,text,run},i)=>`<div class="rs-batch-row" data-target="${target}">
-        <b>${regionSpeedSites[target][0]}</b><span>${esc(text || (stopped ? "未运行" : "待测速"))}</span>
+        <b>${regionSpeedSites[target][0]}</b><span>${esc(text || (stopped ? skippedText : "待测速"))}</span>
         ${run?.report ? `<button type="button" data-row="${i}" aria-label="查看${regionSpeedSites[target][0]}报告">查看报告</button>` : ""}
       </div>`).join("")}`;
     const stop = $("pr-community-stop");
@@ -854,7 +862,9 @@ const nodePlugins = (() => {
         if (batch.approved) renderCommunity(v,batch);
         const confirmation_id = await review;
         if (!current() || !confirmation_id || batch.stopped) {
-          row.text = "未运行";
+          row.text = "";
+          batch.stopped = true;
+          batch.stopReason ??= "本次确认已失效";
           break;
         }
         if (!batch.approved) {
@@ -914,17 +924,26 @@ const nodePlugins = (() => {
         v.result = run;
         v.historical = false;
         renderReport(v);
-        if (["quota_exceeded","pilot_denied","lease_invalid","pool_unavailable"].includes(result.reason))
+        // A regional outage must not skip other approved regions. Never
+        // retry a failed request or proceed past a shared budget denial.
+        if (["quota_exceeded","pilot_denied","lease_invalid"].includes(result.reason)) {
           batch.stopped = true;
+          batch.stopReason ??= regionSpeedSites[row.target][0]+(result.reason==="quota_exceeded"
+            ? "申请时额度不足" : "未通过授权校验");
+        }
         renderCommunity(v,batch);
       }
     } catch (error) {
       if (!current()) return;
       const message = error instanceof TypeError ? "连接中断，请刷新报告确认任务状态。" : runFailure(v,error,params);
       if (batch.approved) {
-        row.text = error.message==="cancelled" ? "已取消" :
-          batch.stopped && !row.submitted ? "未运行" : message;
+        const cancelled = error.message==="cancelled";
+        if (row.submitted) {
+          row.text = cancelled ? "已取消" : message;
+          batch.interrupted = cancelled ? "已取消 1" : "中断 1";
+        } else row.text = batch.stopped ? "" : "未运行 · "+message;
         batch.stopped = true;
+        batch.stopReason ??= regionSpeedSites[row.target][0]+"的任务中断";
         status.className = "";
         status.replaceChildren();
       } else $("pr-cost-error").textContent = message;
@@ -1013,6 +1032,13 @@ const nodePlugins = (() => {
             (record.report && record.report.plugin !== v.pluginId))) throw new Error("invalid_report");
       }
       const lastActive = v.active;
+      if (action==="run" && v.regionSpeed) {
+        const batch = $("pr-community-batch");
+        if (batch) {
+          batch.hidden = true;
+          batch.replaceChildren();
+        }
+      }
       v.active = run && !run.finished_at ? run.run_id : null;
       if (v.costReview) {
         clearTimeout(v.cooldown);
