@@ -60,6 +60,12 @@ npm --prefix server run test:usage
 npm --prefix server run test:audit
 ```
 
+测试服务器森林时，在 `server/` 目录运行以下命令。安装 Chrome 和 `playwright-core` 可同时验证上海、洛杉矶的四个换季时间点、树龄和公开开关。浏览器依赖缺失时请检查测试报告中的跳过项。
+
+```bash
+node --test tests/forest-birds.mjs tests/forest-growth.mjs tests/forest-ui.mjs tests/public-wall.mjs tests/wall-preferences-ui.mjs
+```
+
 在隔离的 Linux 测试机上，用当前源码构建 Agent，验证 WebSocket 握手、自适应上报、指标、终端、重连和内存占用。构建依赖仓库中的 `server/public/uninstall-agent.sh`。自适应上报与系统压力指标需要 Agent 0.15.0 或更高版本。
 
 ```bash
@@ -90,7 +96,8 @@ Linux Agent ── 出站 WSS ──► Worker + Hub ◄── WSS ── 浏览
 - Agent 0.17.0 起支持按网卡上报，`net_interfaces` 最多包含 32 组 `[网卡名,累计接收字节,累计发送字节]`。`net_default_interface` 是可选的 IPv4 默认路由提示。`net_interfaces_truncated` 表示列表不全。Hub 在历史采样时取选中网卡的计数，详情中的 `interfaces` 仅含名称。原有 `net_rx_total` 和 `net_tx_total` 仍统计全部非回环网卡。
 - 登录后的节点快照和每次历史采样的 `metrics` 消息带有顶层 `traffic`。其中 `rx_bytes`、`tx_bytes`、`total_bytes` 为本期字节数，`observed_since`、`updated_at` 为毫秒时间戳，`start_date`、`next_date` 按节点结算时区计算，`partial` 标记不完整数据。字段缺省时沿用当前摘要，`null` 表示没有本期有效读数。保存统计设置时，Hub 推送 `traffic_updated`，仅正在查看对应节点详情的浏览器附带 `daily_traffic`。公开状态墙不提供流量明细。[流量周期](operations.md#本期流量)
 - `POST /api/agent-release/check` 需登录，与 `GET /api/servers` 和浏览器快照共用 `agent_release`。检查完成时推送同名 WebSocket 消息。手动检查在 30 秒内复用结果。运行 `npm run test:releases` 验证发布流程，运行 `npm run test:usage` 验证流量统计。
-- [健康分](operations.md#健康分怎么算)共用 `server/public/health.js`。登录后的节点快照包含 `health_history`。每次 30 秒历史采样后，`metrics` 消息可在顶层附带更新的 `health_history`，包含 `observed_ms`、`offline_ms`、`outages` 和 `jitter_ms`。其余帧复用上次摘要。公开状态墙只增加 `health_score`。在 `server/` 下运行 `npm run test:health`，安装 Chrome 和 `playwright-core` 后可同时运行浏览器测试。
+- [服务器森林](user-guide.md#服务器森林)的管理员接口为 `GET /api/settings/wall` 和 `PUT /api/settings/wall`，请求更新时只传 `{"enabled":true}` 或 `{"enabled":false}`。变更产生 `wall.update` 审计记录和 `wall_updated` 通知。公开接口 `GET /api/public/wall` 在启用后返回所有节点，每个节点含累计稳定秒数 `stable_seconds` 和当前是否生长 `growing`。只检查开关时，用 `HEAD /api/public/wall`，开启时返回 200，关闭时返回 404，无响应正文。
+- [健康分](operations.md#健康分怎么算)共用 `server/public/health.js`。登录后的节点快照包含 `health_history`。每次 30 秒历史采样后，`metrics` 消息可在顶层附带更新的 `health_history`，包含 `observed_ms`、`offline_ms`、`outages` 和 `jitter_ms`。其余帧复用上次摘要。公开状态墙只公开健康总分 `health_score`，不会发送健康分明细。在 `server/` 下运行 `npm run test:health`，安装 Chrome 和 `playwright-core` 后可同时运行浏览器测试。
 - 浏览器带会话 Cookie 连接 `/ws/browser`。初始 `snapshot` 包含终端注册表，随后接收实时指标、上下线及告警事件。
 - Hub 每次收到指标都会推送给在线面板并检查阈值。历史按服务端接收时间约每 30 秒采样一次。相邻两点合并更新 `last_seen` 和历史，待写点随 WebSocket 连接附件保留，每 10 分钟归档一组。断线时补写待写点和最近接收时间，历史保留 7 天，每小时最多清理一次。[存储格式和用量回放](cloudflare-usage.md#免费版用量回放)
 

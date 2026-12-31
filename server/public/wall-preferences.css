@@ -1,0 +1,25 @@
+#setting-wall-title { font-size: 16px; font-weight: 600; }
+#setting-wall-state { margin-left: 6px; vertical-align: middle; }
+#setting-wall-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 12px;
+}
+#setting-wall-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--link);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+#setting-wall-open:hover { text-decoration: underline; }
+#setting-wall-open .ui-icon { width: 15px; height: 15px; flex: none; }
+#setting-wall-links .btn { margin-left: auto; }

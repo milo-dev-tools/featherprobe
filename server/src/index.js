@@ -47,6 +47,7 @@ import { syncMetricDemand, updateMetricView } from "./metric-demand.js";
 import { MetricHistory } from "./metric-history.js";
 import { trafficSettings, validateSettings } from "./traffic-meter.js";
 import { HealthHistory } from "./health-history.js";
+import { forestStatus } from "./forest-growth.js";
 import { CloudflareUsage } from "./usage.js";
 import { UsageOAuth, usageReturn } from "./usage-oauth.js";
 import { Audit, edgeAuditSource } from "./audit.js";
@@ -64,6 +65,7 @@ const FRAME_FLAG_REPLAY = 0x01;
 const SESSION_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
 const PUBLIC_REPORT = "/api/public/plugin-report";
 const PUBLIC_WALL_API = "/api/public/wall";
+const WALL_HEADERS = { "cache-control":"no-store", "x-robots-tag":"noindex, nofollow, nosnippet" };
 const PUBLIC_PLUGIN_ICON = /^\/api\/plugin-icons\/([a-f0-9]{64})\.svg$/;
 
 // ---------------------------------------------------------------------------
@@ -209,6 +211,12 @@ export default {
       const isSharePage = /^\/share(?:\/|\.html)?$/.test(path);
       const isWallPage = /^\/wall(?:\/|\.html)?$/.test(path);
       if (!isSharePage && !isWallPage) return env.ASSETS.fetch(request);
+      if (isWallPage) {
+        // Probe only visibility, without an admin cookie or the cost of rendering all metrics.
+        const hub = env.HUB.get(env.HUB.idFromName("hub"));
+        const gate = await hub.fetch(new Request(new URL(PUBLIC_WALL_API, url), { method:"HEAD" }));
+        if (!gate.ok) return new Response("Not found", { status:404, headers:WALL_HEADERS });
+      }
       let asset = isWallPage
         ? await env.ASSETS.fetch(new Request(new URL("/wall", url), request))
         : await env.ASSETS.fetch(request);
@@ -445,11 +453,15 @@ export class Hub {
     };
   }
 
+  serverRows() {
+    // Stable order even when two nodes have the same name or creation timestamp.
+    return this.sql.exec("SELECT * FROM servers ORDER BY created_at ASC, id ASC").toArray();
+  }
+
   listServers(seconds = this.reportingSeconds()) {
     const onlineAgents = this.onlineAgents();
     const jobs = this.uninstalls.views();
-    return this.sql.exec("SELECT * FROM servers ORDER BY created_at ASC").toArray()
-      .map((row) => this.publicServer(row, onlineAgents, seconds, jobs));
+    return this.serverRows().map((row) => this.publicServer(row, onlineAgents, seconds, jobs));
   }
 
   maskPublicIp(ip) {
@@ -478,22 +490,23 @@ export class Hub {
       "SELECT DISTINCT server_id FROM alert_events WHERE status = 'active'",
     ).toArray();
     const activeServers = new Set(activeRows.map((row) => row.server_id));
-    const metricRows = new Map(
-      this.sql.exec("SELECT id, metric_tail FROM servers").toArray()
-        .map((row) => [row.id, row]),
-    );
-
-    const servers = this.listServers().map((server) => {
+    const onlineAgents = this.onlineAgents();
+    const seconds = this.reportingSeconds();
+    const noJobs = new Map(); // Public visitors never need private uninstall jobs.
+    const servers = this.serverRows().map((row) => {
+      const server = this.publicServer(row, onlineAgents, seconds, noJobs);
       const m = server.latest || null;
       const memPct = m?.mem_total ? (m.mem_used / m.mem_total) * 100 : 0;
       const diskPct = m?.disk_total ? (m.disk_used / m.disk_total) * 100 : 0;
       const thresholdAlert = !!server.online && !!m &&
         ((m.cpu_pct || 0) > 85 || memPct > 85 || diskPct > 85);
       const alert = !server.online || thresholdAlert || activeServers.has(server.id);
+      const score = evaluateHealth(server).score;
+      const {stable_seconds, growing} = forestStatus(row, alert, score, now, onlineAgents.get(row.id)?.tree);
       let spark = [];
       if (server.online && m) {
         try {
-          spark = this.metrics.history(metricRows.get(server.id) || { id: server.id }, 1, now)
+          spark = this.metrics.history(row, 1, now)
             .points
             .map((point) => [point.ts, point.cpu_pct || 0]);
         } catch {
@@ -509,7 +522,9 @@ export class Hub {
         country: server.net?.country || "",
         org: server.net?.as_org || "",
         ip_masked: this.maskPublicIp(server.net?.ip),
-        health_score: evaluateHealth(server).score,
+        health_score: score,
+        stable_seconds,
+        growing,
         os: server.hello?.os || "",
         cores: Number(server.hello?.cpu_cores) || 0,
         mem_total: m?.mem_total || 0,
@@ -551,11 +566,33 @@ export class Hub {
     return payload;
   }
 
-  publicWall() {
-    return json(this.publicWallPayload(), 200, {
-      "cache-control": "public, max-age=10, stale-while-revalidate=20",
-      "x-robots-tag": "noindex, nofollow, nosnippet",
-    });
+  publicWallEnabled() {
+    return this.wallEnabled ??= this.getSetting("public_wall", null)?.enabled === true;
+  }
+
+  publicWall(method) {
+    // Only the Hub may cache data. Recheck visibility before every cached response.
+    const enabled = this.publicWallEnabled();
+    if (method === "HEAD") return new Response(null, {status:enabled ? 200 : 404, headers:WALL_HEADERS});
+    if (!enabled) return json({error:"not found"}, 404, WALL_HEADERS);
+    return json(this.publicWallPayload(), 200, WALL_HEADERS);
+  }
+
+  async handlePutWall(request, session) {
+    const body = await readPluginBody(request);
+    if (!this.auth.active(session.id)) return json({error:"unauthorized"}, 401);
+    const ctx = this.audit.context(request, session);
+    if (typeof body?.enabled !== "boolean" || Object.keys(body).length !== 1) {
+      this.audit.record(ctx,"operation","wall.update","failed",{detail:{reason:"invalid_wall_settings"}});
+      return json({error:"invalid_wall_settings"}, 400);
+    }
+    const enabled = body.enabled, previous = this.publicWallEnabled();
+    if (enabled !== previous) {
+      this.setSetting("public_wall", {enabled});
+      this.audit.record(ctx,"operation","wall.update","success",{detail:{from:previous,to:enabled}});
+      this.broadcastToBrowsers({type:"wall_updated",enabled});
+    }
+    return json({enabled});
   }
 
   // -- HTTP / WS entry ---------------------------------------------------------
@@ -590,7 +627,7 @@ export class Hub {
     if (path === PUBLIC_REPORT) return this.reportShares.read(request);
     const artwork = method === "GET" && !url.search && path.match(PUBLIC_PLUGIN_ICON);
     if (artwork) return this.projectCatalog.icon(artwork[1],this.plugins);
-    if (path === PUBLIC_WALL_API && method === "GET") return this.publicWall();
+    if (path === PUBLIC_WALL_API && (method === "GET" || method === "HEAD")) return this.publicWall(method);
     if (path === "/api/setup") return this.auth.setup(request, url);
     const session = await this.auth.session(request);
     if (path === "/api/me" && method === "GET") {
@@ -668,6 +705,8 @@ export class Hub {
       return json(await this.usageOAuth.read(day,session,url.origin));
     }
     if (path.startsWith("/api/settings/usage/oauth/")) return this.usageOAuth.handle(request,session,url);
+    if (path === "/api/settings/wall" && method === "GET") return json({enabled:this.publicWallEnabled()});
+    if (path === "/api/settings/wall" && method === "PUT") return this.handlePutWall(request,session);
     if (path === "/api/settings/reporting" && method === "GET") return json({ seconds: this.reportingSeconds() });
     if (path === "/api/settings/reporting" && method === "PUT") return this.handlePutReporting(request, session);
     if (path === "/api/groups" && method === "GET") {
@@ -709,6 +748,10 @@ export class Hub {
       "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       key, JSON.stringify(value));
     if (key === "alerts") this.alertSettings = null;
+    if (key === "public_wall") {
+      this.wallEnabled = value?.enabled === true;
+      this.publicWallCache = null;
+    }
   }
   reportingSeconds() {
     return this.getSetting("reporting", null)?.seconds ?? null;
@@ -1081,6 +1124,12 @@ export class Hub {
       serverId, type, now);
     await this.sendAlert(event);
   }
+  hasOpenAlert(serverId) {
+    this.activeMetricServers ??= new Set(this.sql.exec(
+      "SELECT server_id FROM alert_events WHERE status = 'active'"
+    ).toArray().map(r => r.server_id));
+    return this.activeMetricServers.has(serverId);
+  }
   checkMetricAlerts(serverId, data) {
     const c = this.alertConfig();
     const pctOf = (u, t) => (u != null && t > 0 ? (u / t) * 100 : null);
@@ -1092,12 +1141,11 @@ export class Hub {
     // Only threshold crossings and nodes with open incidents need SQLite.
     // The Hub is the only writer. Insert/prune, recovery and deletion all
     // invalidate the set. A cold Hub rebuilds it before checking recovery.
-    if (checks.every(([, , value]) => value <= c.threshold)) {
-      this.activeMetricServers ??= new Set(this.sql.exec(
-        "SELECT server_id FROM alert_events WHERE status = 'active' AND type IN ('cpu','memory','disk')"
-      ).toArray().map(r => r.server_id));
-      if (!this.activeMetricServers.has(serverId)) return;
-    }
+    // The public wall also flags usage above 85% even if notifications
+    // use a higher threshold. A pending incident can outlive a missing signal.
+    const high = checks.some(([, , value]) => value > 85);
+    const crossed = checks.some(([, , value]) => value > c.threshold);
+    if (!crossed && !this.hasOpenAlert(serverId)) return high;
     const row = this.serverRow(serverId);
     if (!row) return;
     for (const [type, label, value] of checks) {
@@ -1123,6 +1171,7 @@ export class Hub {
         });
       }
     }
+    return high || crossed || this.hasOpenAlert(serverId);
   }
   offlineDelayMs() { return Math.max(1000, num(this.env.ALERT_OFFLINE_DELAY_MS, 60_000)); }
   async wakeBy(time) {
@@ -1250,6 +1299,7 @@ export class Hub {
       "INSERT INTO servers (id, name, group_name, token_hash, terminal_enabled, created_at, report_interval) VALUES (?, ?, ?, ?, 0, ?, ?)",
       id, name, group, tokenHash, now, report_interval,
     );
+    this.publicWallCache = null;
     const origin = url.origin;
     // Approval is local to the Agent. Changing the database cannot grant it.
     const allowInstall = url.protocol === "https:" && body.allow_plugin_install === true;
@@ -1353,11 +1403,13 @@ export class Hub {
     }
     if (typeof body.name === "string" && body.name.trim()) {
       this.sql.exec("UPDATE servers SET name = ? WHERE id = ?", body.name.trim().slice(0, 64), id);
+      this.publicWallCache = null;
       change("server.rename",row.name,body.name.trim().slice(0,64));
     }
     if (typeof body.group === "string") {
       this.sql.exec("UPDATE servers SET group_name = ? WHERE id = ?",
         body.group.trim().slice(0, 64), id);
+      this.publicWallCache = null;
       change("server.group",row.group_name,body.group.trim().slice(0,64));
     }
     if (typeof body.terminal_enabled === "boolean") {
@@ -1404,6 +1456,7 @@ export class Hub {
     this.renewals.remove(id);
     if (uninstallJob) this.sql.exec("DELETE FROM alert_events WHERE server_id=?",id);
     this.sql.exec("DELETE FROM servers WHERE id = ?", id);
+    this.publicWallCache = null;
     if (!uninstallJob) this.audit.record(ctx,"operation","server.delete","success",{ server_id:id,server_name:row.name });
     this.latest.delete(id);
     this.broadcastToBrowsers({ type: "server_deleted", server_id: id, uninstall_job:uninstallJob });
@@ -2060,12 +2113,12 @@ export class Hub {
     };
     this.latest.set(serverId, { data, receivedAt });
     // Only receipt time participates in storage throttling. Never trust Agent clocks.
-    const sampled = this.metrics.store(serverId, receivedAt, data, ws, msg);
+    const alert = this.checkMetricAlerts(serverId, data);
+    const sampled = this.metrics.store(serverId, receivedAt, data, ws, msg, alert);
     const health_history = sampled ? this.health.sampled(serverId, receivedAt, data.latency_ms) : undefined;
     const traffic = sampled ? this.metrics.trafficFor(serverId, receivedAt) : undefined;
     this.broadcastToBrowsers({ type: "metrics", server_id: serverId, data, health_history, traffic },
       null, sampled ? () => ({ daily_traffic: this.metrics.dailyTraffic({ id: serverId }, receivedAt) }) : null);
-    this.checkMetricAlerts(serverId, data);
   }
 
   agentOffline(serverId, attachment) {
@@ -2074,7 +2127,7 @@ export class Hub {
       this.termAudit(null,"disconnect","pending",row,{reason:"offline"});
     }
     const last = this.latest.get(serverId)?.receivedAt;
-    if (last) {
+    if (last && !attachment?.tree) {
       this.sql.exec("UPDATE servers SET last_seen = ? WHERE id = ? AND (last_seen IS NULL OR last_seen < ?)",
         last, serverId, last);
     }

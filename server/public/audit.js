@@ -37,9 +37,10 @@ window.auditUI = (() => {
     "plugin.share":"分享插件报告", "plugin.unshare":"撤销报告分享",
     "session.revoke":"下线登录设备", "security.notifications":"修改登录提醒", "login.alert":"发送登录提醒",
     "audit.export":"导出审计日志", "archive.enable":"启用 R2 归档", "archive.disable":"停用 R2 归档",
-    "archive.run":"执行 R2 归档",
+    "archive.run":"执行 R2 归档", "wall.update":"公开状态墙设置",
   };
   const reasons = {
+    invalid_wall_settings:"公开状态墙设置无效",
     invalid_password:"口令错误", invalid_totp:"动态码无效或已用", invalid_proof:"授权无效",
     rate_limited:"请求过于频繁", telegram_send_failed:"Telegram 推送失败", telegram_denied:"Telegram 授权被拒绝",
     cancelled:"已取消", expired:"已过期", setup_expired:"设置请求过期",
@@ -147,7 +148,7 @@ window.auditUI = (() => {
     if (key === "threshold") return value + "%";
     if (key === "cooldown_min") return value + " 分钟";
     if (key === "audit_id") return "#" + value;
-    if (typeof value === "boolean") return key.endsWith("_enabled") || record.action.startsWith("terminal.")
+    if (typeof value === "boolean") return key.endsWith("_enabled") || record.action.startsWith("terminal.") || record.action === "wall.update"
       ? (value ? "已开启" : "已关闭") : value ? "是" : "否";
     return value === "" || value == null ? "—" : String(value);
   }

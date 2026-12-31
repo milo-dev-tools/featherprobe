@@ -95,6 +95,7 @@ try {
   assert.equal((await read(node.id)).name, node.name, "invalid patch must be atomic");
   await api("servers/" + node.id, "PATCH", { group: "test" });
   assert.equal((await read(node.id)).renewal_date, future, "unrelated patch preserves date");
+  await api("settings/wall", "PUT", { enabled:true });
   const wall = await api("public/wall");
   assert(wall.servers.some(s => s.name === node.name));
   assert.doesNotMatch(JSON.stringify(wall), /renewal|days_left|2400-02-29/i);

@@ -1,4 +1,5 @@
 import { purchaseDate } from "./traffic.js";
+import { advanceForest, forestCheckpoint, forestContext } from "./forest-growth.js";
 import { dailyMeter, meterSample, meterSummary, switchMeter, updateMeter } from "./traffic-meter.js";
 
 // Keep one 30s point on the live socket between SQLite writes. This state
@@ -12,6 +13,8 @@ const DAY = 86_400_000;
 const RETENTION = 7 * DAY;
 const COLUMNS =
   "ts, cpu_pct, mem_used, mem_total, disk_used, disk_total, net_rx_bps, net_tx_bps, load1, latency_ms";
+const FOREST_FIELDS = "forest_state, health_history, CASE WHEN json_valid(hello_json) " +
+  "THEN json_extract(hello_json,'$.cpu_cores') END AS cpu_cores";
 const trafficState = row => row?.traffic_state ? JSON.parse(row.traffic_state) : null;
 
 // Compact tuples keep a full 20-point block small. Preserve this on-disk
@@ -49,13 +52,14 @@ export class MetricHistory {
   constructor(hub) {
     this.hub = hub;
     this.last = new Map();
+    this.growth = new Map();
     hub.sql.exec(`CREATE TABLE IF NOT EXISTS traffic_profiles (
       server_id TEXT NOT NULL, nic TEXT NOT NULL, offset_minutes INTEGER NOT NULL,
       last_ts INTEGER NOT NULL, ledger TEXT NOT NULL,
       PRIMARY KEY(server_id, nic, offset_minutes)
     )`);
     for (const column of ["servers ADD COLUMN metric_tail TEXT", "servers ADD COLUMN traffic_state TEXT",
-      "metrics ADD COLUMN prior_samples TEXT"]) {
+      "servers ADD COLUMN forest_state TEXT", "metrics ADD COLUMN prior_samples TEXT"]) {
       try {
         hub.sql.exec("ALTER TABLE " + column);
       } catch (e) {
@@ -115,6 +119,7 @@ export class MetricHistory {
     this.hub.sql.exec("DELETE FROM traffic_profiles WHERE server_id = ?", id);
     this.hub.sql.exec("DELETE FROM metrics WHERE server_id = ?", id);
     this.last.delete(id);
+    this.growth.delete(id);
     this.overviewCache = null;
   }
 
@@ -122,31 +127,45 @@ export class MetricHistory {
   // Never append the same sample twice or resurrect a deleted node.
   flush(att) {
     const point = att?.metric_point;
-    if (!point) return;
+    if (!att) return;
     const id = att.server_id;
+    const context = this.growth.get(id);
+    this.growth.delete(id);
+    const seen = Math.abs(att.tree?.[1] ?? 0);
+    if (!point) {
+      // Close/replacement can occur between two 30 s history samples.
+      if (att.tree) this.hub.sql.exec(
+        "UPDATE servers SET last_seen=?, forest_state=json_set(COALESCE(forest_state,'{}'),'$.ms',?) " +
+        "WHERE id=? AND COALESCE(last_seen,0)<?", seen, att.tree[0], id, seen);
+      return;
+    }
     const cached = this.last.get(id);
-    const baseline = cached ? cached.traffic : att.traffic_point &&
-      trafficState(this.hub.sql.exec("SELECT traffic_state FROM servers WHERE id = ?", id).toArray()[0]);
+    const row = (!cached && att.traffic_point || !context && att.tree) &&
+      this.hub.sql.exec("SELECT traffic_state, " + FOREST_FIELDS + " FROM servers WHERE id = ?", id).toArray()[0];
+    const baseline = cached ? cached.traffic : att.traffic_point && trafficState(row);
+    const forest = att.tree ? forestCheckpoint(context || forestContext(row, point), att.tree) : null;
     const traffic = updateMeter(baseline, att.traffic_point);
     this.hub.sql.exec(
       "UPDATE servers SET last_seen = MAX(COALESCE(last_seen,0), ?), " +
-      "traffic_state = COALESCE(?, traffic_state), " +
+      "traffic_state = COALESCE(?, traffic_state), forest_state = COALESCE(?, forest_state), " +
       "metric_tail = json_insert(COALESCE(metric_tail,'[]'), '$[#]', json(?)) " +
       "WHERE id = ? AND COALESCE(json_extract(metric_tail,'$[#-1][0]'),0) < ?",
-      point[0], traffic ? JSON.stringify(traffic) : null, JSON.stringify(point), id, point[0],
+      Math.max(point[0], seen), traffic ? JSON.stringify(traffic) : null, forest, JSON.stringify(point), id, point[0],
     );
     this.last.delete(id);
   }
 
-  store(id, now, data, ws = null, raw = data) {
+  store(id, now, data, ws = null, raw = data, alert = false) {
     const { sql, ctx } = this.hub;
     const att = ws?.deserializeAttachment();
     const pending = att?.metric_point;
     const grace = att?.adaptive ? 1500 : 0;
-    if (att?.metric_due && now < att.metric_due - grace) return;
+    const early = att?.metric_due && now < att.metric_due - grace;
     let cached = this.last.get(id);
-    if (!cached) {
-      const row = sql.exec("SELECT metric_tail, traffic_state, renewal_plan FROM servers WHERE id = ?", id).toArray()[0];
+    let row;
+    if (!cached && !early) {
+      row = sql.exec("SELECT metric_tail, traffic_state, renewal_plan" + (att ? ", " + FOREST_FIELDS : "") +
+        " FROM servers WHERE id = ?", id).toArray()[0];
       if (!row) return;
       const ts = pending?.[0] ?? (row.metric_tail
         ? JSON.parse(row.metric_tail).at(-1)[0]
@@ -157,9 +176,21 @@ export class MetricHistory {
     }
     // A slightly faster network must not discard every other idle sample.
     // Anchor the deadline to the previous slot to avoid cumulative drift.
-    const last = pending?.[0] ?? cached.ts;
+    const last = pending?.[0] ?? cached?.ts;
     const deadline = att?.metric_due ?? last + INTERVAL;
-    if (last && now < deadline - grace) return;
+    const sampled = !early && (!last || now >= deadline - grace);
+    let context = this.growth.get(id);
+    if (att) {
+      if (!context) {
+        row ??= sql.exec("SELECT " + FOREST_FIELDS + " FROM servers WHERE id = ?", id).toArray()[0];
+        if (!row) return;
+        context = forestContext(row, pending);
+        this.growth.set(id, context);
+      }
+      att.tree = advanceForest(context, att.tree, now, data, sampled, alert);
+      if (!sampled) ws.serializeAttachment(att);
+    }
+    if (!sampled) return;
 
     const point = pack(now, data);
     const counters = meterSample(now, raw, cached.traffic);
@@ -186,6 +217,7 @@ export class MetricHistory {
     // Rotate at UTC boundaries, even after a gap. The previous block is
     // indexed by its newest ts so a range query never misses a partial block.
     const encoded = traffic ? JSON.stringify(traffic) : null;
+    const forest = att ? forestCheckpoint(context, att.tree) : null;
     if (rotateBlock) {
       const rotate = () => {
         if (last >= now - RETENTION) {
@@ -208,9 +240,9 @@ export class MetricHistory {
           }
         }
         sql.exec(
-          "UPDATE servers SET last_seen = ?, traffic_state = ?, metric_tail = ? WHERE id = ?",
+          "UPDATE servers SET last_seen = ?, traffic_state = ?, forest_state = COALESCE(?,forest_state), metric_tail = ? WHERE id = ?",
           now,
-          encoded,
+          encoded, forest,
           JSON.stringify([point]),
           id,
         );
@@ -218,14 +250,14 @@ export class MetricHistory {
       ctx.storage.transactionSync(rotate);
     } else if (pending) {
       sql.exec(
-        "UPDATE servers SET last_seen = ?, traffic_state = ?, metric_tail = json_insert(COALESCE(metric_tail,'[]'), " +
+        "UPDATE servers SET last_seen = ?, traffic_state = ?, forest_state = COALESCE(?,forest_state), metric_tail = json_insert(COALESCE(metric_tail,'[]'), " +
           "'$[#]', json(?), '$[#]', json(?)) WHERE id = ?",
-        now, encoded, JSON.stringify(pending), JSON.stringify(point), id,
+        now, encoded, forest, JSON.stringify(pending), JSON.stringify(point), id,
       );
     } else {
       sql.exec(
-        "UPDATE servers SET last_seen = ?, traffic_state = ?, metric_tail = json_insert(COALESCE(metric_tail,'[]'), '$[#]', json(?)) WHERE id = ?",
-        now, encoded,
+        "UPDATE servers SET last_seen = ?, traffic_state = ?, forest_state = COALESCE(?,forest_state), metric_tail = json_insert(COALESCE(metric_tail,'[]'), '$[#]', json(?)) WHERE id = ?",
+        now, encoded, forest,
         JSON.stringify(point),
         id,
       );

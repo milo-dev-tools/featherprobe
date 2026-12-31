@@ -1807,6 +1807,9 @@ function handleWsMessage(msg) {
     case "reporting_updated":
       syncReporting(msg);
       break;
+    case "wall_updated":
+      wallPreferences.sync(msg.enabled);
+      break;
     case "alert_channels":
       renewalUI.setChannels(msg.alert_channels);
       break;
@@ -3047,6 +3050,7 @@ for (const el of [$("term-dock"), $("drawer"), ...document.querySelectorAll(".mo
 // ---------------------------------------------------------------------------
 
 const preferences = $("settings-modal");
+const wallPreferences = createWallPreferences({ api, state });
 const prefTabs = [...preferences.querySelectorAll("[data-settings-tab]")];
 let prefLoad, currentPref, prefReturnFocus;
 function clearTotpForm() {
@@ -3060,6 +3064,7 @@ function clearTotpForm() {
 function clearPreferences() {
   prefLoad?.abort();
   prefLoad = null;
+  wallPreferences.clear();
   clearTimeout(usageTimer);
   usageDay = "today";
   $("usage-rows").replaceChildren();
@@ -3446,6 +3451,7 @@ async function loadSettings() {
   if (currentPref === "usage") return loadUsage(signal);
   if (currentPref === "panel") {
     projectUI.render();
+    wallPreferences.load(signal);
     $("setting-share-hide").checked = localStorage.getItem("np-share-hide") !== "0";
     defaultReport.lock(true);
     $("setting-report-status").textContent = "正在读取默认间隔…";

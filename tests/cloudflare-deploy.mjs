@@ -120,12 +120,18 @@ test("Git deployment serves the panel, permits one setup and preserves ownership
       assert.equal(response.status,200,path);
       assert.ok((await response.text()).length>0,path);
     }
-    for (const path of ["/share","/wall","/wall/","/wall.html"]) {
-      const response = await fetch(origin+path);
-      assert.equal(response.status,200,path);
+    const share = await fetch(origin+"/share");
+    assert.equal(share.status,200);
+    assert.equal(share.headers.get("cache-control"),"no-store");
+    assert.equal(share.headers.get("referrer-policy"),"no-referrer");
+    assert.match(share.headers.get("x-robots-tag"),/noindex/);
+    // An unclaimed deployment must not serve the wall or redirect to a public asset.
+    for (const path of ["/wall","/wall/","/wall.html","/api/public/wall"]) {
+      const response = await fetch(origin+path,{redirect:"error"});
+      assert.equal(response.status,404,path);
       assert.equal(response.headers.get("cache-control"),"no-store",path);
-      assert.equal(response.headers.get("referrer-policy"),"no-referrer",path);
       assert.match(response.headers.get("x-robots-tag"),/noindex/,path);
+      assert.doesNotMatch(await response.text(), /wall\.js|servers/,path);
     }
     assert.equal((await fetch(origin+"/plugins/load/0.2.0/plugin.json")).status,404);
     assert.equal((await fetch(origin+"/api/servers")).status,401);

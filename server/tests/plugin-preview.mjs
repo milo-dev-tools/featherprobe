@@ -1,6 +1,8 @@
 // Run with node tests/plugin-preview.mjs. This loopback-only UI fixture is
 // outside public/ and uses no Worker secrets, terminal, Agent or live checks.
 import { agentRelease } from "../src/releases.js";
+import { evaluateHealth } from "../public/health.js";
+import { forestStatus } from "../src/forest-growth.js";
 import { dailyMeter, meterSummary, validateSettings } from "../src/traffic-meter.js";
 import { createServer } from "node:http";
 import { readFile, realpath } from "node:fs/promises";
@@ -74,6 +76,7 @@ const assets = new Set(["index.html","mark.svg","favicon.ico","apple-touch-icon.
   "plugins.js","plugins.css","briefs.js","briefs.css","plugin-store.js","plugin-store.css","plugin-report.js","plugin-automation.js","plugin-runner.js","plugin-runner.css",
   "checkup.js","checkup.css","checkup-export.js","checkup-report.js","renewals.js","renewals.css","renewal-calendar.js",
   "health.js","health-ui.js","health.css",
+  "wall-preferences.css","wall-preferences.js","forest.css","forest-art.js","forest-birds.js","install-stats.js",
   "report-sharing.js","share.html","share.js","share.css","wall.html","wall.js","report-orbit.svg","capsules.css","benchmark.css","ipquality.css","glass-theme.css",
   "plugin-icons.js","plugin-icons.css",...["media","load","trace","backtrace","benchmark","docker","security","ipquality"].map(id=>"plugins/"+id+"/icon.svg"),"vendor/panel-icons.svg","vendor/inter-latin.woff2","vendor/uplot.min.js",
   "vendor/uplot.min.css","vendor/xterm.css","vendor/xterm.js","vendor/addon-fit.js","vendor/qrcode.js"]);
@@ -268,6 +271,10 @@ while (nodes.length < fleetSize) {
   nodes.push(node);
 }
 const sample=overview ? (await import("./atlas-fixture.mjs")).sampleDashboard(nodes) : null;
+// This loopback fixture starts with a visible forest. A real Hub defaults to private.
+let wallEnabled = true;
+const forestStart = Date.now();
+const stableHours = [984,264,79,0.5,9,433,177,1020,117,380,2,841,740,45,558,200];
 const simulatedTraffic = new Map();
 // Local walkthrough only. Give each choice a synthetic pre-existing week
 // so the user can compare interfaces without waiting for a day to elapse.
@@ -611,6 +618,20 @@ const previewScript = `
   });
   charts.observe(document.getElementById("grid"), {childList:true});
   document.addEventListener("click", event => {
+    if (${overview} && event.target.closest('[data-nav="settings"]')) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      prefReturnFocus = event.target.closest('[data-nav="settings"]');
+      setMobileSidebar(false);
+      document.getElementById("settings-modal").classList.remove("hidden");
+      choosePreferences("panel");
+      return;
+    }
+    if (event.target.closest("#settings-modal") && event.target.closest("a,button,input,select") &&
+        !event.target.closest("#wall-preferences,#settings-tab-panel,[data-close]")) {
+      event.preventDefault(); event.stopImmediatePropagation();
+      toast("本地演示仅支持修改公开状态墙开关");
+      return;
+    }
     if (event.target.closest('[data-nav="terminal"],[data-nav="audit"],[data-nav="settings"],#logout-btn,#add-btn,#d-delete,[data-detail-tab="terminal"],[data-detail-tab="settings"]')) {
       event.preventDefault(); event.stopImmediatePropagation();
       toast("本地演示仅提供监控预览和模拟插件操作");
@@ -632,10 +653,35 @@ const http = createServer(async (req, res) => {
   try {
     const {pathname:path, searchParams} = new URL(req.url, origin);
     const get = req.method === "GET";
+    const wallPage = /^\/wall(?:\/|\.html)?$/.test(path);
+    if (wallPage || path === "/api/public/wall") {
+      if (!wallEnabled) return fail();
+      if (req.method === "HEAD") return reply("",200,wallPage ? "text/html" : "application/json");
+    }
+    if (path === "/api/settings/wall") {
+      if (req.method === "PUT") {
+        if (req.headers.origin !== origin) return fail("forbidden",403);
+        if (req.headers["content-type"]?.split(";")[0] !== "application/json")
+          return fail("invalid_wall_settings",400);
+        let raw = "";
+        for await (const chunk of req) {
+          raw += chunk;
+          if (raw.length > 4096) return fail("invalid_wall_settings",400);
+        }
+        const body = JSON.parse(raw);
+        if (typeof body?.enabled !== "boolean" || Object.keys(body).length !== 1)
+          return fail("invalid_wall_settings",400);
+        if (body.enabled !== wallEnabled) {
+          wallEnabled = body.enabled;
+          broadcast({type:"wall_updated",enabled:wallEnabled});
+        }
+      } else if (!get) return fail();
+      return reply({enabled:wallEnabled});
+    }
     if (req.method === "POST" && path === "/api/agent-release/check")
       return reply({agent_release:{...agentRelease,source:"bundled",status:"off"}});
     if (get) {
-      const file = path === "/" ? "index.html" : path === "/share" ? "share.html" : path.slice(1);
+      const file = path === "/" ? "index.html" : path === "/share" ? "share.html" : wallPage ? "wall.html" : path.slice(1);
       if (assets.has(file) && await realpath(root + file) === root + file) {
         let data = await readFile(root + file);
         const ext = file.split(".").at(-1);
@@ -649,19 +695,27 @@ const http = createServer(async (req, res) => {
       if (path === "/api/overview") return reply({now:Date.now(),points:sample?.history() || []});
       if (path === "/api/project") return reply({status:sample?"ok":"off",panel:"0.1.0",now:Date.now(),entries:sample?.ads||[]});
       if (path === "/api/me") return reply({logged_in:true});
+      if (overview && path === "/api/settings/reporting") return reply({seconds:5});
       if (path === "/api/servers") return reply({servers:nodes, agent_release:agentRelease, groups:[...new Set(nodes.map(n => n.group).filter(Boolean))]});
       if (path === "/api/public/wall") {
         const maskIp = (ip) => {
           const parts = String(ip || "").split(".");
           return parts.length === 4 ? `${parts[0]}.${parts[1]}.x.x` : "";
         };
-        const wallServers = nodes.map((n) => {
+        const now = Date.now();
+        const wallServers = nodes.map((n, i) => {
           const m = n.latest;
           const mem = m ? m.mem_used / m.mem_total * 100 : 0;
           const disk = m ? m.disk_used / m.disk_total * 100 : 0;
-          const alert = !n.online || (!!m && ((m.cpu_pct || 0) > 85 || mem > 85 || disk > 85));
+          const alert = !n.online || (!!m && ((m.cpu_pct || 0) > 85 || mem > 85 || disk > 85)) ||
+            !!sample?.alerts.some(a => a.server_id === n.id && a.status === "active");
+          const health_score = evaluateHealth(n).score;
+          const {growing} = forestStatus(n, alert, health_score, now, [0,now]);
+          const stable_seconds = stableHours[i % stableHours.length] * 3600 +
+            (growing ? Math.floor((now-forestStart)/1000) : 0);
           return {
             name:n.name, group:n.group || "", online:n.online, alert,
+            health_score, stable_seconds, growing,
             city:n.net?.city || "", country:n.net?.country || "", org:n.net?.as_org || "",
             ip_masked:maskIp(n.net?.ip), os:n.hello?.os || "", cores:n.hello?.cpu_cores || 0,
             mem_total:m?.mem_total || 0, latest:m || null,
@@ -671,7 +725,7 @@ const http = createServer(async (req, res) => {
         const online = wallServers.filter(s => s.online);
         const avg = xs => xs.length ? Math.round(xs.reduce((a,b)=>a+b,0)/xs.length) : null;
         return reply({
-          generated_at:Date.now(), refresh_seconds:20,
+          generated_at:now, refresh_seconds:20,
           summary:{
             total:wallServers.length, online:online.length,
             alert:wallServers.filter(s=>s.alert).length,

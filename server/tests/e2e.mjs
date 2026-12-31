@@ -188,7 +188,16 @@ async function main() {
     "browser receives realtime metrics with exact values");
   ok(pushed.json.traffic?.total_bytes === 0 && pushed.json.traffic.purchase_day === null,
     "first Agent counters establish a natural-month baseline without billing pre-install traffic");
+  const publishWall = await fetch(BASE + "/api/settings/wall", {
+    method:"PUT", headers:auth, body:JSON.stringify({enabled:true}),
+  });
+  ok(publishWall.ok && (await publishWall.json()).enabled, "admin enables the public wall");
+  const notice = await browser.waitFor(m => m.json?.type === "wall_updated", "wall settings");
+  ok(notice.json.enabled, "signed-in browsers receive the wall visibility change");
   const wall = await (await fetch(BASE+"/api/public/wall")).json();
+  ok(wall.servers?.length === 1 && wall.servers[0].online, "published wall includes the connected node");
+  if (EXPECT_NET) ok(wall.servers[0].ip_masked === "203.0.x.x" && !JSON.stringify(wall).includes(net.ip),
+    "public nodes never expose the full Agent IP");
   ok(!JSON.stringify(wall).match(/"traffic"|"daily_traffic"|"purchase_day"|"net_(rx|tx)_total"|ens3|docker0/),
     "private usage and billing dates are absent from the public wall");
   ok(pushed.json.data.latency_ms === null, "metrics without latency_ms -> null (old agents)");

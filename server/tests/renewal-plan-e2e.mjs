@@ -46,6 +46,7 @@ test("recurring server renewals on the local Worker", async t => {
     const stored = await read(node.id);
     assert.deepEqual(stored.renewal_plan, monthly);
     assert.equal(stored.renewal_date, node.renewal_date);
+    await api("settings/wall", "PUT", { enabled:true });
     const wall = await api("public/wall");
     assert(wall.servers.some(s => s.name === node.name));
     assert.doesNotMatch(JSON.stringify(wall), /renewal|purchase_date|auto_renew|amount|currency|2020-01-31|"5\.99"|USD/i);

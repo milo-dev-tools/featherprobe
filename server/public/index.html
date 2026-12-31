@@ -40,6 +40,7 @@ try {
 <link rel="stylesheet" href="/health.css">
 <link rel="stylesheet" href="/node-panel.css?v=1">
 <link rel="stylesheet" href="/preferences-layout.css?v=1">
+<link rel="stylesheet" href="/wall-preferences.css?v=1">
 </head>
 <body>
 <div class="orbs" aria-hidden="true"><span class="orb o1"></span><span class="orb o2"></span><span class="orb o3"></span><span class="orb o4"></span></div>
@@ -964,6 +965,19 @@ try {
         <div class="pref-rule">
           <label class="pref-switch">分享卡默认隐藏主机名、IP 和地区<input id="setting-share-hide" type="checkbox" role="switch"></label>
         </div>
+        <div class="pref-rule" id="wall-preferences">
+          <label class="pref-switch">
+            <span><strong id="setting-wall-title">公开状态墙</strong> <span id="setting-wall-state" class="pref-flag" role="status"></span></span>
+            <input id="setting-wall" type="checkbox" role="switch" aria-labelledby="setting-wall-title" aria-describedby="setting-wall-help" disabled>
+          </label>
+          <p id="setting-wall-help" class="pref-help">开启后，任何人都能在 /wall 查看服务器森林和状态卡片。所有节点的名称、地区和 IP 前缀均可见，新增节点也会自动公开。</p>
+          <div id="setting-wall-links" class="hidden">
+            <a id="setting-wall-open" target="_blank" rel="noopener noreferrer" aria-label="在新标签页打开公开状态墙"><span id="setting-wall-url"></span><svg class="ui-icon" aria-hidden="true"><use href="/vendor/panel-icons.svg#i-external-link"/></svg></a>
+            <button type="button" class="btn" data-copy="setting-wall-url">复制链接</button>
+          </div>
+          <p id="setting-wall-error" class="error hidden" role="alert"></p>
+          <button type="button" id="setting-wall-retry" class="pref-link hidden">重新读取</button>
+        </div>
         <div class="pref-rule">
           <div class="project-heading"><h3>公告与版本更新</h3><button type="button" class="btn" id="project-check">检查更新</button></div>
           <p class="pref-help" id="project-status" role="status"></p>
@@ -1181,7 +1195,7 @@ try {
 <script src="/plugin-runner.js?v=region-multi2"></script>
 <script src="/telegram.js?v=20261226o"></script>
 <script src="/uninstall.js?v=node-panel1"></script>
-<script src="/audit.js?v=2"></script>
+<script src="/audit.js?v=wall1"></script>
 <script src="/project.js?v=sync1"></script>
 <script src="/install-stats.js?v=consent1"></script>
 <script src="/setup.js?v=sync1"></script>
@@ -1191,6 +1205,7 @@ try {
 <script type="module" src="/renewals.js?v=node-panel1"></script>
 <script type="module" src="/health-ui.js"></script>
 <script defer src="/daily-traffic.js?v=2"></script>
-<script defer src="/app.js?v=node-panel1"></script>
+<script defer src="/wall-preferences.js?v=1"></script>
+<script defer src="/app.js?v=wall1"></script>
 </body>
 </html>

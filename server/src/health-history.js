@@ -56,7 +56,7 @@ export class HealthHistory {
       state.rtt = Array.from(this.hub.metrics.samples(row, now - RECENT, now), p => [p.ts,p.latency_ms]);
       this.cache.set(row.id, state);
     }
-    return summarize(state, now);
+    return summarizeHealth(state, now);
   }
 
   sampled(id, now, latency) {
@@ -68,11 +68,11 @@ export class HealthHistory {
     }
     state.first ??= now;
     state.rtt.push([now, latency]);
-    return summarize(state, now);
+    return summarizeHealth(state, now);
   }
 }
 
-function summarize(state, now) {
+export function summarizeHealth(state, now) {
   const since = Math.max(state.first ?? now, now - DAY);
   const observed_ms = Math.max(0, now - since);
   let cursor = since, offline_ms = 0, outages = 0;
